@@ -1,0 +1,192 @@
+/**
+ * Behavior engine: what she does on her own each frame (think), walking along the taskbar,
+ * roaming onto the window you use, small pranks (mischief), and staying calm in focus mode.
+ */
+import { cfg, $ } from './config.js';
+import { now, pick, wait } from './util.js';
+import { view, LEDGE_PX } from './stage.js';
+import { S, rig, setMode, setEmotion, playOnce } from './state.js';
+import { IDLE_FIDGETS, WALK_SPEED } from './rig-vrm.js';
+import { say, hideBubble } from './bubble.js';
+import { speak } from './speech.js';
+import { hopInPlace } from './loop.js';
+import { cursor, dragging } from './pointer.js';
+import { QUIET } from './listen.js';
+
+let nextDecision = now() + 3, walkPending = false;
+/** -1 walking left, 1 walking right. */
+export let walkDir = 1;
+const SLEEP_AFTER = cfg.sleepAfterSec ?? 120;
+
+// ---------- focus mode (Pomodoro): calm while focusing, a small ring shows time left ----------
+const focusEl = $('focus'), focusBar = focusEl.querySelector('.bar'), focusMin = $('focus-min');
+function drawFocus() {
+  const f = S.focus, on = f.phase !== 'off';
+  focusEl.classList.toggle('on', on);
+  focusEl.classList.toggle('break', f.phase === 'break');
+  if (!on) return;
+  const left = Math.max(0, f.endsAt - Date.now()), total = Math.max(1, f.endsAt - f.startedAt);
+  focusBar.style.strokeDashoffset = String(100 - (100 * (total - left)) / total); // fills up as time passes
+  focusMin.textContent = String(Math.ceil(left / (f.minMs || 60000)));
+}
+function setFocus(st) {
+  const was = S.focus.phase;
+  S.focus = st || { phase: 'off' };
+  // After focusing, let her settle before any prank or climb.
+  if (was === 'focus' && S.focus.phase !== 'focus') { nextMischief = Math.max(nextMischief, now() + mischiefGap()); nextDecision = now() + 20; }
+  drawFocus();
+}
+window.pet.onFocusState(setFocus);
+window.pet.focusState().then(setFocus);
+setInterval(drawFocus, 1000);
+
+// ---------- think: one decision step, called every frame ----------
+export function think(t) {
+  // PET_SELFTEST_MODE=walk | wave | sleep | emotion:annoyed — pin a state for snapshots.
+  if (cfg.selftestMode) {
+    const [k, v] = cfg.selftestMode.split(':');
+    if (k === 'fg') { if (!S.fgLogged) { S.fgLogged = true; window.pet.foreground().then((f) => console.log('[selftest] fg', JSON.stringify(f))); } return; }
+    if (k === 'emotion') setEmotion(v, 99);
+    else if (k === 'clip') { const [c, at] = v.split('@'); S.forceClip = c; S.forceTime = at ? Number(at) : null; } // clip:yawn@1.5
+    else if (k === 'perch') S.perched = true;          // sitting on a title bar
+    else if (k === 'drag') S.dragging = true;          // being carried
+    else if (k === 'busy') { S.busy = true; setEmotion('thinking', 99); } // waiting for the AI
+    else if (k === 'talk') S.talking = true;           // mouth moving, talk clip
+    else if (S.mode !== k) setMode(k);
+    return;
+  }
+  // Focus mode: stay put and quiet. Reading counts as working, so no dozing off either.
+  if (S.focus.phase === 'focus') {
+    if (S.mode === 'sleep') { setMode('idle'); hideBubble(); }
+    if (S.mode === 'walk' || S.mode === 'wave') setMode('idle');
+    if (perch && !roamBusy) roamDown();
+    if (S.emotion !== 'neutral' && t > S.emotionUntil && !S.busy) S.emotion = 'neutral';
+    return;
+  }
+  // Sleep when the user has been away; wake when they come back.
+  if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep') {
+    if (perch) { if (!roamBusy) roamDown(); return; } // doze on the taskbar, not on a window's edge
+    setMode('sleep'); S.facing = 0; if (!QUIET) say('Zzz...', { ms: 0, typewriter: false });
+  }
+  if (S.mode === 'sleep') {
+    if (cursor.idle < 2) {
+      setMode('wave', 2); setEmotion('shy', 4); hideBubble();
+      const id = (cfg.languages || [])[1] === 'id' && Math.random() < 0.5;
+      if (!QUIET) say(id ? 'Oh, kamu balik! B-bukan berarti aku kangen ya.' : 'Oh, you\'re back! N-not that I missed you.');
+    }
+    return;
+  }
+  if (S.emotion !== 'neutral' && t > S.emotionUntil && !S.busy) S.emotion = 'neutral';
+  if (S.modeUntil && t > S.modeUntil) setMode('idle');
+  if (S.chatOpen || dragging || S.dragging || S.busy) return;
+  if (view.covered) return; // a game or video is fullscreen: stand still, don't wander over it
+
+  if (S.mode === 'idle' && t > nextDecision && !roamBusy) {
+    if (t > nextMischief && cursor.idle < 90) { mischief(t); nextDecision = t + 6; return; }
+    if (perch) {
+      if (t > perch.until) roamDown(); else checkPerch();
+      nextDecision = t + 5 + Math.random() * 8;
+      return; // sitting on a window: no walking or waving off the edge
+    }
+    const r = Math.random();
+    // Standing around for a while: stretch, look around, or yawn (more likely when you've gone quiet).
+    if (!S.oneShot && t - S.modeSince > 12 && r > 0.6) {
+      const tired = cursor.idle > 40;
+      const fidget = tired && Math.random() < 0.6 ? 'yawn' : pick(IDLE_FIDGETS);
+      if (playOnce(fidget)) { S.modeSince = t; nextDecision = t + rig.clipDuration(fidget) + 3 + Math.random() * 5; return; }
+    }
+    if (cfg.roam !== false && !perch && r < 0.18) { roamUp(t); nextDecision = t + 8; return; }
+    if (S.walkEnabled && r < 0.55) {
+      walkDir = Math.random() < 0.5 ? -1 : 1;
+      setMode('walk', 3 + Math.random() * 4);
+    } else if (r < 0.7) {
+      setMode('wave', 2);
+    }
+    nextDecision = t + 5 + Math.random() * 8;
+  }
+}
+
+// ---------- roaming: hop onto the window you're using, sit on its title bar, hop back down ----------
+/** True while a hop up or down is in flight. */
+export let roamBusy = false;
+let perch = null;
+/** She was picked up: she is no longer sitting on that window. */
+export function forgetPerch() { perch = null; }
+async function roamUp(t) {
+  roamBusy = true;
+  try {
+    const f = await window.pet.foreground();
+    // Only real, floating windows with room above them (not maximized/fullscreen, not ourselves).
+    if (!f || f.own || f.maximized || f.fullscreen || f.w < 360 || f.y < 380) return;
+    const fx = f.x + 80 + Math.random() * (f.w - 160);
+    S.facing = 0; setEmotion('happy', 3);
+    if (S.mode === 'walk') setMode('idle');
+    await hop();
+    // With a sitting clip she sits on the bar with her legs over the edge: the window goes lower so they fit.
+    const sits = !!rig.hasClip?.('perch');
+    S.perched = sits;
+    await window.pet.hopTo(fx, f.y + 4 + (sits ? LEDGE_PX : 0), { minX: f.x + 40, maxX: f.x + f.w - 40 });
+    perch = { hwnd: f.hwnd, y: f.y, x: f.x, until: t + 25 + Math.random() * 45 };
+  } finally { roamBusy = false; }
+}
+async function roamDown() {
+  roamBusy = true; perch = null;
+  try { await hop(); S.perched = false; await window.pet.hopDown(); } finally { roamBusy = false; }
+}
+// Crouch and spring with the hop clip so she leaves the ground as the window starts its arc.
+async function hop() {
+  const tm = rig.hopTiming?.(0.68);
+  if (!tm) { hopInPlace(); return; }
+  S.oneShot = 'hop'; S.oneShotUntil = now() + tm.dur - 0.1;
+  await wait(tm.lead * 1000);
+}
+// Window moved, closed or covered by another → get off it.
+async function checkPerch() {
+  const f = await window.pet.foreground();
+  if (!perch) return;
+  if (!f || f.own) return;
+  if (f.hwnd !== perch.hwnd || Math.abs(f.y - perch.y) > 4 || Math.abs(f.x - perch.x) > 4) roamDown();
+}
+
+// ---------- mischief: small, harmless pranks every few minutes ----------
+const MISCHIEF_GAP = { off: null, rare: [600, 1200], sometimes: [240, 600], often: [60, 180] };
+function mischiefGap() {
+  const g = MISCHIEF_GAP[cfg.mischief ?? 'sometimes'];
+  return g ? g[0] + Math.random() * (g[1] - g[0]) : Infinity;
+}
+let nextMischief = now() + mischiefGap();
+const MISCHIEF_LINES = {
+  tab: { en: 'Oops, I switched your tab. Totally an accident.', id: 'Hehe, tab-nya aku pindahin~ Gak sengaja kok.' },
+  nudge: { en: 'Your window was too far away. I pulled it closer.', id: 'Hmph, jendelanya kejauhan. Aku tarik dikit ya.' },
+  cursor: { en: "Mine now! ...Fine, you can have it back.", id: 'Kursornya aku pinjem bentar! ...Nih, balikin.' },
+};
+async function mischief(t) {
+  nextMischief = t + mischiefGap();
+  if (S.focus.phase === 'focus' || S.chatOpen || S.busy || S.listening || S.mode === 'sleep') return;
+  const f = await window.pet.foreground();
+  if (!f || f.fullscreen || f.own) return; // never during games/videos in fullscreen
+  const kinds = [];
+  if (f.browser) kinds.push('tab');
+  if (!f.maximized) kinds.push('nudge');
+  if (cursor.idle > 3) kinds.push('cursor'); // only grab the pointer when you're not moving it
+  if (!kinds.length) return;
+  const k = pick(kinds);
+  setEmotion('happy', 5); hopInPlace();
+  if (!(await window.pet.mischief(k))) return;
+  const line = MISCHIEF_LINES[k][pick(cfg.languages || ['en'])] || MISCHIEF_LINES[k].en;
+  if (S.speak) speak(line).catch(() => {}); else say(line);
+}
+
+// ---------- walking ----------
+// The window can only move in whole pixels, so the sub-pixel remainder is carried over to the next frame
+// (and frames that pass while a move is still in flight are not lost). Without this the walk stutters.
+let walkCarry = 0;
+export async function walkStep(dt) {
+  walkCarry += walkDir * WALK_SPEED * dt;
+  const dx = Math.trunc(walkCarry);
+  if (walkPending || !dx) return;
+  walkPending = true; walkCarry -= dx;
+  const edge = await window.pet.walk(dx);
+  if (edge && edge === Math.sign(walkDir)) { walkDir = -edge; walkCarry = 0; } // turn around at screen edges
+  walkPending = false;
+}
