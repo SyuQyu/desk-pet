@@ -86,6 +86,47 @@ async function callModel(model, messages, key, tools, opts = {}) {
   return msg;
 }
 
+// Same request with stream: true. Calls onDelta(text) for every piece as it arrives (SSE) and
+// returns the whole reply. Throws like callModel; err.partial says whether any text got out first.
+async function streamModel(model, messages, key, onDelta, signal) {
+  const timeout = AbortSignal.timeout(45000);
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Desk Pet' },
+    body: JSON.stringify({ model, messages, max_tokens: 220, temperature: 0.85, stream: true }),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  if (!res.ok) throw new Error(`${model}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '', full = '', finished = false;
+  try {
+    while (!finished) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith('data:')) continue; // ": OPENROUTER PROCESSING" keep-alives
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') { finished = true; break; }
+        let j;
+        try { j = JSON.parse(data); } catch { continue; }
+        if (j.error) throw new Error(`${model}: ${j.error.message || 'stream error'}`);
+        const piece = j.choices?.[0]?.delta?.content;
+        if (piece) { full += piece; onDelta(piece); }
+      }
+    }
+  } catch (err) {
+    err.partial = full;
+    throw err;
+  } finally { reader.cancel().catch(() => {}); }
+  if (!full) throw new Error(`${model}: empty reply`);
+  return full;
+}
+
 // Words that suggest the user wants the PC to do something → use the tool-capable model.
 const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal)\b/i;
 
@@ -119,13 +160,15 @@ function remember(userText, reply) {
 
 // ctx = { confirm(text) -> Promise<bool>, remind(text) } from main.js
 // Every exchange is shown to memory.js afterwards (in the background) so it can pick up new facts.
-async function chat(userText, ctx) {
-  const reply = await chatTurn(userText, ctx);
+// stream = { onDelta(text), signal }: plain conversation is streamed through onDelta (the reply then
+// has streamed: true); quick commands, tool turns and errors still come back whole.
+async function chat(userText, ctx, stream) {
+  const reply = await chatTurn(userText, ctx, stream);
   if (!reply.error) memory.observe(userText, reply.text, { skip: /memory_/.test(reply.action || '') });
   return reply;
 }
 
-async function chatTurn(userText, ctx) {
+async function chatTurn(userText, ctx, stream) {
   const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
 
   // 1) Simple commands ("open chrome", "buka youtube") run instantly, no AI needed.
@@ -186,6 +229,23 @@ async function chatTurn(userText, ctx) {
   const models = [cfg.ai.chatModel, cfg.ai.toolModel].filter(Boolean);
   let lastErr;
   for (const model of models) {
+    if (stream?.onDelta) {
+      try {
+        const raw = await streamModel(model, messages, key, stream.onDelta, stream.signal);
+        history.push({ role: 'user', content: userText }, { role: 'assistant', content: raw });
+        save();
+        return { ...parse(raw), model, streamed: true };
+      } catch (err) {
+        // Stopped by the user, or broke after she already started talking: keep what was said.
+        if (err.partial || stream.signal?.aborted) {
+          if (!err.partial) return { emotion: 'neutral', text: '', error: 'cancelled' };
+          history.push({ role: 'user', content: userText }, { role: 'assistant', content: err.partial });
+          save();
+          return { ...parse(err.partial), model, streamed: true, cancelled: !!stream.signal?.aborted };
+        }
+        console.error('[brain] stream:', err.message, '- trying without streaming');
+      }
+    }
     try {
       const raw = (await callModel(model, messages, key)).content;
       history.push({ role: 'user', content: userText }, { role: 'assistant', content: raw });

@@ -582,31 +582,58 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 });
 
 // ---------- speech bubble ----------
-let bubbleTimer, typeTimer;
-function say(text, { ms, typewriter = true, thinking = false, cps } = {}) {
-  clearTimeout(bubbleTimer); clearInterval(typeTimer);
+let bubbleTimer, typeTimer, typeDone = null, typeTarget = '';
+function stopTyping() {
+  clearInterval(typeTimer); typeTimer = null; S.talking = false;
+  if (typeTarget) { textEl.textContent = typeTarget; scrollBubble(); }
+  const done = typeDone; typeDone = null; done?.();
+}
+// Types `text` after `base` (already in the bubble) at `cps` characters a second, by the clock so it
+// keeps pace with the voice. Resolves when it's all there or when something else takes the bubble.
+function typeInto(base, text, cps = 57) {
+  stopTyping();
+  typeTarget = base + text;
+  textEl.textContent = base; S.talking = true;
+  const start = performance.now();
+  return new Promise((res) => {
+    typeDone = res;
+    typeTimer = setInterval(() => {
+      const i = Math.ceil(((performance.now() - start) / 1000) * cps);
+      textEl.textContent = base + text.slice(0, i);
+      scrollBubble();
+      if (i >= text.length) stopTyping();
+    }, 30);
+  });
+}
+// Long text: keep the newest line in view, with a soft fade over the older ones scrolled away.
+function scrollBubble() { textEl.scrollTop = textEl.scrollHeight; textEl.classList.toggle('more', textEl.scrollTop > 0); }
+function showBubble(thinking = false) {
+  clearTimeout(bubbleTimer);
   bubbleEl.classList.toggle('thinking', thinking);
   bubbleEl.classList.remove('dots', 'listening');
   bubbleEl.classList.add('show');
-  const hold = ms ?? 2500 + text.length * (cps ? 1000 / cps : 55);
+}
+function holdBubble(ms) {
+  clearTimeout(bubbleTimer);
+  if (ms > 0) bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), ms);
+}
+function say(text, { ms, typewriter = true, thinking = false, cps } = {}) {
+  showBubble(thinking);
+  stopTyping();
   textEl.classList.remove('more');
-  if (!typewriter) { textEl.textContent = text; S.talking = false; requestAnimationFrame(() => { textEl.scrollTop = textEl.scrollHeight; textEl.classList.toggle('more', textEl.scrollTop > 0); }); }
-  else {
-    let i = 0; textEl.textContent = ''; S.talking = true;
-    const step = Math.max(1, Math.round(((cps ?? 57) * 35) / 1000));
-    typeTimer = setInterval(() => {
-      i += step; textEl.textContent = text.slice(0, i);
-      textEl.scrollTop = textEl.scrollHeight;
-      textEl.classList.toggle('more', textEl.scrollTop > 0);
-      if (i >= text.length) { clearInterval(typeTimer); S.talking = false; }
-    }, 35);
-  }
-  if (hold > 0) bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), hold);
+  if (!typewriter) { typeTarget = text; textEl.textContent = text; requestAnimationFrame(scrollBubble); }
+  else typeInto('', text, cps ?? 57);
+  holdBubble(ms ?? 2500 + text.length * (cps ? 1000 / cps : 55));
+}
+// Adds one more sentence of a reply that is still being spoken.
+function sayMore(text, { cps, first } = {}) {
+  showBubble();
+  return typeInto(first ? '' : `${typeTarget} `, text, cps);
 }
 // Bubble states: animated dots while thinking, a live level meter while listening.
 function showDots(text = '') { say(text, { ms: 0, typewriter: false, thinking: true }); bubbleEl.classList.add('dots'); }
 function showListening(text) { say(text, { ms: 0, typewriter: false, thinking: true }); bubbleEl.classList.add('listening'); }
-function hideBubble() { clearTimeout(bubbleTimer); clearInterval(typeTimer); S.talking = false; bubbleEl.classList.remove('show'); }
+function hideBubble() { clearTimeout(bubbleTimer); stopTyping(); bubbleEl.classList.remove('show'); }
 window.petSay = say;
 
 let hopT = 0, lineIdx = 0;
@@ -640,27 +667,52 @@ function closeChat() {
   bubbleTimer = setTimeout(hideBubble, 4000);
 }
 window.pet.onOpenChat(openChat);
-inputEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeChat(); });
+inputEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (utter || chatId) stopSpeech(); else closeChat();
+});
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target !== inputEl && !asking && (utter || chatId)) stopSpeech(); });
 addEventListener('blur', () => { if (S.chatOpen && !S.busy && !S.listening && !inputEl.value) closeChat(); });
 
+// The reply streams in (chat-delta) and is spoken sentence by sentence while the rest arrives.
+// A new message, Esc or turning speech off interrupts it (stopSpeech / Utterance.mute).
+let chatSeq = 0, chatId = null;
+window.pet.onChatDelta((id, d) => { if (id === chatId && utter?.chatId === id) utter.feed(d); });
+function stopSpeech() {
+  if (chatId) { window.pet.chatCancel(chatId); chatId = null; }
+  S.busy = false;
+  utter?.cancel(); utter = null;
+  holdBubble(S.chatOpen ? 0 : 2500);
+}
 async function send(text, lang) {
   text = text.trim();
-  if (!text || S.busy) return;
-  S.busy = true; sendEl.disabled = true; inputEl.value = '';
+  if (!text) return;
+  stopSpeech();
+  const id = chatId = ++chatSeq;
+  S.busy = true; inputEl.value = '';
   setEmotion('thinking', 60);
   showDots();
+  const u = utter = new Utterance({ lang, context: text, ms: S.chatOpen ? 0 : undefined });
+  u.chatId = id;
+  u.onEmotion = (e) => { setEmotion(e, 8); if (e === 'happy' && Math.random() < 0.4) hopT = 1; };
   try {
-    const r = await window.pet.chat(text);
-    setEmotion(r.emotion || 'neutral', 8);
-    if (r.emotion === 'happy' && Math.random() < 0.4) hopT = 1;
-    if (S.speak && !r.error) await speak(r.text, lang, { ms: S.chatOpen ? 0 : undefined });
-    else say(r.text, { ms: S.chatOpen ? 0 : undefined });
-    console.log('[chat]', r.model || r.error, r.emotion, r.text);
+    const r = await window.pet.chatStream(id, text);
+    if (chatId !== id) return; // interrupted
+    chatId = null;
+    console.log('[chat]', r.model || r.error, r.emotion, r.streamed ? 'streamed' : 'whole', r.text);
+    if (r.error) { u.cancel(); setEmotion(r.emotion || 'sad', 8); say(r.text, { ms: S.chatOpen ? 0 : undefined }); return; }
+    let v = u;
+    if (u.cancelled) { // something else spoke meanwhile (e.g. a confirm question during a tool turn)
+      utter?.cancel();
+      v = utter = new Utterance({ lang, context: text, ms: S.chatOpen ? 0 : undefined });
+      v.onEmotion = u.onEmotion;
+    }
+    if (!r.streamed || v !== u) v.feed(`[${r.emotion || 'neutral'}] ${r.text}`); // tool turns, quick commands, fallback
+    await v.finish();
   } catch (err) {
-    setEmotion('sad', 5); say(String(err));
+    if (chatId === id || utter === u) { u.cancel(); setEmotion('sad', 5); say(String(err)); }
   } finally {
-    S.busy = false; sendEl.disabled = false;
-    if (S.chatOpen) inputEl.focus();
+    if (chatSeq === id) { chatId = null; S.busy = false; if (S.chatOpen) inputEl.focus(); }
   }
 }
 chatEl.addEventListener('submit', (e) => { e.preventDefault(); send(inputEl.value); });
@@ -712,6 +764,20 @@ window.pet.onNudge(async (text) => {
 });
 
 window.pet.onSelftestChat(async (t) => {
+  // "!esc 3000 text" / "!mute 3000 text" / "!again 3000 text": send, then after 3 s press Esc, turn
+  // speech off, or send another message; logs whether the voice and the stream really stopped.
+  const m = t.match(/^!(esc|mute|again) (\d+) (.+)$/);
+  if (m) {
+    openChat(); send(m[3]);
+    let peak = 0; const iv = setInterval(() => (peak = Math.max(peak, S.mouthOpen)), 30);
+    await new Promise((r) => setTimeout(r, Number(m[2])));
+    console.log('[selftest] before', m[1], JSON.stringify({ voice: voiceActive(), busy: S.busy, peak: +peak.toFixed(2), bubble: textEl.textContent }));
+    if (m[1] === 'esc') inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    if (m[1] === 'mute') { S.speak = false; utter?.mute(); }
+    if (m[1] === 'again') send('say just one word');
+    setTimeout(() => { clearInterval(iv); console.log('[selftest] after', m[1], JSON.stringify({ voice: voiceActive(), busy: S.busy, chatOpen: S.chatOpen, bubble: textEl.textContent })); }, 1500);
+    return;
+  }
   if (!t.startsWith('!say ')) { openChat(); send(t); return; }
   let peak = 0; const iv = setInterval(() => (peak = Math.max(peak, S.mouthOpen)), 30);
   await speak(t.slice(5));
@@ -719,7 +785,7 @@ window.pet.onSelftestChat(async (t) => {
 });
 
 // ---------- voice: speak (Edge TTS) with audio-driven lip-sync ----------
-let audioCtx, analyser, voiceLevel = new Uint8Array(256), currentAudio = null;
+let audioCtx, analyser, voiceLevel = new Uint8Array(256), utter = null;
 function ensureAudio() {
   if (!audioCtx) {
     audioCtx = new AudioContext();
@@ -728,30 +794,159 @@ function ensureAudio() {
   }
   return audioCtx;
 }
-window.pet.onSetSpeak((on) => { S.speak = on; if (!on) currentAudio?.pause(); });
+window.pet.onSetSpeak((on) => { S.speak = on; if (!on) utter?.mute(); });
+const voiceActive = () => !!utter?.sources.size;
+
+// One thing she says, voiced sentence by sentence. Text can arrive in pieces (feed) while she is
+// already talking: each finished sentence gets its TTS fetched right away (one request at a time,
+// so the next is ready while the current one plays), decoded, and scheduled on the AudioContext
+// clock straight after the previous one: no gaps, no overlaps. The bubble types each sentence at
+// the pace of its audio. Without audio (speech off, TTS failed) the text is just typed.
+const EMOTION_TAGS = ['happy', 'annoyed', 'shy', 'sad', 'surprised', 'thinking', 'neutral'];
+// A sentence ends at ! or ?, or a single full stop (not "..."), followed by a space; or a line break.
+const SENTENCE_END = /(?:[!?]+|(?<![.\u2026])\.(?!\.))["')\]\u201d]*\s+|\n+/g;
+// A long first sentence may also break at a comma, so the first TTS request is short and quick.
+const CLAUSE_END = /[,;:]\s+/g;
+class Utterance {
+  constructor({ lang, context = '', ms } = {}) {
+    Object.assign(this, { lang, context, ms });
+    this.raw = ''; this.rest = ''; this.emotion = null; this.items = []; this.sources = new Set();
+    this.done = false; this.cancelled = false; this.silent = !S.speak;
+    this.fetching = Promise.resolve(); this.nextAt = 0; this.sleepers = new Set(); this.typing = null;
+    this.interrupted = new Promise((r) => (this.interrupt = r)); // resolves on cancel or mute
+    this.t0 = performance.now();
+    this.finished = this.run();
+  }
+  // Raw reply text as it streams: "[happy] Hi! How are..." → emotion first, then sentences.
+  feed(piece) {
+    if (this.cancelled || this.done) return;
+    this.raw += piece;
+    if (this.emotion === null) {
+      const r = this.raw.trimStart();
+      const m = r.match(/^\[(\w+)\]\s*/);
+      if (m) {
+        this.emotion = EMOTION_TAGS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : 'neutral';
+        this.rest = r.slice(m[0].length);
+        this.onEmotion?.(this.emotion);
+      } else if (r && (r[0] !== '[' || r.length > 16)) { this.emotion = 'neutral'; this.rest = r; }
+      else return; // tag not complete yet
+    } else this.rest += piece;
+    this.cut(false);
+  }
+  finish() {
+    if (!this.done) {
+      if (this.emotion === null) { this.emotion = 'neutral'; this.rest = this.raw.trimStart(); }
+      this.done = true;
+      this.cut(true);
+      this.wake();
+    }
+    return this.finished;
+  }
+  // Takes finished sentences off the front of `rest`. The first may be short ("Hmph.") so she starts
+  // quickly; later ones are at least ~20 characters, fewer TTS requests and a more natural flow.
+  cut(final) {
+    for (;;) {
+      const min = this.items.length ? 20 : 4;
+      let end = -1;
+      for (const m of this.rest.matchAll(SENTENCE_END)) {
+        if (m.index + m[0].length >= min) { end = m.index + m[0].length; break; }
+      }
+      if (!this.items.length && (end < 0 || end > 70)) {
+        for (const m of this.rest.matchAll(CLAUSE_END)) {
+          const e = m.index + m[0].length;
+          if (e >= 25 && (end < 0 || e < end)) { end = e; break; }
+        }
+      }
+      if (end < 0) { if (!final || !this.rest.trim()) return; end = this.rest.length; }
+      const text = this.rest.slice(0, end).replace(/\[\w+\]/g, '').replace(/\s+/g, ' ').trim();
+      this.rest = this.rest.slice(end);
+      if (text) this.push(text);
+    }
+  }
+  push(text) {
+    const item = { text };
+    if (!this.silent) {
+      const context = `${this.context} ${this.items.map((i) => i.text).join(' ')}`.slice(-400);
+      item.audio = this.fetching
+        .then(() => (this.cancelled || this.silent ? null : window.pet.tts(text, this.lang, context)))
+        .then((r) => (r && !this.cancelled ? ensureAudio().decodeAudioData(r.audio) : null))
+        .catch((err) => { console.error('TTS failed', err); return null; });
+      this.fetching = item.audio;
+    }
+    this.items.push(item);
+    this.wake();
+  }
+  async run() {
+    let i = 0;
+    while (!this.cancelled) {
+      if (i < this.items.length) { await this.play(this.items[i++], i === 1); continue; }
+      if (this.done) break;
+      await new Promise((r) => (this.wakeFn = r));
+    }
+    await this.until(this.nextAt); // last sentence still playing
+    await this.typing;
+    if (this.cancelled) return;
+    if (utter === this) utter = null;
+    mutedUntil = performance.now() + 700; // let her own voice fade before listening again
+    holdBubble(this.ms ?? 2500);
+    console.log('[speech] done', Math.round(performance.now() - this.t0), 'ms,', this.items.length, 'parts');
+  }
+  async play(item, first) {
+    const buf = item.audio ? await Promise.race([item.audio, this.interrupted]) : null;
+    if (this.cancelled) return;
+    if (!buf || this.silent) {
+      await this.until(this.nextAt);
+      if (this.cancelled) return;
+      await (this.typing = sayMore(item.text, { first }));
+      return;
+    }
+    const ctx = ensureAudio();
+    if (ctx.state === 'suspended') await ctx.resume();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(analyser);
+    const when = Math.max(ctx.currentTime + 0.02, this.nextAt);
+    if (this.nextAt) console.log('[speech] gap', Math.round(Math.max(0, when - this.nextAt) * 1000), 'ms');
+    src.start(when);
+    this.nextAt = when + buf.duration;
+    this.sources.add(src);
+    src.onended = () => this.sources.delete(src);
+    await this.until(when);
+    if (this.cancelled) return;
+    if (this.silent) { await (this.typing = sayMore(item.text, { first })); return; } // muted while waiting
+    if (first) console.log('[timing] first-audio', Math.round(performance.now() - this.t0));
+    this.typing = sayMore(item.text, { first, cps: item.text.length / Math.max(0.3, buf.duration) });
+  }
+  // Waits until the AudioContext clock reaches t (or she is stopped/muted).
+  until(t) {
+    const ms = audioCtx && !this.cancelled && !this.silent ? (t - audioCtx.currentTime) * 1000 : 0;
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((res) => {
+      const done = () => { clearTimeout(timer); this.sleepers.delete(done); res(); };
+      const timer = setTimeout(done, ms);
+      this.sleepers.add(done);
+    });
+  }
+  wake() { const w = this.wakeFn; this.wakeFn = null; w?.(); for (const s of [...this.sleepers]) s(); }
+  stopAudio() { for (const s of this.sources) { try { s.stop(); } catch {} } this.sources.clear(); this.nextAt = 0; }
+  // Speech turned off: stop the voice now, show the rest as text only.
+  mute() { if (this.silent) return; this.silent = true; this.stopAudio(); this.interrupt(); this.wake(); }
+  cancel() {
+    if (this.cancelled) return;
+    this.cancelled = true; this.done = true;
+    this.stopAudio(); this.interrupt(); this.wake(); stopTyping();
+    if (utter === this) utter = null;
+  }
+}
 
 async function speak(text, lang, opts = {}) {
-  let r;
-  try { r = await window.pet.tts(text, lang); } catch (err) { console.error('TTS failed', err); say(text, opts); return; }
-  ensureAudio();
-  if (audioCtx.state === 'suspended') await audioCtx.resume();
-  currentAudio?.pause();
-  const url = URL.createObjectURL(new Blob([r.audio], { type: 'audio/mpeg' }));
-  const el = new Audio(url);
-  currentAudio = el;
-  audioCtx.createMediaElementSource(el).connect(analyser);
-  await new Promise((res) => { el.onloadedmetadata = res; el.onerror = res; });
-  // Typewriter paced to the audio length.
-  const dur = isFinite(el.duration) ? el.duration : text.length / 14;
-  say(text, { ...opts, cps: text.length / Math.max(0.5, dur) });
-  await el.play().catch(() => {});
-  await new Promise((res) => { el.onended = res; el.onpause = res; });
-  URL.revokeObjectURL(url);
-  if (currentAudio === el) currentAudio = null;
-  mutedUntil = performance.now() + 700; // let her own voice fade before listening again
+  utter?.cancel();
+  const u = utter = new Utterance({ lang, ms: opts.ms });
+  u.feed(text);
+  await u.finish();
 }
 function voiceAmplitude() {
-  if (!currentAudio || currentAudio.paused) return 0;
+  if (!voiceActive()) return 0;
   analyser.getByteTimeDomainData(voiceLevel);
   let sum = 0;
   for (const v of voiceLevel) { const d = (v - 128) / 128; sum += d * d; }
@@ -860,7 +1055,7 @@ async function toggleListen() {
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch (err) { setEmotion('sad', 4); say('I can\'t hear you... the microphone is blocked.'); return; }
-  currentAudio?.pause();
+  stopSpeech();
   ensureAudio();
   const src = audioCtx.createMediaStreamSource(stream);
   const micAn = audioCtx.createAnalyser(); micAn.fftSize = 512; src.connect(micAn);
@@ -1057,9 +1252,9 @@ function tick() {
   root.scale.setScalar(lerp(root.scale.x, S.mode === 'sleep' && rig.hasClip?.('sleep') ? 0.78 : 1, Math.min(1, dt * 4)));
 
   const amp = voiceAmplitude();
-  S.mouthOpen = currentAudio ? lerp(S.mouthOpen, amp, Math.min(1, dt * 18))
+  S.mouthOpen = voiceActive() ? lerp(S.mouthOpen, amp, Math.min(1, dt * 18))
     : S.talking ? Math.abs(Math.sin(t * 16)) * 0.7 : lerp(S.mouthOpen, 0, Math.min(1, dt * 12));
-  S.speaking = !!currentAudio || S.talking;
+  S.speaking = voiceActive() || S.talking;
   rig.pose(S, t, dt);
   renderer.render(scene, camera);
 }
