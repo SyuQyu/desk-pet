@@ -171,6 +171,12 @@ const CLIP_FIX = {
   land: { neck: [-0.1, 0, 0], head: [-0.15, 0, 0] },
 };
 
+// Walking: the Mixamo walk-in-place clip's planted foot travels ~1.1 body heights per second at normal speed,
+// and she is 340 px tall on screen, so at timeScale 1 her feet move ~375 px/s.
+// Configs saved before this change hold the old 45 px/s, which made her feet slide; treat that as unset.
+const WALK_SPEED = cfg.walkSpeed >= 80 ? cfg.walkSpeed : 140; // px/s the window moves
+const WALK_CLIP_SPEED = Math.min(1, Math.max(0.4, WALK_SPEED / (1.1 * 340)));
+
 // ---------- rig: VRM ----------
 function makeVrmRig(vrm, clips = []) {
   const h = vrm.humanoid;
@@ -187,6 +193,8 @@ function makeVrmRig(vrm, clips = []) {
   if (clips.length) {
     mixer = new THREE.AnimationMixer(vrm.scene);
     for (const c of clips) actions[c.name] = mixer.clipAction(c);
+    // Match the stride to how fast the window really moves, so her feet don't slide (moonwalk).
+    if (actions.walk) actions.walk.timeScale = WALK_CLIP_SPEED;
     current = actions.idle ? 'idle' : clips[0].name;
     actions[current].play();
     for (const n of Object.keys(actions)) {
@@ -1508,12 +1516,16 @@ async function mischief(t) {
   if (S.speak) speak(line).catch(() => {}); else say(line);
 }
 
+// The window can only move in whole pixels, so the sub-pixel remainder is carried over to the next frame
+// (and frames that pass while a move is still in flight are not lost). Without this the walk stutters.
+let walkCarry = 0;
 async function walkStep(dt) {
-  if (walkPending) return;
-  walkPending = true;
-  const speed = cfg.walkSpeed ?? 45; // px/s
-  const edge = await window.pet.walk(walkDir * speed * dt);
-  if (edge) walkDir = -edge; // turn around at screen edges
+  walkCarry += walkDir * WALK_SPEED * dt;
+  const dx = Math.trunc(walkCarry);
+  if (walkPending || !dx) return;
+  walkPending = true; walkCarry -= dx;
+  const edge = await window.pet.walk(dx);
+  if (edge && edge === Math.sign(walkDir)) { walkDir = -edge; walkCarry = 0; } // turn around at screen edges
   walkPending = false;
 }
 

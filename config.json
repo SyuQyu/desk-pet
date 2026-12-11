@@ -94,7 +94,7 @@
     "maxSeconds": 20
   },
   "walk": true,
-  "walkSpeed": 45,
+  "walkSpeed": 140,
   "sleepAfterSec": 120,
   "ai": {
     "provider": "openrouter",
