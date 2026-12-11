@@ -57,12 +57,14 @@ ipcMain.on('confirm-reply', (_e, id, yes) => {
 // Streaming chat: the reply text is pushed to the pet piece by piece ('chat-delta') so she can start
 // speaking the first sentence while the rest is still being written. 'chat-cancel' stops it.
 const chatStreams = new Map(); // id -> AbortController
-ipcMain.handle('chat-stream', async (e, id, text) => {
-  if (briefing.isRequest(text)) return briefingReply();
+ipcMain.handle('chat-stream', async (e, id, text, images) => {
+  // Pictures pasted or dropped into the chat box: up to 3 image data URLs of 8 MB each.
+  images = (Array.isArray(images) ? images : []).filter((u) => typeof u === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/.test(u) && u.length < 11e6).slice(0, 3);
+  if (!images.length && briefing.isRequest(text)) return briefingReply();
   const ac = new AbortController();
   chatStreams.set(id, ac);
   const onDelta = (d) => { if (!e.sender.isDestroyed()) e.sender.send('chat-delta', id, d); };
-  try { return await brain.chat(text, { ...actionCtx, statusLines: statusLines() }, { onDelta, signal: ac.signal }); }
+  try { return await brain.chat(text, { ...actionCtx, statusLines: statusLines(), ...(images.length ? { images } : {}) }, { onDelta, signal: ac.signal }); }
   finally { chatStreams.delete(id); }
 });
 ipcMain.on('chat-cancel', (_e, id) => chatStreams.get(id)?.abort());

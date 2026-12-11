@@ -41,7 +41,7 @@ const WHOLE = /\b(whole|entire|full|all of (my|the)|seluruh|semua|satu)\s*(the\s
 const MORE = /^\W*(hana|ren)?\W*(explain more|more|tell me more|more detail\w*|go on|jelasin lagi|jelasin dong|jelasin lebih\w*|jelaskan lebih\w*|lebih (detail|lengkap|jelas)\w*|detailnya( dong)?|lanjut(in)?)\W*$/i;
 
 // Looser check for the tool path: the request must at least talk about the screen or what's on it.
-const MENTIONS = /\b(screen|layar\w*|monitor|window|jendela|page|halaman|tab|error|eror|look|see|lihat|liat|baca|bacain|read|rangkum\w*|ringkas\w*|summari[sz]e|artikel|article)\b/i;
+const MENTIONS = /\b(screenshot|capture|screen|layar\w*|monitor|window|jendela|page|halaman|tab|error|eror|look|see|lihat|liat|baca|bacain|read|rangkum\w*|ringkas\w*|summari[sz]e|artikel|article)\b/i;
 const wantsLook = (text) => LOOK.some((r) => r.test(String(text || '')));
 const scopeFor = (text) => (WHOLE.test(String(text || '')) ? 'screen' : 'window');
 
@@ -202,7 +202,7 @@ const SHOT = /\b(screenshot|screen ?shot|ss|tangkap layar|capture)\b/i;
 async function look({ question, scope } = {}, ctx = {}) {
   const cfg = getCfg();
   const q = String(question || ctx.userText || 'What is on my screen?').slice(0, 500);
-  if (ctx.userText !== undefined && !wantsLook(ctx.userText) && !MENTIONS.test(String(ctx.userText))) {
+  if (ctx.userText !== undefined && !wantsLook(ctx.userText) && !MENTIONS.test(String(ctx.userText)) && !SHOT.test(String(ctx.userText))) {
     return refuse('I only look at your screen when you ask me to, baka.');
   }
   const p = await prepare(scope, ctx, 'look');

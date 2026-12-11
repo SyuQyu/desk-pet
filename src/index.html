@@ -98,6 +98,11 @@
       box-shadow: 0 6px 18px -8px rgba(156, 68, 103, .4);
     }
     #chat.open { display: flex; animation: rise .22s var(--ease); }
+    /* A picture pasted or dropped in: the border turns blossom and a small count sits at the left edge. */
+    #chat.has-pics, #chat.drop { border-color: var(--blossom); }
+    #chat.has-pics::before { content: attr(data-pics); flex: none; align-self: center; margin-left: 10px;
+      min-width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center;
+      background: var(--blossom); color: var(--ink); font-size: 11px; font-weight: 700; }
     @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
     #chat:focus-within { border-color: var(--blossom); }
     #chat input {

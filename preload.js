@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('pet', {
   hangOff: () => ipcRenderer.invoke('hang-off'),
   onHangLost: (fn) => ipcRenderer.on('hang-lost', () => fn()),
   mischief: (kind) => ipcRenderer.invoke('mischief', kind),
-  chatStream: (id, text) => ipcRenderer.invoke('chat-stream', id, text),
+  chatStream: (id, text, images) => ipcRenderer.invoke('chat-stream', id, text, images),
   chatCancel: (id) => ipcRenderer.send('chat-cancel', id),
   onChatDelta: (fn) => ipcRenderer.on('chat-delta', (_e, id, d) => fn(id, d)),
   tts: (text, lang, context) => ipcRenderer.invoke('tts', text, lang, context),

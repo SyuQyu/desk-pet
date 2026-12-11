@@ -54,9 +54,13 @@ export function stopSpeech() {
   holdBubble(S.chatOpen ? 0 : 2500);
 }
 /** Sends `text` and speaks the reply. run(id) asks main for it; by default the streamed chat, the clipboard helper passes its own. */
-export async function send(text, lang, run = (id) => window.pet.chatStream(id, text)) {
+export async function send(text, lang, run) {
   text = text.trim();
+  const imgs = pics.splice(0);
+  showPics();
+  if (!text && imgs.length) text = 'Ini gambar apa?';
   if (!text) return;
+  run ||= (id) => window.pet.chatStream(id, text, imgs);
   stopSpeech();
   const id = chatId = ++chatSeq;
   S.busy = true; inputEl.value = '';
@@ -90,6 +94,32 @@ export async function send(text, lang, run = (id) => window.pet.chatStream(id, t
   }
 }
 chatEl.addEventListener('submit', (e) => { e.preventDefault(); send(inputEl.value); });
+
+// ---------- pictures: paste (Ctrl+V) or drop one into the box, then ask about it ----------
+const pics = [];
+const MAX_PICS = 3, MAX_BYTES = 8 * 1024 * 1024;
+const basePlaceholder = inputEl.placeholder;
+function showPics() {
+  chatEl.classList.toggle('has-pics', pics.length > 0);
+  chatEl.dataset.pics = pics.length || '';
+  inputEl.placeholder = pics.length ? `${pics.length} gambar siap. Tanya sesuatu, atau Enter aja` : basePlaceholder;
+}
+function addFiles(files) {
+  for (const f of files) {
+    if (!/^image\//.test(f.type) || f.size > MAX_BYTES || pics.length >= MAX_PICS) continue;
+    const r = new FileReader();
+    r.onload = () => { pics.push(String(r.result)); showPics(); };
+    r.readAsDataURL(f);
+  }
+}
+inputEl.addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData?.files || [])].filter((f) => /^image\//.test(f.type));
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
+chatEl.addEventListener('dragover', (e) => { e.preventDefault(); chatEl.classList.add('drop'); });
+chatEl.addEventListener('dragleave', () => chatEl.classList.remove('drop'));
+chatEl.addEventListener('drop', (e) => { e.preventDefault(); chatEl.classList.remove('drop'); addFiles([...(e.dataTransfer?.files || [])]); });
+inputEl.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !inputEl.value && pics.length) { pics.pop(); showPics(); } });
 
 // ---------- actions: ask before risky ones ----------
 /** Id of the Yes/No question on screen, or null. */

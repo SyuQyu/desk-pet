@@ -282,7 +282,9 @@ async function chatTurn(userText, ctx, stream) {
     remember(userText, reply);
     return reply;
   }
-  if (screenLook.wantsLook(userText)) {
+  // At the PC a picture can't be sent back, so "screenshot layarku" / "capture screen" means: look and say.
+  const shotHere = !ctx?.sendImage && !ctx?.server && screenLook.SHOT.test(userText) && !/\b(ini|this|itu|that)\b/i.test(userText.replace(screenLook.SHOT, ''));
+  if (screenLook.wantsLook(userText) || shotHere) {
     const blocked = ctx?.blockTool?.('look_at_screen'); // off for Discord unless allowed (discord.js)
     if (blocked) {
       const reply = { ...(await narrate(userText, blocked, key, ctx)), action: 'look_at_screen', result: blocked };

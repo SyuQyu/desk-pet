@@ -10,7 +10,7 @@ import { speak, ensureAudio, mutedUntil } from './speech.js';
 import { hopInPlace } from './loop.js';
 import { openChat, send, stopSpeech, inputEl } from './chat.js';
 import { lineIdx } from './pointer.js';
-import { afterName as wakeAfterName } from '../wake.js';
+import { afterName as wakeAfterName, isStop } from '../wake.js';
 
 const micEl = $('chat-mic'), meterBars = [...$('meter').children];
 
@@ -74,8 +74,25 @@ export async function startWake() {
   const RATE = 16000, PRE = Math.round(RATE * 0.5), MAX = RATE * 8;
   const threshold = WAKE.threshold ?? 0.03;
   let ring = [], ringLen = 0, seg = null, segLen = 0, loudFor = 0, quietFor = 0, sending = false;
+  // Conversation mode: once called, every sentence is for her (no name needed) until "oke stop" /
+  // "udah ngobrolnya", or CONVO_MS with nobody talking. Her own speaking and thinking count as activity.
+  const CONVO_MS = (WAKE.convoSeconds ?? 60) * 1000;
+  let convo = false, lastActive = 0;
+  const inConvo = () => {
+    if (convo && Date.now() - lastActive > CONVO_MS) { convo = false; console.log('[wake] conversation ended (quiet)'); }
+    return convo;
+  };
+  const endConvo = async (lang) => {
+    convo = false;
+    console.log('[wake] conversation ended (asked)');
+    const line = lang === 'en' ? 'Okay. Call me if you need me.' : 'Oke. Panggil aja kalau butuh.';
+    setEmotion('happy', 2);
+    if (S.speak) await speak(line, lang); else say(line);
+  };
   const block = (x) => {
     const blockSec = x.length / RATE;
+    if (convo && (S.speaking || S.busy)) lastActive = Date.now();
+    if (convo && S.busy) { seg = null; ring = []; ringLen = 0; return; } // she's thinking: wait for her answer
     // Don't listen to herself, or while the normal mic button is recording.
     if (S.speaking || S.listening || performance.now() < mutedUntil || sending) { seg = null; ring = []; ringLen = 0; return; }
     let sum = 0; for (const v of x) sum += v * v;
@@ -102,6 +119,7 @@ export async function startWake() {
     }
   };
   const called = async (rest, lang) => {
+    convo = true; lastActive = Date.now();
     if (S.mode === 'sleep') setMode('idle');
     setEmotion('surprised', 2); hopInPlace();
     if (rest.split(/\s+/).filter(Boolean).length >= 2) send(rest, lang);
@@ -116,6 +134,23 @@ export async function startWake() {
     try {
       wakeStats.segments++;
       let hits = null;
+      // In a conversation: no name needed, every sentence goes to her.
+      if (inConvo()) {
+        if (local) await window.pet.kwsEnd();
+        lastActive = Date.now();
+        wakeStats.groq++;
+        const r = await window.pet.stt(wavFromFloat(pcm, rate), 'audio/wav', cfg.name);
+        if (r.error || !r.text) { console.error('[wake] transcription failed:', r.error || 'empty'); return; }
+        if (r.lang) wakeLang = r.lang;
+        const text = (afterName(r.text) ?? r.text).trim();
+        console.log('[wake] in conversation:', r.text);
+        if (isStop(text)) return await endConvo(r.lang || wakeLang);
+        // Whisper's usual guesses for noise ("Terima kasih.", "Thank you.") and single words are dropped.
+        if (text.split(/\s+/).filter(Boolean).length < 2 || /^\W*(terima kasih|thank you|thanks for watching|you)\W*$/i.test(text)) return;
+        lastActive = Date.now();
+        send(text, r.lang);
+        return;
+      }
       if (local) {
         hits = await window.pet.kwsEnd();
         if (hits.length) wakeStats.localHits++;
