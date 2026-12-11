@@ -121,7 +121,20 @@
       "private browsing",
       "keepass",
       "lastpass",
-      "dashlane"
+      "dashlane",
+      "enpass",
+      "nordpass",
+      "proton pass",
+      "keeper",
+      "authenticator",
+      "credential manager",
+      ".env",
+      "credentials",
+      "id_rsa",
+      "id_ed25519",
+      ".pem",
+      ".kdbx",
+      "secrets"
     ]
   },
   "wake": {

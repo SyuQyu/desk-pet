@@ -203,10 +203,11 @@ list, and the let-through contacts. Today's count is kept in `data/focus.json`.
 
 ### Looking at your screen (`screen.js`)
 Ask her about what you're looking at: **"Hana, ini error apa?"**, **"what am I looking at?"**, **"rangkumin
-halaman ini"**, **"jelasin error ini"**. She grabs the window you were last in (her own chat box doesn't count),
+halaman ini"**, **"jelasin error ini"**, or just **"Hana, ini apa?"**. She grabs the window you were last in (her own chat box doesn't count),
 shows *Looking…* in her bubble, and answers in character in a sentence or two. Press **Explain more** under the
 answer (or say "explain more" / "jelasin lagi") for the longer version: what it means and how to fix it, or a
-fuller summary. "Lihat seluruh layar" / "my whole screen" captures the whole display instead of one window.
+fuller summary. Only "lihat seluruh layar" / "my whole screen" / "layar penuh" captures the whole display; anything
+else ("apa di layarku?") is just the window you're in, and the AI can't widen it by itself.
 
 What is sent where, and what isn't:
 - **Only on request.** She looks only when your message asks her to (phrases like the ones above); nothing is
@@ -219,11 +220,25 @@ What is sent where, and what isn't:
   goes into the chat history like any other reply, but not into long-term memory.
 - **Her own windows** are hidden from the capture (Windows' exclude-from-capture flag), so she isn't in it.
 - **Private windows are refused.** If the window, or for a whole-screen look any visible window, matches
-  `learning.ignoreWindowsMatching` (bank, password managers, KeePass/LastPass/Bitwarden, Incognito, InPrivate,
-  Private Browsing …) she says no and captures nothing. The match is on window titles and app names, so it can't
-  see what's *inside* a page: a whole-screen look sends everything visible, including anything secret you have
-  open (an `.env` file, a token in a terminal). Chrome's Incognito windows don't say so in their title; close or
-  minimize them before asking about the whole screen.
+  `learning.ignoreWindowsMatching` (bank, password managers, Incognito, InPrivate, Private Browsing, `.env`,
+  `credentials`, `id_rsa`, `.pem` …) or the built-in secret list (`secretguard.js`: `.env*` files except
+  `.env.example`, credentials files, SSH/PEM/PFX/KeePass key files, `secrets.*`, `.npmrc`/`.netrc`/`.aws/`,
+  password managers and authenticators, "API keys" / "access tokens" pages), she says no and captures nothing.
+  This also covers a terminal or editor whose title shows such a file. Chrome's Incognito windows don't say so
+  in their title; close or minimize them before asking about the whole screen.
+- **Keys are blacked out before anything leaves the PC.** The capture is read with Windows' built-in on-device OCR
+  (`Windows.Media.Ocr`, no download, nothing sent) at full resolution, and anything that looks like a key or
+  token is painted black in the image before it is encoded and sent: OpenAI/OpenRouter `sk-…`, Groq `gsk_…`,
+  Google `AIza…` / `GOCSPX-…` / `ya29.…`, GitHub `ghp_…` / `github_pat_…`, AWS `AKIA…`, Slack, Hugging Face,
+  Stripe, JWTs, any `…KEY=` / `TOKEN=` / `SECRET=` / `PASSWORD:` value, and long hex/base64 strings. Her
+  answer then says she blacked something out. A whole secrets file (several keys at once) or a private key
+  block is refused outright, not sent even redacted. If OCR isn't available she refuses instead of sending
+  unchecked. It takes about 120–150 ms for a window and 200–300 ms for a full 1080p screen of text.
+- **What it can't catch:** OCR reads screen text, not every pixel: a key in tiny or blurred text, rotated, in
+  an image, or split over lines may be missed. The black-out is a safety net; still close secret files before
+  asking about the whole screen.
+- **Logged locally:** every refusal or black-out adds one line to `data/privacy.log` (time, why, what kind of
+  secret, the app name), never the text, the title or the image, so you can see it worked.
 
 ### Google Calendar & Gmail (`google.js`, optional, read-only)
 Ask "besok ada meeting apa?", "jadwal hari Jumat?" or "ada email penting?", and she speaks up about 10 minutes
@@ -293,6 +308,10 @@ minute last 2 s, `PET_SELFTEST_FOCUS=6` starts a session on load and `PET_SELFTE
 incoming WhatsApp messages.
 `PET_SELFTEST_CHAT_MS=15000` waits that long before sending the chat, so you can click another window first
 (for testing the screen look: focus a window with an error, then `PET_SELFTEST_CHAT="ini error apa?"`).
+`PET_SELFTEST_LOOK_TITLE="fake-keys.txt"` makes a test look refuse any window whose title doesn't contain that
+text (so a test never sends what you happen to have open), and `PET_REDACT_DUMP=out.jpg` saves the image exactly
+as it would be sent, black-outs included (`out-refused.jpg` when refused). `node scripts/test-secretguard.js`
+checks the title list, the key patterns and the whole-screen wording on fake OCR output.
 `PET_SELFTEST_WAKE="a.wav;b.wav"` plays 16 kHz mono WAVs through the wake word instead of the microphone
 (make them with Edge TTS and `ffmpeg -i x.mp3 -ar 16000 -ac 1 x.wav`) and logs what was heard and what went to Groq.
 `PET_PERF_LOG=1` logs the frames drawn per second every 5 s; `PET_METRICS=cpu.csv` writes every process's CPU %
@@ -312,7 +331,7 @@ incoming WhatsApp messages.
 8. ✅ Learning from your habits (local, opt-in): profile, nudges, Settings to see or delete the data
 9. ✅ Morning briefing: date, weather, reminders, WhatsApp, habits, pluggable sections (calendar from Google)
 10. ✅ Focus mode: Pomodoro with a quiet pet, held WhatsApp, distraction teasing, today's sessions
-11. ✅ Looking at your screen when asked (vision model, private windows refused, nothing stored)
+11. ✅ Looking at your screen when asked (vision model, private windows refused, keys blacked out by on-device OCR, nothing stored)
 12. ✅ Google Calendar & Gmail, read-only: "besok ada meeting apa?", "ada email penting?", spoken reminders before meetings
 
 ## Credits
