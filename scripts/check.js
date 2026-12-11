@@ -14,7 +14,7 @@ const fail = (m) => { failed++; console.error('FAIL', m); };
 
 const mainFiles = fs.readdirSync(root).filter((f) => f.endsWith('.js') && f !== 'electron-builder.personal.js');
 const scriptFiles = fs.readdirSync(path.join(root, 'scripts')).filter((f) => f.endsWith('.js')).map((f) => 'scripts/' + f);
-const classic = [...mainFiles, ...scriptFiles, 'src/settings.js'];
+const classic = [...mainFiles, ...scriptFiles, 'src/settings.js', 'src/settings-tabs.js'];
 const modules = ['src/pet.js', 'src/mixamo-vrm.js', 'src/wake.js'];
 
 const syntax = (file, abs) => {

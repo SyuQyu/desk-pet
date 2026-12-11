@@ -403,7 +403,8 @@ The same runs in GitHub Actions (`.github/workflows/ci.yml`) on every PR and pus
 `[timing] first-audio` (ms from send to her voice), `[tts]` per sentence and `[speech] gap` between
 sentences. `PET_SELFTEST_CHAT="!esc 5000 text"` (or `!mute`, `!again`) sends a message and 5 s later presses
 Esc, turns speech off, or sends another one, then logs whether the voice and the stream stopped. `PET_SELFTEST_SETTINGS=s.png`
-snapshots Settings; `PET_SELFTEST_JS="…"` runs a line in it first (scroll to a section, click a button).
+snapshots Settings; `PET_SELFTEST_JS="…"` runs a line in it first (e.g. `tabs.show('ai')`, click a button), and
+`PET_SELFTEST_TABS=1` also writes one snapshot per tab (`s-character.png`, `s-ai.png`, …).
 `node scripts/test-habits.js` checks habits on a fake clock (off = nothing stored, ignore list, no titles,
 30-day cleanup, every nudge, rate limits, the profile). `PET_SELFTEST_NUDGE=games|lateNight|stretch|morningApp`
 plays one of those fake-clock runs on the real pet.

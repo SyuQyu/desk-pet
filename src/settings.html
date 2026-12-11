@@ -6,41 +6,84 @@
         content="default-src 'self' file:; script-src 'self' file:; style-src 'self' 'unsafe-inline'; font-src 'self' file:; media-src 'self' blob:; img-src 'self' data:;" />
   <title>Desk Pet settings</title>
   <style>
-    /* Same design language as the pet bubble: library entry "kamui" (cream paper, plum ink, lavender, blossom). */
+    /* Same design language as the pet bubble: library entry "kamui" (cream paper, plum ink, lavender, blossom).
+       The rail is a stack of paper index tabs: the open one is the same paper as the page and bleeds into it. */
     @font-face { font-family: "Zen Maru Gothic"; font-weight: 500;
       src: url("../node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-500-normal.woff2") format("woff2"); }
     @font-face { font-family: "Zen Maru Gothic"; font-weight: 700;
       src: url("../node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-700-normal.woff2") format("woff2"); }
     :root {
       --cream: #f6ecdf; --paper: #fbf5ec; --ink: #3b2a46; --ink-soft: #6a5677; --line: #e3d3e6;
-      --lavender: #c9a8d6; --blossom: #e8a0b8; --blossom-deep: #9c4467;
+      --lavender: #c9a8d6; --blossom: #e8a0b8; --blossom-deep: #9c4467; --teal: #5f8fa8; --field: #fffaf3;
       --ease: cubic-bezier(.2, .8, .2, 1);
       font-family: "Zen Maru Gothic", "Segoe UI", system-ui, sans-serif;
       color: var(--ink); background: var(--paper);
     }
     * { box-sizing: border-box; }
-    body { margin: 0; }
-    main { max-width: 560px; margin: 0 auto; padding: 28px 28px 110px; }
-    h1 { font-size: 26px; line-height: 1.2; margin: 0 0 4px; font-weight: 700; }
-    .lede { margin: 0 0 26px; color: var(--ink-soft); font-size: 14px; line-height: 1.55; }
-    h2 { font-size: 15px; font-weight: 700; margin: 34px 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
+    html, body { height: 100%; }
+    body { margin: 0; overflow: hidden; }
+    .shell { display: grid; grid-template-columns: 212px 1fr; grid-template-rows: 1fr auto; height: 100vh; }
+
+    /* ---------- rail ---------- */
+    .rail { grid-row: 1 / 3; background: var(--cream); border-right: 2px solid var(--line); padding: 22px 0 16px 14px;
+      display: flex; flex-direction: column; min-height: 0; }
+    .rail h1 { font-size: 22px; line-height: 1.2; margin: 0 14px 2px 6px; font-weight: 700; }
+    .rail .lede { margin: 0 14px 16px 6px; color: var(--ink-soft); font-size: 12.5px; line-height: 1.5; }
+    .find { position: relative; margin: 0 14px 14px 0; }
+    .find input { width: 100%; font: inherit; font-size: 13px; color: var(--ink); background: var(--field);
+      border: 2px solid var(--line); border-radius: 999px; padding: 7px 12px; }
+    .find input:focus { outline: none; border-color: var(--lavender); }
+    #findList { position: absolute; z-index: 5; left: 0; top: calc(100% + 6px); width: 300px; margin: 0; padding: 6px; list-style: none;
+      background: var(--paper); border: 2px solid var(--lavender); border-radius: 14px; box-shadow: 0 10px 28px rgba(59, 42, 70, .16);
+      max-height: 340px; overflow-y: auto; }
+    #findList li { padding: 7px 10px; border-radius: 10px; font-size: 13px; line-height: 1.35; cursor: pointer; }
+    #findList li small { display: block; font-size: 11.5px; color: var(--ink-soft); }
+    #findList li[aria-selected=true] { background: var(--cream); }
+    #findList li.none { cursor: default; color: var(--ink-soft); }
+    [role=tablist] { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+    [role=tab] { display: flex; align-items: center; gap: 8px; width: 100%; font: inherit; font-size: 14px; font-weight: 500;
+      color: var(--ink-soft); text-align: left; cursor: pointer; background: transparent; border: 2px solid transparent;
+      border-right: none; border-radius: 14px 0 0 14px; padding: 9px 12px; position: relative; transition: color .15s var(--ease), background .15s var(--ease); }
+    [role=tab]:hover { color: var(--ink); background: rgba(251, 245, 236, .55); }
+    [role=tab][aria-selected=true] { color: var(--ink); font-weight: 700; background: var(--paper); border-color: var(--line);
+      margin-right: -2px; z-index: 1; }
+    [role=tab][aria-selected=true]::before { content: ""; position: absolute; left: 4px; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--lavender); }
+    [role=tab]:focus-visible { outline-offset: -4px; }
+    [role=tab] .t { flex: 1; }
+    [role=tab] .dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--blossom); flex: none; }
+    [role=tab] .badge { min-width: 18px; height: 18px; border-radius: 999px; background: var(--teal); color: var(--paper);
+      font-size: 11.5px; font-weight: 700; font-style: normal; line-height: 18px; text-align: center; flex: none; padding: 0 5px; }
+    [role=tab] .dirty[hidden], [role=tab] .badge[hidden] { display: none; }
+    .legend { margin: auto 14px 0 6px; padding-top: 14px; font-size: 11.5px; color: var(--ink-soft); line-height: 1.7; }
+    .legend i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+    .legend .dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--blossom); }
+    .legend .badge { width: 12px; height: 12px; border-radius: 50%; background: var(--teal); }
+
+    /* ---------- page ---------- */
+    main { overflow-y: auto; min-height: 0; scroll-padding-top: 20px; }
+    [role=tabpanel] { max-width: 600px; padding: 26px 34px 40px; }
+    [role=tabpanel]:focus { outline: none; }
+    [role=tabpanel] > h2 { font-size: 24px; line-height: 1.2; margin: 0 0 4px; font-weight: 700; }
+    [role=tabpanel] > .lede { margin: 0 0 8px; color: var(--ink-soft); font-size: 13.5px; line-height: 1.55; }
+    h3 { font-size: 15px; font-weight: 700; margin: 30px 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
     label, .row { display: block; margin: 0 0 14px; }
     .lab { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
     .hint { display: block; font-size: 12.5px; color: var(--ink-soft); margin-top: 5px; line-height: 1.5; }
     input[type=text], input[type=password], input[type=number], input[type=time], textarea, select {
-      width: 100%; font: inherit; font-size: 14px; color: var(--ink); background: #fffaf3;
+      width: 100%; font: inherit; font-size: 14px; color: var(--ink); background: var(--field);
       border: 2px solid var(--line); border-radius: 12px; padding: 9px 12px; transition: border-color .15s var(--ease);
     }
     textarea { min-height: 84px; resize: vertical; line-height: 1.5; }
     input:focus, textarea:focus, select:focus { outline: none; border-color: var(--lavender); }
     :focus-visible { outline: 2px solid var(--blossom-deep); outline-offset: 2px; }
+    input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; border-color: var(--blossom-deep); }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
     /* Character switch: the one big choice */
-    .who { display: flex; gap: 10px; margin-bottom: 8px; }
+    .who { display: flex; gap: 10px; margin: 18px 0 8px; }
     .who button {
       flex: 1; font: inherit; font-size: 16px; font-weight: 700; color: var(--ink); cursor: pointer;
-      padding: 14px 12px; border-radius: 16px; border: 2px solid var(--line); background: #fffaf3; text-align: left;
+      padding: 14px 12px; border-radius: 16px; border: 2px solid var(--line); background: var(--field); text-align: left;
     }
     .who button small { display: block; font-size: 12px; font-weight: 500; color: var(--ink-soft); margin-top: 2px; }
     .who button[aria-pressed=true] { border-color: var(--blossom); background: var(--cream); box-shadow: 0 0 0 3px rgba(232, 160, 184, .25); }
@@ -49,7 +92,7 @@
     .check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--blossom-deep); flex: none; }
     .check .lab { margin: 0; }
 
-    .inline { display: flex; gap: 8px; align-items: center; }
+    .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .inline input { flex: 1; }
     .ghost {
       font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); background: transparent; cursor: pointer;
@@ -60,8 +103,7 @@
     .state.on { color: #3f7a5a; }
 
     footer {
-      position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 28px;
-      background: rgba(251, 245, 236, .96); border-top: 2px solid var(--line);
+      grid-column: 2; padding: 12px 34px; background: var(--paper); border-top: 2px solid var(--line);
       display: flex; align-items: center; justify-content: flex-end; gap: 14px;
     }
     #status { font-size: 13px; color: var(--ink-soft); margin-right: auto; }
@@ -69,14 +111,14 @@
       font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; color: var(--paper);
       background: var(--blossom-deep); border: none; border-radius: 999px; padding: 11px 26px;
     }
-    #waQr { display: block; margin: 6px 0 4px; border-radius: 12px; border: 2px solid var(--line); background: #fffaf3; }
+    #save:disabled { opacity: .6; cursor: default; }
+    #waQr { display: block; margin: 6px 0 4px; border-radius: 12px; border: 2px solid var(--line); background: var(--field); }
     details.steps { margin: 0 0 16px; font-size: 13px; line-height: 1.55; }
     details.steps summary { cursor: pointer; font-weight: 700; color: var(--blossom-deep); }
     details.steps ol { margin: 10px 0 6px; padding-left: 20px; }
     details.steps li { margin-bottom: 6px; }
-    #save:disabled { opacity: .6; cursor: default; }
     /* Memory list */
-    #memList { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: #fffaf3; max-height: 260px; overflow-y: auto; }
+    #memList { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: var(--field); max-height: 260px; overflow-y: auto; }
     #memList li { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 12px; font-size: 13.5px; line-height: 1.45; }
     #memList li + li { border-top: 1px solid var(--line); }
     #memList .txt { flex: 1; }
@@ -87,10 +129,14 @@
     #memClear[data-armed] { border-color: var(--blossom-deep); color: var(--blossom-deep); }
     .note { margin: 18px 0 0; padding: 14px 16px; border-radius: 16px; background: var(--cream); border: 2px solid var(--line); }
     .note .lab { margin: 0; }
-    code { font-size: 12px; background: #fffaf3; border-radius: 6px; padding: 1px 5px; }
+    code { font-size: 12px; background: var(--field); border-radius: 6px; padding: 1px 5px; }
+    /* Where things are stored */
+    .stored { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 7px 16px; font-size: 13px; line-height: 1.45; }
+    .stored dt { font-weight: 700; }
+    .stored dd { margin: 0; color: var(--ink-soft); }
     /* AI cost */
     .spend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 12px; }
-    .spend div { padding: 12px 14px; border-radius: 14px; background: #fffaf3; border: 2px solid var(--line); }
+    .spend div { padding: 12px 14px; border-radius: 14px; background: var(--field); border: 2px solid var(--line); }
     .spend .lab { margin: 0 0 2px; font-size: 12px; color: var(--ink-soft); }
     .spend strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
     .spend small { display: block; font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
@@ -100,14 +146,45 @@
     #costTable th:first-child, #costTable td:first-child { text-align: left; }
     #costTable thead th { font-size: 12px; color: var(--ink-soft); font-weight: 700; border-bottom: 2px solid var(--line); }
     #costTable td.zero { color: var(--ink-soft); }
-    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    /* About */
+    .version { font-size: 30px; font-weight: 700; line-height: 1.1; margin: 16px 0 2px; font-variant-numeric: tabular-nums; }
+    .links { gap: 20px; font-size: 14px; margin: 0; }
+    .credits { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: var(--ink-soft); }
+    .credits b { color: var(--ink); }
+    /* A setting found through search glows once, so the eye lands on it. */
+    .found { animation: found 1.6s var(--ease); border-radius: 12px; }
+    @keyframes found { 0%, 35% { background: rgba(232, 160, 184, .28); box-shadow: 0 0 0 6px rgba(232, 160, 184, .28); } 100% { background: transparent; box-shadow: 0 0 0 6px transparent; } }
+    @media (max-width: 680px) { .shell { grid-template-columns: 172px 1fr; } [role=tabpanel] { padding: 22px 20px 36px; } footer { padding: 12px 20px; } .two { grid-template-columns: 1fr; } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .found { animation: none; background: rgba(232, 160, 184, .22); } }
   </style>
 </head>
 <body>
-<main>
+<div class="shell">
+<nav class="rail" aria-label="Settings">
   <h1>Settings</h1>
-  <p class="lede">Who lives on your desktop, how she sounds, and how much trouble she's allowed to cause.
-    Saving restarts her so everything takes effect.</p>
+  <p class="lede">Saving restarts her so everything takes effect.</p>
+  <div class="find">
+    <input type="text" id="find" placeholder="Find a setting" autocomplete="off" spellcheck="false"
+           role="combobox" aria-expanded="false" aria-controls="findList" aria-autocomplete="list" aria-label="Find a setting" />
+    <ul id="findList" role="listbox" aria-label="Matching settings" hidden></ul>
+  </div>
+  <div role="tablist" aria-orientation="vertical" aria-label="Settings sections">
+    <button role="tab" type="button" id="tab-character" data-tab="character" aria-controls="p-character"><span class="t">Character</span><i class="dirty" hidden></i><i class="badge" hidden></i></button>
+    <button role="tab" type="button" id="tab-listening" data-tab="listening" aria-controls="p-listening"><span class="t">Listening &amp; speech</span><i class="dirty" hidden></i><i class="badge" hidden></i></button>
+    <button role="tab" type="button" id="tab-behavior" data-tab="behavior" aria-controls="p-behavior"><span class="t">Behavior</span><i class="dirty" hidden></i><i class="badge" hidden></i></button>
+    <button role="tab" type="button" id="tab-connections" data-tab="connections" aria-controls="p-connections"><span class="t">Connections</span><i class="dirty" hidden></i><i class="badge" hidden></i></button>
+    <button role="tab" type="button" id="tab-privacy" data-tab="privacy" aria-controls="p-privacy"><span class="t">Privacy &amp; memory</span><i class="dirty" hidden></i><i class="badge" hidden></i></button>
+    <button role="tab" type="button" id="tab-ai" data-tab="ai" aria-controls="p-ai"><span class="t">AI &amp; cost</span><i class="dirty" hidden></i><i class="badge" hidden></i></button>
+    <button role="tab" type="button" id="tab-about" data-tab="about" aria-controls="p-about"><span class="t">About &amp; updates</span><i class="dirty" hidden></i><i class="badge" hidden></i></button>
+  </div>
+  <p class="legend"><i class="dirty"></i>Not saved yet<br /><i class="badge"></i>Needs you</p>
+</nav>
+
+<main id="page">
+<!-- ===================== Character ===================== -->
+<section role="tabpanel" id="p-character" aria-labelledby="tab-character" tabindex="-1">
+  <h2>Character</h2>
+  <p class="lede">Who lives on your desktop and how she sounds.</p>
 
   <div class="who" role="group" aria-label="Character">
     <button type="button" data-char="female" aria-pressed="false"><span data-name="female">Hana</span><small>Female</small></button>
@@ -126,7 +203,7 @@
     <span class="inline" style="margin-top:8px"><button class="ghost" type="button" id="openAnim">Open animations folder</button></span>
   </div>
 
-  <h2>Character</h2>
+  <h3>Who she is</h3>
   <label><span class="lab">Name</span><input type="text" id="name" maxlength="30" /></label>
   <label><span class="lab">Personality</span><textarea id="personality" maxlength="800"></textarea>
     <span class="hint">Plain words. This is what the AI is told about who she is.</span></label>
@@ -134,8 +211,7 @@
     <span class="hint">Names she reacts to when you call her, separated by commas. Add how the speech
       recognizer tends to spell it, e.g. hana, hanna, hannah.</span></label>
 
-  <h2>Voice</h2>
-  <label class="check"><input type="checkbox" id="speak" /><span><span class="lab">Speak replies out loud</span></span></label>
+  <h3>Voice</h3>
   <label><span class="lab">Fish Audio voice ID</span>
     <span class="inline"><input type="text" id="fishId" placeholder="e.g. fb4598c9ac0d4c54ba75f6eb0759439d" /><button class="ghost" type="button" id="testVoice">Play sample</button></span>
     <span class="hint">Paste a voice link or ID from the <a data-href="https://fish.audio/discovery/">Fish Audio library</a>.
@@ -145,11 +221,21 @@
     <label><span class="lab">Edge voice, Indonesian</span><select id="edgeId"></select></label>
   </div>
   <audio id="player"></audio>
+</section>
 
-  <h2>Listening</h2>
+<!-- ===================== Listening & speech ===================== -->
+<section role="tabpanel" id="p-listening" aria-labelledby="tab-listening" tabindex="-1" hidden>
+  <h2>Listening &amp; speech</h2>
+  <p class="lede">When she listens, what hears you, and whether she talks back out loud.</p>
+
+  <h3>Speaking</h3>
+  <label class="check"><input type="checkbox" id="speak" /><span><span class="lab">Speak replies out loud</span>
+    <span class="hint">Off: replies only show in her speech bubble. Her voice is picked in Character.</span></span></label>
+
+  <h3>Listening</h3>
   <label class="check"><input type="checkbox" id="wake" /><span><span class="lab">Only answer when called by name</span>
-    <span class="hint">The mic stays on and she stays quiet until you call her. Needs the Groq key, which reads
-      what you ask after her name.</span></span></label>
+    <span class="hint">The mic stays on and she stays quiet until you call her. Needs the Groq key
+      (in <a data-jump="ai">AI &amp; cost</a>), which reads what you ask after her name.</span></span></label>
   <label><span class="lab">Hearing her name</span>
     <select id="wakeEngine">
       <option value="local">Private (on this PC)</option>
@@ -158,8 +244,15 @@
     <span class="hint">Private: a small speech model on this PC listens for her name, and only what you say
       with it goes to Groq. Accurate: every bit of speech goes to Groq to look for her name, which
       catches more ways of saying it but uses your Groq quota all day.</span></label>
+  <span class="hint">The names she answers to are set in <a data-jump="character">Character</a>.</span>
+</section>
 
+<!-- ===================== Behavior ===================== -->
+<section role="tabpanel" id="p-behavior" aria-labelledby="tab-behavior" tabindex="-1" hidden>
   <h2>Behavior</h2>
+  <p class="lede">How she moves around, how much trouble she's allowed to cause, and what she does for you on her own.</p>
+
+  <h3>Moving around</h3>
   <label class="check"><input type="checkbox" id="walk" /><span><span class="lab">Walk along the taskbar</span></span></label>
   <label class="check"><input type="checkbox" id="roam" /><span><span class="lab">Climb onto the window you're using</span>
     <span class="hint">She hops onto its title bar for a while, and jumps off when you move it.</span></span></label>
@@ -172,62 +265,9 @@
     </select>
     <span class="hint">Switches your browser tab, tugs a window toward her, or borrows the mouse pointer while
       you're not moving it. Never in fullscreen, never types, clicks or closes anything.</span></label>
-  <label><span class="lab">Performance</span>
-    <select id="perf">
-      <option value="smooth">Smooth (always full frame rate, sharpest)</option>
-      <option value="balanced">Balanced (slows down while she stands still)</option>
-      <option value="battery">Battery saver (lowest CPU/GPU)</option>
-    </select>
-    <span class="hint">Balanced draws her at full speed only while she moves, slower while she stands or sleeps,
-      and not at all while she's hidden or a fullscreen app is in front. On a laptop running on battery,
-      Balanced switches to Battery saver by itself.</span></label>
-  <label class="check"><input type="checkbox" id="autoStart" /><span><span class="lab">Start with Windows</span></span></label>
   <label><span class="lab">Fall asleep after (minutes of no input)</span><input type="number" id="sleepMin" min="1" max="120" step="1" /></label>
 
-  <h2>Memory</h2>
-  <label class="check"><input type="checkbox" id="memOn" /><span><span class="lab">Remember things about me</span>
-    <span class="hint">Now and then she notes short facts you mention (your name, likes, people, projects, deadlines)
-      and brings them up later. Say "inget ya…", "lupain itu" or "kamu inget apa tentang aku?". Stored only in
-      data/memory.json on this computer; the AI sees them only while you chat.</span></span></label>
-  <div class="row">
-    <span class="lab">What she remembers <span class="state" id="memCount"></span></span>
-    <ul id="memList" aria-label="Remembered facts"></ul>
-    <button class="ghost" type="button" id="memClear">Forget everything</button>
-  </div>
-
-  <h2>Learning</h2>
-  <label class="check"><input type="checkbox" id="learnOn" /><span><span class="lab">Learn my habits</span>
-    <span class="hint">Every 30 seconds she notes which app is in front: only the app's name, a rough kind
-      (work, browsing, games, chat, media) and the time. Never window titles, never what's on screen.
-      Bank, password manager and private browsing windows are skipped. Stays on this computer, kept 30 days.</span></span></label>
-  <label class="check"><input type="checkbox" id="learnNudges" /><span><span class="lab">Let her nudge me</span>
-    <span class="hint">A break after hours of gaming, bedtime teasing late at night, your usual work app in the morning.
-      At most four a day.</span></span></label>
-  <div class="row">
-    <span class="inline">
-      <button class="ghost" type="button" id="habitsOpen">See my data</button>
-      <button class="ghost" type="button" id="habitsDelete">Delete my data</button>
-    </span>
-    <span class="hint" id="habitsMsg">Ask her "kamu tau kebiasaan aku apa?" to hear what she's learned.</span>
-  </div>
-
-  <h2>Morning briefing</h2>
-  <label class="check"><input type="checkbox" id="brEnabled" /><span><span class="lab">Brief me the first time I'm at the PC each day</span>
-    <span class="hint">A short spoken summary: the date, weather, today's reminders and unread WhatsApp. Ask any time
-      with "briefing dong" or "what's my day?".</span></span></label>
-  <div class="two">
-    <label><span class="lab">Not before</span><input type="time" id="brTime" /></label>
-    <label><span class="lab">Language</span>
-      <select id="brLang">
-        <option value="auto">Same as I talk to her</option>
-        <option value="id">Indonesian</option>
-        <option value="en">English</option>
-      </select></label>
-  </div>
-  <label><span class="lab">City for the weather</span>
-    <span class="inline"><input type="text" id="brCity" maxlength="80" placeholder="e.g. Jakarta (leave empty to skip the weather)" /><button class="ghost" type="button" id="brNow">Brief me now</button></span>
-    <span class="hint">Weather from Open-Meteo, free and without an account. Only the city name is sent.</span></label>
-  <h2>Focus</h2>
+  <h3>Focus</h3>
   <span class="hint" style="margin:-4px 0 14px">Say "fokus 25 menit" or use tray → Focus. While you focus she stays still and quiet,
     holds WhatsApp messages until the break, and shows a small ring with the minutes left.</span>
   <div class="two">
@@ -243,15 +283,59 @@
   <label><span class="lab">Distractions</span><input type="text" id="focusApps" />
     <span class="hint">App names or words in a window title, separated by commas, e.g. steam, discord, youtube.</span></label>
   <label><span class="lab">WhatsApp contacts that always get through</span><input type="text" id="focusLet" placeholder="e.g. Mama, Boss (empty: hold everyone)" /></label>
-  <h2>Updates</h2>
-  <label class="check"><input type="checkbox" id="autoUpdate" /><span><span class="lab">Keep her up to date</span>
-    <span class="hint">Checks GitHub for a new version at start and every 6 hours, downloads it quietly, then asks
-      before restarting. Your settings, keys, models and animations stay where they are.</span></span></label>
-  <div class="row"><span class="inline">
-    <button class="ghost" type="button" id="checkUpdate">Check now</button>
-    <span class="state" id="updState"></span></span></div>
 
-  <h2>WhatsApp</h2>
+  <h3>Habits</h3>
+  <label class="check"><input type="checkbox" id="learnOn" /><span><span class="lab">Learn my habits</span>
+    <span class="hint">Every 30 seconds she notes which app is in front: only the app's name, a rough kind
+      (work, browsing, games, chat, media) and the time. Never window titles, never what's on screen.
+      Bank, password manager and private browsing windows are skipped. Stays on this computer, kept 30 days.</span></span></label>
+  <label class="check"><input type="checkbox" id="learnNudges" /><span><span class="lab">Let her nudge me</span>
+    <span class="hint">A break after hours of gaming, bedtime teasing late at night, your usual work app in the morning.
+      At most four a day.</span></span></label>
+  <div class="row">
+    <span class="inline">
+      <button class="ghost" type="button" id="habitsOpen">See my data</button>
+      <button class="ghost" type="button" id="habitsDelete">Delete my data</button>
+    </span>
+    <span class="hint" id="habitsMsg">Ask her "kamu tau kebiasaan aku apa?" to hear what she's learned.</span>
+  </div>
+
+  <h3>Morning briefing</h3>
+  <label class="check"><input type="checkbox" id="brEnabled" /><span><span class="lab">Brief me the first time I'm at the PC each day</span>
+    <span class="hint">A short spoken summary: the date, weather, today's reminders and unread WhatsApp. Ask any time
+      with "briefing dong" or "what's my day?".</span></span></label>
+  <div class="two">
+    <label><span class="lab">Not before</span><input type="time" id="brTime" /></label>
+    <label><span class="lab">Language</span>
+      <select id="brLang">
+        <option value="auto">Same as I talk to her</option>
+        <option value="id">Indonesian</option>
+        <option value="en">English</option>
+      </select></label>
+  </div>
+  <label><span class="lab">City for the weather</span>
+    <span class="inline"><input type="text" id="brCity" maxlength="80" placeholder="e.g. Jakarta (leave empty to skip the weather)" /><button class="ghost" type="button" id="brNow">Brief me now</button></span>
+    <span class="hint">Weather from Open-Meteo, free and without an account. Only the city name is sent.</span></label>
+
+  <h3>On this PC</h3>
+  <label><span class="lab">Performance</span>
+    <select id="perf">
+      <option value="smooth">Smooth (always full frame rate, sharpest)</option>
+      <option value="balanced">Balanced (slows down while she stands still)</option>
+      <option value="battery">Battery saver (lowest CPU/GPU)</option>
+    </select>
+    <span class="hint">Balanced draws her at full speed only while she moves, slower while she stands or sleeps,
+      and not at all while she's hidden or a fullscreen app is in front. On a laptop running on battery,
+      Balanced switches to Battery saver by itself.</span></label>
+  <label class="check"><input type="checkbox" id="autoStart" /><span><span class="lab">Start with Windows</span></span></label>
+</section>
+
+<!-- ===================== Connections ===================== -->
+<section role="tabpanel" id="p-connections" aria-labelledby="tab-connections" tabindex="-1" hidden>
+  <h2>Connections</h2>
+  <p class="lede">Apps she can reach for you. Each one is off until you connect it.</p>
+
+  <h3>WhatsApp</h3>
   <div class="row">
     <span class="lab">Status <span class="state" id="waStatus">· off</span></span>
     <div id="waQrBox" hidden>
@@ -271,7 +355,7 @@
   <label><span class="lab">Reply on my behalf without asking</span><input type="text" id="waAuto" placeholder="Contact names, separated by commas (leave empty to always ask)" />
     <span class="hint">Only for people you trust her with. She writes as you.</span></label>
 
-  <h2>Google Calendar &amp; Gmail</h2>
+  <h3>Google Calendar &amp; Gmail</h3>
   <div class="row">
     <span class="lab">Status <span class="state" id="gStatus">· off</span></span>
     <span class="inline">
@@ -312,7 +396,7 @@
     <span class="hint">She speaks up before each timed event in your calendar (all-day events are skipped).</span></span></label>
   <label><span class="lab">Minutes before</span><input type="number" id="gRemindMin" min="1" max="60" step="1" /></label>
 
-  <h2>Spotify</h2>
+  <h3>Spotify</h3>
   <div class="row">
     <span class="lab">Status <span class="state" id="spStatus">· off</span></span>
     <span class="inline">
@@ -339,7 +423,7 @@
     <span class="hint">She asks first. Plays the playlist below, or a focus playlist if you leave it empty.</span></span></label>
   <label><span class="lab">Focus playlist</span><input type="text" id="spFocusList" placeholder="One of your playlists, e.g. Kerja" /></label>
 
-  <h2>Discord</h2>
+  <h3>Discord</h3>
   <span class="hint" style="margin:-4px 0 14px">Chat with her from your phone: DM your own private Discord bot. Same personality, memory
     and tools as typing here. She only answers you; anyone else who writes to the bot gets no reply. The bot runs inside this app,
     so it's offline while Desk Pet is closed.</span>
@@ -383,16 +467,62 @@
       Timers you set from Discord always come as a DM.</span></span></label>
   <label><span class="lab">Away after (minutes without mouse or keyboard)</span><input type="number" id="dAwayMin" min="1" max="240" step="1" /></label>
 
-  <h2>AI</h2>
-  <div class="two">
-    <label><span class="lab">Chat model</span><input type="text" id="chatModel" /></label>
-    <label><span class="lab">PC-control model</span><input type="text" id="toolModel" /></label>
-  </div>
-  <label><span class="lab">Screen-reading model</span><input type="text" id="visionModel" placeholder="google/gemini-2.5-flash-lite" /></label>
-  <span class="hint">OpenRouter model IDs. The chat model gives her personality; the PC-control model needs tool support;
-    the screen-reading model must take images. It's only used when you ask her to look at your screen.</span>
+  <h3>TikTok</h3>
+  <label><span class="lab">Monid key <span class="state" data-key="MONID_API_KEY"></span></span>
+    <input type="password" data-env="MONID_API_KEY" autocomplete="off" placeholder="Leave empty to keep the saved key" />
+    <span class="hint">TikTok search, summaries and comments ("cariin video TikTok soal…"). Free tier.
+      <a data-href="https://app.monid.ai/access/api-keys">Get a key</a></span></label>
+</section>
 
-  <h2>AI cost</h2>
+<!-- ===================== Privacy & memory ===================== -->
+<section role="tabpanel" id="p-privacy" aria-labelledby="tab-privacy" tabindex="-1" hidden>
+  <h2>Privacy &amp; memory</h2>
+  <p class="lede">What she remembers about you, when she looks at your screen or clipboard, and where all of it lives.</p>
+
+  <h3>Memory</h3>
+  <label class="check"><input type="checkbox" id="memOn" /><span><span class="lab">Remember things about me</span>
+    <span class="hint">Now and then she notes short facts you mention (your name, likes, people, projects, deadlines)
+      and brings them up later. Say "inget ya…", "lupain itu" or "kamu inget apa tentang aku?". Stored only in
+      data/memory.json on this computer; the AI sees them only while you chat.</span></span></label>
+  <div class="row">
+    <span class="lab">What she remembers <span class="state" id="memCount"></span></span>
+    <ul id="memList" aria-label="Remembered facts"></ul>
+    <button class="ghost" type="button" id="memClear">Forget everything</button>
+    <span class="hint">Forgetting happens right away, no Save needed.</span>
+  </div>
+
+  <h3>Screen look</h3>
+  <span class="hint" style="margin:-4px 0 14px">Only when you ask ("ini error apa?", "what am I looking at?"). She captures the window you're in,
+    blacks out keys and tokens on this PC first, and sends the picture to the screen-reading model
+    (set in <a data-jump="ai">AI &amp; cost</a>). Bank, password manager, private browsing and key files are refused.
+    The picture stays in memory and is never saved.</span>
+
+  <h3>Clipboard helper</h3>
+  <span class="hint" style="margin:-4px 0 14px">Press <code id="clipKey">Ctrl+Alt+C</code> or say "terjemahin", "rangkumin ini", "jelasin".
+    She reads what you copied only then, never in the background. Copied keys, tokens and passwords are refused
+    and nothing is sent.</span>
+
+  <h3>What's stored where</h3>
+  <span class="hint" style="margin:-4px 0 12px">Everything stays in the Desk Pet folder on this computer
+    (<code>%APPDATA%\Desk Pet</code> when installed). Nothing is uploaded except what each feature sends to answer you.</span>
+  <dl class="stored">
+    <dt>Settings</dt><dd>config.json</dd>
+    <dt>Keys and tokens</dt><dd>.env (OpenRouter, Groq, Fish Audio, Monid, Google, Spotify, Discord)</dd>
+    <dt>Memory</dt><dd>data/memory.json</dd>
+    <dt>Habits</dt><dd>data/habits, one file a day, kept 30 days</dd>
+    <dt>AI cost log</dt><dd>data/usage</dd>
+    <dt>Google, Spotify logins</dt><dd>data/google-token.json, data/spotify-token.json</dd>
+    <dt>WhatsApp login</dt><dd>wa-session</dd>
+    <dt>Never saved</dt><dd>Screen pictures, clipboard text, mail content, your voice</dd>
+  </dl>
+</section>
+
+<!-- ===================== AI & cost ===================== -->
+<section role="tabpanel" id="p-ai" aria-labelledby="tab-ai" tabindex="-1" hidden>
+  <h2>AI &amp; cost</h2>
+  <p class="lede">Which models she thinks with, what that costs, and the keys that pay for it.</p>
+
+  <h3>What it costs</h3>
   <div class="spend" aria-live="polite">
     <div id="spendToday"><span class="lab">Today</span><strong>–</strong><small></small></div>
     <div id="spendWeek"><span class="lab">This week</span><strong>–</strong><small></small></div>
@@ -410,7 +540,16 @@
     At 80% of the cap she tells you once. Past it, chat moves to the cheaper model and memory notes, WhatsApp
     reply drafts and screen looks pause until midnight. 0 means no cap. Ask her "habis berapa hari ini?" any time.</span>
 
-  <h2>Keys</h2>
+  <h3>Models</h3>
+  <div class="two">
+    <label><span class="lab">Chat model</span><input type="text" id="chatModel" /></label>
+    <label><span class="lab">PC-control model</span><input type="text" id="toolModel" /></label>
+  </div>
+  <label><span class="lab">Screen-reading model</span><input type="text" id="visionModel" placeholder="google/gemini-2.5-flash-lite" /></label>
+  <span class="hint">OpenRouter model IDs. The chat model gives her personality; the PC-control model needs tool support;
+    the screen-reading model must take images. It's only used when you ask her to look at your screen.</span>
+
+  <h3>Keys</h3>
   <label><span class="lab">OpenRouter <span class="state" data-key="OPENROUTER_API_KEY"></span></span>
     <input type="password" data-env="OPENROUTER_API_KEY" autocomplete="off" placeholder="Leave empty to keep the saved key" />
     <span class="hint">Chat and PC control. <a data-href="https://openrouter.ai/settings/keys">Get a key</a></span></label>
@@ -420,12 +559,45 @@
   <label><span class="lab">Fish Audio <span class="state" data-key="FISH_API_KEY"></span></span>
     <input type="password" data-env="FISH_API_KEY" autocomplete="off" placeholder="Leave empty to keep the saved key" />
     <span class="hint">Nicer voice. <a data-href="https://fish.audio/app/api-keys/">Get a key</a></span></label>
-  <label><span class="lab">Monid <span class="state" data-key="MONID_API_KEY"></span></span>
-    <input type="password" data-env="MONID_API_KEY" autocomplete="off" placeholder="Leave empty to keep the saved key" />
-    <span class="hint">TikTok search, summaries and comments. Free tier. <a data-href="https://app.monid.ai/access/api-keys">Get a key</a></span></label>
-  <span class="hint">Keys are saved only in the .env file on this computer.</span>
+  <span class="hint">Keys are saved only in the .env file on this computer. The Google, Spotify, Discord and Monid keys
+    sit with their apps in <a data-jump="connections">Connections</a>.</span>
+</section>
+
+<!-- ===================== About & updates ===================== -->
+<section role="tabpanel" id="p-about" aria-labelledby="tab-about" tabindex="-1" hidden>
+  <h2>About &amp; updates</h2>
+  <p class="version" id="aboutVersion">Desk Pet</p>
+  <span class="hint" style="margin-top:0">A 3D companion that lives on your desktop. Open source, MIT license.</span>
+
+  <h3>Updates</h3>
+  <label class="check"><input type="checkbox" id="autoUpdate" /><span><span class="lab">Keep her up to date</span>
+    <span class="hint">Checks GitHub for a new version at start and every 6 hours, downloads it quietly, then asks
+      before restarting. Your settings, keys, models and animations stay where they are.</span></span></label>
+  <div class="row"><span class="inline">
+    <button class="ghost" type="button" id="checkUpdate">Check now</button>
+    <span class="state" id="updState"></span></span></div>
+
+  <h3>Links</h3>
+  <p class="inline links">
+    <a data-href="https://github.com/SyuQyu/desk-pet">Source on GitHub</a>
+    <a data-href="https://github.com/SyuQyu/desk-pet/releases">Release notes</a>
+    <a data-href="https://github.com/SyuQyu/desk-pet/issues">Report a problem</a>
+  </p>
+
+  <h3>Made with</h3>
+  <ul class="credits">
+    <li><b>Electron</b>, <b>three.js</b> and <b>@pixiv/three-vrm</b> for the window and her body</li>
+    <li><b>VRM Consortium sample models</b> for Hana and Ren; motion clips from <b>Mixamo</b>, added by you</li>
+    <li><b>Groq Whisper</b> and <b>sherpa-onnx</b> for hearing, <b>Edge</b> and <b>Fish Audio</b> voices for speaking</li>
+    <li><b>OpenRouter</b> for the AI models, <b>Open-Meteo</b> for the weather</li>
+    <li><b>Zen Maru Gothic</b> by Yoshimichi Ohira (SIL Open Font License)</li>
+  </ul>
+</section>
 </main>
+
 <footer><span id="status" role="status"></span><button id="save" type="button">Save</button></footer>
+</div>
+<script src="./settings-tabs.js"></script>
 <script src="./settings.js"></script>
 </body>
 </html>
