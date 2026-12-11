@@ -223,6 +223,12 @@ async function chatTurn(userText, ctx, stream) {
       error: 'no-key',
     };
   }
+  // 1a) Pictures the user sent (Discord): answer about them with the vision model.
+  if (ctx?.images?.length) {
+    const reply = await seeImages(userText, ctx.images, key, ctx);
+    if (!reply.error) remember(`${userText} [sent ${ctx.images.length} picture(s)]`, reply);
+    return reply;
+  }
   // 1b) Screen look: only on an explicit request ("ini error apa?", "rangkumin halaman ini"),
   // straight to the vision model; "explain more" right after gives the longer answer.
   const more = screenLook.moreFor(userText);
@@ -230,6 +236,11 @@ async function chatTurn(userText, ctx, stream) {
   // 1c) Clipboard helper ("terjemahin", "rangkumin ini", "benerin grammar-nya"): the copied text,
   // checked for secrets first, on the cheap tool model (clipboard.js).
   const clip = clipboard.parseRequest(userText);
+  if (clip && ctx?.server) { // the clipboard is on the PC, the server can't read it
+    const reply = { ...(await narrate(userText, 'Failed: the clipboard helper only works at the PC, not from the server.', key, ctx)), action: 'clipboard' };
+    remember(userText, reply);
+    return reply;
+  }
   if (clip) {
     // From Discord, reading the PC's clipboard counts as looking at the screen (off unless allowed, discord.js).
     const blocked = ctx?.blockTool?.('look_at_screen') && 'Failed: reading the PC clipboard from Discord is turned off (Settings → Discord → look at my screen).';
@@ -240,6 +251,19 @@ async function chatTurn(userText, ctx, stream) {
     }
     const reply = await clipboard.run({ ...clip, lang: clipboard.commandLang(userText) }, ctx, { cfg });
     if (!reply.error) remember(userText, reply);
+    return reply;
+  }
+  // A screenshot asked for in Discord: picture straight back (on the PC, or through the relay in server mode).
+  if (ctx?.sendImage && screenLook.SHOT.test(userText) && !/\b(ini|this|itu|that)\b/i.test(userText.replace(screenLook.SHOT, ''))) {
+    const result = await actions.execute('pc_screenshot', { scope: screenLook.scopeFor(userText) }, { ...ctx, userText });
+    const reply = { ...(await narrate(userText, result, key, ctx)), action: 'pc_screenshot', result };
+    remember(userText, reply);
+    return reply;
+  }
+  if (screenLook.wantsLook(userText) && ctx?.delegate?.has('look_at_screen')) {
+    const result = await actions.execute('look_at_screen', { question: userText, scope: screenLook.scopeFor(userText) }, { ...ctx, userText });
+    const reply = { emotion: /^failed/i.test(result) ? 'annoyed' : 'thinking', text: result.replace(/^Failed:\s*/i, ''), action: 'look_at_screen' };
+    remember(userText, reply);
     return reply;
   }
   if (screenLook.wantsLook(userText)) {
@@ -358,6 +382,28 @@ async function chatTurn(userText, ctx, stream) {
 }
 
 // Drafts a WhatsApp reply written AS THE USER (not as the pet), matching their language and tone.
+// Pictures from Discord: in character, about what is in them, in the user's language.
+async function seeImages(userText, images, key, ctx) {
+  const model = cfg.ai.visionModel || screenLook.DEFAULT_MODEL;
+  try {
+    const json = await usage.complete('screen', {
+      model, max_tokens: 500, temperature: 0.6,
+      messages: [
+        { role: 'system', content: systemPrompt(userText, ctx) },
+        ...history.slice(-4),
+        { role: 'system', content: 'The user sent you the picture(s) below. Look at them carefully and answer their message about them: read any text, errors or numbers exactly as shown. Two to five short sentences, in character, in the language the user wrote in. Start with [emotion].' },
+        { role: 'user', content: [{ type: 'text', text: userText }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] },
+      ],
+    }, { key, timeout: 60000 });
+    const content = json.choices?.[0]?.message?.content;
+    if (!content) throw new Error(`${model}: empty reply`);
+    return { ...parse(content), action: 'see_images', model };
+  } catch (err) {
+    console.error('[brain] images', err.message);
+    return { emotion: 'sad', text: `Aku gak bisa lihat gambarnya sekarang... (${String(err.message).slice(0, 80)})`, error: 'vision' };
+  }
+}
+
 async function draftReply({ name, conversation }) {
   const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
   if (!key) return null;

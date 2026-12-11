@@ -137,14 +137,15 @@ async function tryPair(msg) {
 }
 
 async function answer(msg, c) {
-  const text = String(msg.content || '').trim();
   const ch = msg.channel;
-  if (!text) { await ch.send('I can only read text here, not files or stickers. Tulis aja ya.'); return; }
+  const images = await imagesOf(msg).catch((err) => { console.error('[discord] image', err.message); return []; });
+  const text = String(msg.content || '').trim() || (images.length ? 'Ini gambar apa? / What is in this picture?' : '');
+  if (!text) { await ch.send('I can only read text and pictures here, not files or stickers. Tulis aja ya.'); return; }
   h.petNote(c.ownerName || msg.author.globalName || msg.author.username);
   ch.sendTyping?.().catch(() => {});
   const typing = setInterval(() => ch.sendTyping?.().catch(() => {}), 8000);
   let reply;
-  try { reply = await h.chat(text, remoteCtx(ch, c)); }
+  try { reply = await h.chat(text, remoteCtx(ch, c, images)); }
   catch (err) { reply = { emotion: 'sad', text: `Ugh, something broke: ${err.message}` }; }
   finally { clearInterval(typing); }
   const body = `${EMOJI[reply.emotion] ? `${EMOJI[reply.emotion]} ` : ''}${reply.text || '…'}`;
@@ -152,7 +153,7 @@ async function answer(msg, c) {
 }
 
 // The ctx brain.chat / actions.execute get for a Discord message (see actions.execute: blockTool, confirm).
-function remoteCtx(ch, c) {
+function remoteCtx(ch, c, images = []) {
   return {
     remote: 'discord',
     confirm: (text, ms) => ask(ch, text, Math.min(ms || CONFIRM_MS, CONFIRM_MS)),
@@ -161,12 +162,27 @@ function remoteCtx(ch, c) {
     status() {},
     focus: h.focus,
     blockTool: (name) => h.blockTool?.(name) || blockReason(name), // read live, so a Settings change counts at once
+    sendImage: (buffer, name) => ch.send({ files: [{ attachment: buffer, name }] }),
+    images,
   };
 }
 function blockReason(name, c = cfg()) {
-  if (name === 'look_at_screen' && !c.allowLook) return 'Failed: looking at the screen from Discord is turned off (Settings → Discord). Tell the user to turn it on there if they want it.';
+  if ((name === 'look_at_screen' || name === 'pc_screenshot') && !c.allowLook) return 'Failed: looking at the screen from Discord is turned off (Settings → Discord). Tell the user to turn it on there if they want it.';
   if (PC_TOOLS.has(name) && !c.allowPc) return 'Failed: controlling the PC from Discord is turned off (Settings → Discord).';
   return null;
+}
+
+// Pictures sent with a message (screenshots, photos): up to 3, 8 MB each, as data URLs for the vision model.
+async function imagesOf(msg) {
+  const out = [];
+  for (const a of msg.attachments?.values?.() || []) {
+    if (out.length >= 3) break;
+    if (!/^image\/(png|jpe?g|webp|gif)/.test(a.contentType || '') || a.size > 8 * 1024 * 1024) continue;
+    const res = await fetch(a.url);
+    if (!res.ok) throw new Error(`download ${res.status}`);
+    out.push(`data:${a.contentType.split(';')[0]};base64,${Buffer.from(await res.arrayBuffer()).toString('base64')}`);
+  }
+  return out;
 }
 
 // Yes/No buttons in the DM. No answer within the time = no. Resolves true/false.

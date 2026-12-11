@@ -38,7 +38,8 @@
     "qrcode": "^1.5.4",
     "sherpa-onnx-node": "^2.0.4",
     "three": "^0.187.0",
-    "whatsapp-web.js": "^1.34.8"
+    "whatsapp-web.js": "^1.34.8",
+    "ws": "^8.23.2"
   },
   "productName": "Desk Pet",
   "build": {

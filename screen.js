@@ -195,6 +195,9 @@ async function ask(model, key, system, question, jpeg) {
 
 const refuse = (text) => ({ emotion: 'annoyed', text, action: 'look_at_screen', refused: true });
 
+// A screenshot request ("ss layarku dong", "screenshot my screen", "kirim screenshot").
+const SHOT = /\b(screenshot|screen ?shot|ss|tangkap layar|capture)\b/i;
+
 // ctx.status(text) shows "looking…" in the bubble. ctx.userText must be the user's own request.
 async function look({ question, scope } = {}, ctx = {}) {
   const cfg = getCfg();
@@ -202,69 +205,11 @@ async function look({ question, scope } = {}, ctx = {}) {
   if (ctx.userText !== undefined && !wantsLook(ctx.userText) && !MENTIONS.test(String(ctx.userText))) {
     return refuse('I only look at your screen when you ask me to, baka.');
   }
-  const key = process.env[cfg.ai?.apiKeyEnv || 'OPENROUTER_API_KEY'];
-  if (!key) return refuse('I need an OpenRouter key to see anything.');
-  if (!usage.allows('screen')) return refuse('Hmph. Today\'s AI budget is used up, so no screen looks until midnight. Raise the cap in Settings if you really need it.');
-  // The AI can't widen the look by itself: the whole display only when the user's own words ask for it.
-  scope = scope === 'screen' && WHOLE.test(String(ctx.userText ?? '')) ? 'screen' : 'window';
-
-  const t = await target(scope);
-  if (t.error) return refuse(t.error);
-  const w = t.window;
-  // Self-tests only look at the test window they name, never at whatever the user happens to have open.
-  if (process.env.PET_SELFTEST_LOOK_TITLE && !(w && String(w.title || '').includes(process.env.PET_SELFTEST_LOOK_TITLE))) {
-    return refuse(`[selftest] not the test window: ${w ? w.proc : 'none'}`);
-  }
-  const terms = sensitiveTerms();
-  // The target itself, and any visible window that would end up in the picture.
-  const why = w && sensitive(w, terms);
-  if (why) {
-    guard.log(`refused ${scope}: target window is ${why} (${w.proc || '?'})`);
-    return refuse(why === 'private' ? 'N-no! That window looks private. I\'m not looking at that one.'
-      : `N-no way! That looks like ${why === 'password manager' ? 'your password manager' : `a ${why}`}. Secrets stay on your PC, baka.`);
-  }
-  const list = await win32.visibleWindows();
-  const area = scope === 'window' && w ? { x: w.x, y: w.y, w: w.w, h: w.h } : null;
-  for (const v of list.ok ? list.windows || [] : []) {
-    const vwhy = OWN.test(v.proc || '') ? null : sensitive(v, terms);
-    if (!vwhy) continue;
-    if (!area || overlaps(area, v)) {
-      guard.log(`refused ${scope}: visible window is ${vwhy} (${v.proc || '?'})`);
-      return refuse(`Hmph. Something private is open ("${String(v.title || v.proc).slice(0, 40)}"). Minimize it and ask again.`);
-    }
-  }
-
-  ctx.status?.('Looking…');
-  let shot;
-  try { shot = await capture(scope, w); }
-  catch (err) { console.error('[screen] capture', err.message); return { emotion: 'sad', text: 'Ugh, I couldn\'t capture the screen.', error: 'capture' }; }
-
-  // Nothing leaves the PC until OCR has looked for keys and tokens.
-  const g = await guardImage(shot.img);
-  const where = w ? `${w.proc || '?'}` : 'display';
-  const dump = (im, tag) => { // dev only (PET_REDACT_DUMP=file.jpg): save the redacted image to check the black-out
-    if (process.env.PET_REDACT_DUMP) try { require('fs').writeFileSync(process.env.PET_REDACT_DUMP.replace(/(\.jpe?g)?$/i, `${tag}.jpg`), fit(im, MAX_EDGE).toJPEG(72)); } catch {}
-  };
-  if (g.error) {
-    guard.log(`refused ${scope}: OCR unavailable (${g.error}), ${where}`);
-    shot = null;
-    return refuse('Hmm, I can\'t check that for secrets right now, so I won\'t send it. Try again in a bit?');
-  }
-  if (g.refuse) {
-    dump(g.img, '-refused');
-    guard.log(`refused ${scope}: ${g.refuse} (${kindsText(g.kinds)}), ${where}, ocr ${g.ms} ms`);
-    shot = null;
-    return refuse(g.refuse === 'private key'
-      ? 'Whoa, that\'s a private key! I\'m not sending that anywhere. Close it first.'
-      : 'Eh?! That\'s full of API keys! Not sending that anywhere. Close it, then ask me again.');
-  }
-  const redacted = g.kinds.length;
-  if (redacted) guard.log(`redacted ${redacted} area(s) before sending (${kindsText(g.kinds)}), ${scope}, ${where}, ocr ${g.ms} ms`);
-  const img = fit(g.img, MAX_EDGE);
-  shot = { jpeg: img.toJPEG(72), size: img.getSize() };
-  dump(img, '');
-  console.log('[screen]', scope, w ? `${w.proc} "${(w.title || '').slice(0, 60)}"` : 'display', `${shot.size.width}x${shot.size.height}`, `${Math.round(shot.jpeg.length / 1024)} KB`, `ocr ${g.ms} ms`, redacted ? `${redacted} redacted` : '');
-
+  const p = await prepare(scope, ctx, 'look');
+  if (p.reply) return p.reply;
+  let shot = p.shot;
+  const { w, redacted, key } = p;
+  scope = p.scope;
   ctx.status?.('Hmm…');
   const models = [cfg.ai?.visionModel || DEFAULT_MODEL, DEFAULT_MODEL].filter((m, i, a) => a.indexOf(m) === i);
   let lastErr;
@@ -282,4 +227,84 @@ async function look({ question, scope } = {}, ctx = {}) {
   return { emotion: 'sad', text: `I can't see clearly right now... (${String(lastErr?.message).slice(0, 80)})`, error: 'api' };
 }
 
-module.exports = { init, look, wantsLook, scopeFor, moreFor, remember, DEFAULT_MODEL };
+// A screenshot to send the user (Discord), through the same privacy checks and key black-out as look().
+// Returns { jpeg, redacted } or a refusal reply ({ text, refused | error }).
+async function snapshot({ scope } = {}, ctx = {}) {
+  if (ctx.userText !== undefined && !SHOT.test(String(ctx.userText)) && !wantsLook(ctx.userText)) {
+    return refuse('I only take screenshots when you ask me to, baka.');
+  }
+  const p = await prepare(scope, ctx, 'screenshot');
+  if (p.reply) return p.reply;
+  return { jpeg: p.shot.jpeg, redacted: p.redacted };
+}
+
+// Everything before the picture leaves the PC: budget, target window, private windows, capture, OCR black-out.
+// Returns { shot: { jpeg, size }, w, scope, redacted, key } or { reply } when it won't (or can't) capture.
+async function prepare(scope, ctx, why0) {
+  const cfg = getCfg();
+  const key = process.env[cfg.ai?.apiKeyEnv || 'OPENROUTER_API_KEY'];
+  if (!key && why0 === 'look') return { reply: refuse('I need an OpenRouter key to see anything.') };
+  if (!usage.allows('screen')) return { reply: refuse('Hmph. Today\'s AI budget is used up, so no screen looks until midnight. Raise the cap in Settings if you really need it.') };
+  // The AI can't widen the look by itself: the whole display only when the user's own words ask for it.
+  scope = scope === 'screen' && WHOLE.test(String(ctx.userText ?? '')) ? 'screen' : 'window';
+
+  const t = await target(scope);
+  if (t.error) return { reply: refuse(t.error) };
+  const w = t.window;
+  // Self-tests only look at the test window they name, never at whatever the user happens to have open.
+  if (process.env.PET_SELFTEST_LOOK_TITLE && !(w && String(w.title || '').includes(process.env.PET_SELFTEST_LOOK_TITLE))) {
+    return { reply: refuse(`[selftest] not the test window: ${w ? w.proc : 'none'}`) };
+  }
+  const terms = sensitiveTerms();
+  // The target itself, and any visible window that would end up in the picture.
+  const why = w && sensitive(w, terms);
+  if (why) {
+    guard.log(`refused ${scope}: target window is ${why} (${w.proc || '?'})`);
+    return { reply: refuse(why === 'private' ? 'N-no! That window looks private. I\'m not looking at that one.'
+      : `N-no way! That looks like ${why === 'password manager' ? 'your password manager' : `a ${why}`}. Secrets stay on your PC, baka.`) };
+  }
+  const list = await win32.visibleWindows();
+  const area = scope === 'window' && w ? { x: w.x, y: w.y, w: w.w, h: w.h } : null;
+  for (const v of list.ok ? list.windows || [] : []) {
+    const vwhy = OWN.test(v.proc || '') ? null : sensitive(v, terms);
+    if (!vwhy) continue;
+    if (!area || overlaps(area, v)) {
+      guard.log(`refused ${scope}: visible window is ${vwhy} (${v.proc || '?'})`);
+      return { reply: refuse(`Hmph. Something private is open ("${String(v.title || v.proc).slice(0, 40)}"). Minimize it and ask again.`) };
+    }
+  }
+
+  ctx.status?.('Looking…');
+  let shot;
+  try { shot = await capture(scope, w); }
+  catch (err) { console.error('[screen] capture', err.message); return { reply: { emotion: 'sad', text: 'Ugh, I couldn\'t capture the screen.', error: 'capture' } }; }
+
+  // Nothing leaves the PC until OCR has looked for keys and tokens.
+  const g = await guardImage(shot.img);
+  const where = w ? `${w.proc || '?'}` : 'display';
+  const dump = (im, tag) => { // dev only (PET_REDACT_DUMP=file.jpg): save the redacted image to check the black-out
+    if (process.env.PET_REDACT_DUMP) try { require('fs').writeFileSync(process.env.PET_REDACT_DUMP.replace(/(\.jpe?g)?$/i, `${tag}.jpg`), fit(im, MAX_EDGE).toJPEG(72)); } catch {}
+  };
+  if (g.error) {
+    guard.log(`refused ${scope}: OCR unavailable (${g.error}), ${where}`);
+    shot = null;
+    return { reply: refuse('Hmm, I can\'t check that for secrets right now, so I won\'t send it. Try again in a bit?') };
+  }
+  if (g.refuse) {
+    dump(g.img, '-refused');
+    guard.log(`refused ${scope}: ${g.refuse} (${kindsText(g.kinds)}), ${where}, ocr ${g.ms} ms`);
+    shot = null;
+    return { reply: refuse(g.refuse === 'private key'
+      ? 'Whoa, that\'s a private key! I\'m not sending that anywhere. Close it first.'
+      : 'Eh?! That\'s full of API keys! Not sending that anywhere. Close it, then ask me again.') };
+  }
+  const redacted = g.kinds.length;
+  if (redacted) guard.log(`redacted ${redacted} area(s) before sending (${kindsText(g.kinds)}), ${scope}, ${where}, ocr ${g.ms} ms`);
+  const img = fit(g.img, MAX_EDGE);
+  shot = { jpeg: img.toJPEG(72), size: img.getSize() };
+  dump(img, '');
+  console.log('[screen]', scope, w ? `${w.proc} "${(w.title || '').slice(0, 60)}"` : 'display', `${shot.size.width}x${shot.size.height}`, `${Math.round(shot.jpeg.length / 1024)} KB`, `ocr ${g.ms} ms`, redacted ? `${redacted} redacted` : '');
+  return { shot, w, scope, redacted, key };
+}
+
+module.exports = { init, look, snapshot, SHOT, wantsLook, scopeFor, moreFor, remember, DEFAULT_MODEL };

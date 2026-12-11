@@ -74,6 +74,7 @@ app.whenReady().then(() => {
   spotify.init(USER_DIR, { stateChanged: (s) => toSettings('spotify-state', s), open: (url) => shell.openExternal(url) });
   googleReminders();
   if (discordCfg().enabled && (!process.env.PET_SELFTEST || process.env.PET_SELFTEST_DISCORD)) discordStart();
+  if (!process.env.PET_SELFTEST) require('./main/relay-client').start(); // PC things asked in Discord, via the server
   // Allow the microphone for our own pages only (Settings needs it just to list the mics by name).
   const ours = (wc) => wc === ui.win?.webContents || wc === ui.settingsWin?.webContents;
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && ours(wc)));

@@ -253,6 +253,18 @@ const TOOLS = {
       return r.text;
     },
   },
+  pc_screenshot: {
+    description: 'Send the user a screenshot of their PC screen (the window they are in, or the whole screen if they say so) as a picture in Discord. Only when the user, chatting from Discord, asks for a screenshot ("ss layarku", "screenshot dong").',
+    params: { scope: { type: 'string', enum: ['window', 'screen'], description: 'window = the window they are using (default); screen = the whole display, only if they ask' } },
+    optional: ['scope'],
+    async run({ scope }, ctx) {
+      if (!ctx?.sendImage) return 'Failed: screenshots can only be sent when the user chats from Discord.';
+      const r = await screenLook.snapshot({ scope: scope || screenLook.scopeFor(ctx.userText) }, ctx);
+      if (!r.jpeg) return `Failed: ${r.text}`;
+      await ctx.sendImage(r.jpeg, 'screen.jpg');
+      return `Sent the screenshot${r.redacted ? ' (keys and tokens were blacked out first)' : ''}.`;
+    },
+  },
   get_ai_cost: {
     description: 'How much the AI behind you (OpenRouter calls) has cost, from the usage logs, with a per-feature breakdown and the daily cap. Use for "habis berapa hari ini?", "how much did you cost this week?", "budget AI-nya gimana?".',
     params: { period: { type: 'string', enum: ['today', 'yesterday', 'week', 'last7', 'month'], description: 'today (default), yesterday, week = since Monday, last7 = the last 7 days, month = this month' } },
@@ -327,6 +339,12 @@ async function execute(name, args, ctx) {
     if (blocked) return blocked;
     const q = await t.confirm?.(args || {});
     if (q && !(await ctx.confirm(q))) return 'The user said no, so nothing was done.';
+    // Server mode: PC things run on the user's PC through the relay (server/relay.js), after the yes above.
+    if (ctx?.delegate?.has(name)) {
+      const out = await ctx.delegate.run(name, args || {}, ctx);
+      console.log('[action]', name, JSON.stringify(args), '-> (PC)', out);
+      return out;
+    }
     const out = await t.run(args || {}, ctx);
     console.log('[action]', name, JSON.stringify(args), '->', out);
     return out;

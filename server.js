@@ -16,6 +16,7 @@ const wa = require('./whatsapp');
 const google = require('./google');
 const briefing = require('./briefing');
 const usage = require('./usage');
+const relay = require('./server/relay');
 
 const DIR = process.env.DESKPET_DIR || __dirname;
 const CONFIG_FILE = path.join(DIR, 'config.json');
@@ -29,12 +30,29 @@ function saveConfigKey(key, value) {
 }
 const log = (...a) => console.log(new Date().toISOString().slice(0, 19), ...a);
 
-// Only tools that make sense without a PC. Everything else gets a clear "not on the server" answer.
+// Tools that run here. PC things go to the Desk Pet app on the PC through the relay when it is connected.
 const SERVER_TOOLS = new Set(['set_timer', 'whatsapp_unread', 'whatsapp_send', 'whatsapp_delete', 'daily_briefing',
   'get_ai_cost', 'calendar_upcoming', 'gmail_unread_summary']);
+const PC_TOOLS = new Set([...discord.PC_TOOLS, 'look_at_screen', 'pc_screenshot', 'focus_mode', 'habits_summary']
+  .filter((n) => !/^spotify_/.test(n))); // Spotify works from here (Web API), music still plays on the PC
 const serverOk = (name) => SERVER_TOOLS.has(name) || /^(tiktok|spotify)_/.test(name);
-const blockTool = (name) => (serverOk(name) ? null
-  : 'Failed: this runs on the server, not on the user\'s PC, so PC things (apps, screen, media keys, lock, power, clipboard, focus) can\'t be done from here. Tell the user to ask again when they are at the PC.');
+const blockTool = (name) => {
+  if (serverOk(name)) return null;
+  if (PC_TOOLS.has(name)) {
+    if ((name === 'look_at_screen' || name === 'pc_screenshot') && !discordCfg().allowLook) return 'Failed: looking at the PC screen from Discord is turned off (allowLook in the server config).';
+    return relay.connected() ? null : 'Failed: the Desk Pet app on the user\'s PC is not running or not connected, so PC things (apps, screen, screenshots, media keys, lock, power) can\'t be done right now. Tell the user to turn the PC (and Desk Pet) on.';
+  }
+  return 'Failed: this can only be done at the PC.';
+};
+// actions.execute hands PC tools to this (after the Yes in Discord); images come back as files in the chat.
+const delegate = {
+  has: (name) => PC_TOOLS.has(name) && relay.connected(),
+  async run(name, args, ctx) {
+    const r = await relay.call(name, args, ctx.userText);
+    if (r.image && ctx.sendImage) await ctx.sendImage(Buffer.from(r.image, 'base64'), 'screen.jpg');
+    return String(r.result || 'Done.');
+  },
+};
 
 brain.init(active(), DIR);
 briefing.init({ getConfig: active, userDir: DIR, brain, whatsapp: wa });
@@ -42,7 +60,7 @@ google.init(DIR, { stateChanged: (s) => log('[google]', s.status || JSON.stringi
 briefing.registerSection('calendar', google.briefingSection);
 
 // ---------- Discord ----------
-const discordCfg = () => ({ ...discord.DEFAULTS, ...(config.discord || {}), enabled: true, allowLook: false, awayDm: true });
+const discordCfg = () => ({ ...discord.DEFAULTS, ...(config.discord || {}), enabled: true, awayDm: true });
 let lastPair = null, onStateLast = '';
 discord.start({
   getConfig: discordCfg,
@@ -59,7 +77,7 @@ discord.start({
   },
   chat: async (text, ctx) => {
     if (briefing.isRequest(text)) { const r = await briefing.run(); return { emotion: r.emotion, text: r.text }; }
-    return brain.chat(text, { ...ctx, server: true });
+    return brain.chat(text, { ...ctx, server: true, delegate });
   },
   blockTool,
   petNote() {}, petRemind() {},
@@ -125,6 +143,8 @@ if (waCfg().enabled) {
 const gc = { reminders: true, remindMinutes: 10, mailPrivacy: true, mailHide: [], ...(config.google || {}) };
 google.configure(gc);
 if (gc.reminders && google.isConnected()) google.startReminders((text) => discord.dm(`⏰ ${text}`).catch(() => {}), { leadMin: gc.remindMinutes });
+
+relay.start({ dir: DIR, port: Number(process.env.DESKPET_RELAY_PORT) || 8787, token: process.env.DESKPET_RELAY_TOKEN, logger: log });
 
 log(`[server] Desk Pet server mode (${config.characters[config.character].name}), data in ${DIR}`);
 const quit = async () => { log('[server] stopping'); await wa.stop().catch(() => {}); await discord.stop?.().catch(() => {}); process.exit(0); };
