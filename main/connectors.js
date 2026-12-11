@@ -56,7 +56,17 @@ async function waHandle(chatId, p) {
     catch (e) { ui.win?.webContents.send('wa-say', `Gagal kirim: ${e.message}`); }
   }
 }
-function waStart() { return wa.start(USER_DIR, { status: (s) => toSettings('wa-state', s), message: waIncoming }); }
+let waLast = '';
+function waStart() {
+  return wa.start(USER_DIR, {
+    status: (s) => {
+      const line = `${s.status}${s.me ? ` as ${s.me}` : ''}${s.error ? ` (${s.error})` : ''}`;
+      if (line !== waLast) { waLast = line; console.log('[wa]', line); }
+      toSettings('wa-state', s);
+    },
+    message: waIncoming,
+  });
+}
 function waSetEnabled(enabled) {
   saveConfigKey('whatsapp', { ...waCfg(), enabled }); config.whatsapp = { ...waCfg(), enabled };
 }

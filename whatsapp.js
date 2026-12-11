@@ -129,7 +129,7 @@ async function recent(chatId, limit = 8) {
   if (state.status !== 'ready') return [];
   const chat = await client.getChatById(chatId);
   const msgs = await chat.fetchMessages({ limit });
-  return msgs.map((m) => ({ fromMe: m.fromMe, text: m.type === 'chat' ? m.body : `[${m.type}]` }));
+  return msgs.map((m) => ({ fromMe: m.fromMe, at: (m.timestamp || 0) * 1000, author: m.author || null, text: m.type === 'chat' ? m.body : `[${m.type}]` }));
 }
 
 // The user's own recent messages in a chat, newest last: the last `count`, or those containing `contains`.

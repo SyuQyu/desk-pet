@@ -197,6 +197,22 @@ const TOOLS = {
       return list.map((c) => `${c.name}${c.isGroup ? ' (group)' : ''} [${c.unread}]: ${c.messages.join(' / ')}`).join('\n').slice(0, 1500);
     },
   },
+  whatsapp_read: {
+    description: 'Read the latest messages of one WhatsApp chat (read or unread, both sides): "baca chat X", "X ngomong apa", "chat terakhir sama X", "cek WA dari X". For unread messages from everyone use whatsapp_unread.',
+    params: {
+      chat: { type: 'string', description: 'Contact or group name, or a number' },
+      count: { type: 'number', description: 'How many of the latest messages (default 15, max 40)' },
+    },
+    optional: ['count'],
+    async run({ chat, count }) {
+      const c = await wa.findChat(chat);
+      if (!c) return `No WhatsApp chat named "${chat}".`;
+      const msgs = await wa.recent(c.chatId, Math.max(1, Math.min(40, Number(count) || 15)));
+      if (!msgs.length) return `The chat with ${c.name} is empty.`;
+      const when = (t) => (t ? new Date(t).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '');
+      return `Chat with ${c.name}, oldest first:\n${msgs.map((m) => `${when(m.at)} ${m.fromMe ? 'User' : c.name}: ${m.text}`).join('\n')}`.slice(0, 3000);
+    },
+  },
   whatsapp_send: {
     description: 'Send a WhatsApp message to a contact or group by name, written as the user. Use for "kirim WA ke X", "chat X bilang ...", "bilangin ke X ...", "WA-in X", "tell X that ...". The user is always asked first.',
     params: { to: { type: 'string', description: 'Contact or group name' }, message: { type: 'string', description: 'Message text, as the user would write it' } },
