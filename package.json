@@ -5,7 +5,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "get-models": "node scripts/get-models.js"
+    "get-models": "node scripts/get-models.js",
+    "dist": "electron-builder --win nsis"
   },
   "keywords": [
     "desktop-pet",
@@ -20,12 +21,80 @@
   "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
-    "electron": "^45.7.0"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@fontsource/zen-maru-gothic": "^5.3.2",
     "@pixiv/three-vrm": "^3.6.1",
     "msedge-tts": "^2.1.1",
     "three": "^0.187.0"
+  },
+  "productName": "Desk Pet",
+  "build": {
+    "appId": "io.github.syuqyu.deskpet",
+    "productName": "Desk Pet",
+    "copyright": "Copyright (c) 2026 Pandu Utomo",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build-res"
+    },
+    "asar": false,
+    "files": [
+      "main.js",
+      "preload.js",
+      "settings-preload.js",
+      "brain.js",
+      "voice.js",
+      "actions.js",
+      "win32.js",
+      "config.json",
+      "src/**/*",
+      "build-res/tray*.png",
+      "build-res/icon.png",
+      "models/**/*.vrm",
+      "models/**/*.glb",
+      "animations/*.fbx",
+      "package.json",
+      "node_modules/**/*",
+      "!node_modules/three/src/**",
+      "!node_modules/@fontsource/zen-maru-gothic/files/**",
+      "node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-500-normal.woff2",
+      "node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-700-normal.woff2"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build-res/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Desk Pet",
+      "runAfterFinish": true,
+      "installerIcon": "build-res/icon.ico",
+      "uninstallerIcon": "build-res/icon.ico"
+    },
+    "extraResources": [
+      {
+        "from": "node_modules/three/examples/jsm",
+        "to": "app/node_modules/three/examples/jsm",
+        "filter": [
+          "loaders/**",
+          "curves/**",
+          "libs/fflate.module.js",
+          "utils/**"
+        ]
+      }
+    ]
   }
 }

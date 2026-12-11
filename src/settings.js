@@ -59,6 +59,7 @@ async function load() {
   $('wake').checked = cfg.wake?.enabled !== false;
   $('walk').checked = cfg.walk !== false;
   $('roam').checked = cfg.roam !== false;
+  $('autoStart').checked = !!cfg.autoStart;
   $('mischief').value = cfg.mischief || 'sometimes';
   $('sleepMin').value = Math.round((cfg.sleepAfterSec ?? 120) / 60);
   $('chatModel').value = cfg.ai?.chatModel || '';
@@ -92,6 +93,7 @@ $('save').addEventListener('click', async () => {
     wake: { ...(cfg.wake || {}), enabled: $('wake').checked },
     walk: $('walk').checked,
     roam: $('roam').checked,
+    autoStart: $('autoStart').checked,
     mischief: $('mischief').value,
     sleepAfterSec: sleepMin * 60,
     ai: { ...(cfg.ai || {}), chatModel: $('chatModel').value.trim() || cfg.ai.chatModel, toolModel: $('toolModel').value.trim() || cfg.ai.toolModel },

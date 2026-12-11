@@ -10,12 +10,22 @@ const brain = require('./brain');
 const win32 = require('./win32');
 const voice = require('./voice');
 
-const CONFIG_FILE = path.join(__dirname, 'config.json');
+// Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
+// (the install folder is read-only). From source: everything stays in the project folder.
+// One pet at a time: starting it again (e.g. from the Start menu) opens Settings instead.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => openSettings());
+const APP_DIR = __dirname;
+const USER_DIR = app.isPackaged ? app.getPath('userData') : __dirname;
+fs.mkdirSync(USER_DIR, { recursive: true });
+const CONFIG_FILE = path.join(USER_DIR, 'config.json');
+if (!fs.existsSync(CONFIG_FILE)) fs.copyFileSync(path.join(APP_DIR, 'config.json'), CONFIG_FILE);
 const config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+if (config.autoStart === undefined) config.autoStart = app.isPackaged;
 if (process.env.PET_CHARACTER) config.character = process.env.PET_CHARACTER; // testing override
 if (process.env.PET_NOWALK) config.walk = false;
 if (process.env.PET_NOSLEEP) config.sleepAfterSec = 1e9;
-const MODELS_DIR = path.join(__dirname, 'models');
+const MODELS_DIR = path.join(USER_DIR, 'models');
 // Active character settings merged over the shared ones (name, personality, lines, hello).
 const active = () => ({ ...config, ...config.characters[config.character], characterKey: config.character });
 const modelsDir = () => path.join(MODELS_DIR, config.character);
@@ -25,8 +35,19 @@ const VOICE_HOTKEY = config.voiceHotkey || 'Control+Alt+Space';
 
 let win, tray, cursorTimer, settingsWin;
 
+// Change one top-level setting in the file without writing test overrides into it.
+function saveConfigKey(k, v) {
+  const saved = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+  saved[k] = v;
+  fs.writeFileSync(CONFIG_FILE, `${JSON.stringify(saved, null, 2)}\n`);
+}
+function applyAutoStart() {
+  if (!app.isPackaged) return; // from source there is no stable exe to start
+  app.setLoginItemSettings({ openAtLogin: !!config.autoStart });
+}
+
 // ---------- settings window ----------
-const ENV_FILE = path.join(__dirname, '.env');
+const ENV_FILE = path.join(USER_DIR, '.env');
 const KEY_NAMES = ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'FISH_API_KEY'];
 
 function openSettings() {
@@ -73,8 +94,9 @@ ipcMain.handle('settings-save', (_e, patch, keys) => {
   if (keys) writeEnvKeys(keys);
   Object.keys(config).forEach((k) => delete config[k]);
   Object.assign(config, saved);
-  brain.init(active(), __dirname);
+  brain.init(active(), USER_DIR);
   voice.init(active());
+  applyAutoStart();
   buildTrayMenu();
   if (win && !win.isDestroyed()) win.webContents.reload();
   return { ok: true, keys: Object.fromEntries(KEY_NAMES.map((k) => [k, !!process.env[k]])) };
@@ -126,15 +148,15 @@ function createWindow() {
 function switchCharacter(key) {
   if (key === config.character) return;
   config.character = key;
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
-  brain.init(active(), __dirname);
+  saveConfigKey('character', key);
+  brain.init(active(), USER_DIR);
   voice.init(active());
   buildTrayMenu();
   win.webContents.reload();
 }
 
 function createTray() {
-  const icon = nativeImage.createFromPath(path.join(__dirname, 'src', 'tray.png'));
+  const icon = nativeImage.createFromPath(path.join(APP_DIR, 'build-res', 'tray.png'));
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   buildTrayMenu();
   tray.on('click', () => (win.isVisible() ? win.hide() : win.show()));
@@ -160,6 +182,8 @@ function buildTrayMenu() {
       click: (i) => { config.speak = i.checked; win.webContents.send('set-speak', i.checked); } },
     { label: 'Walk around', type: 'checkbox', checked: config.walk !== false,
       click: (i) => win.webContents.send('set-walk', i.checked) },
+    { label: 'Start with Windows', type: 'checkbox', checked: !!config.autoStart,
+      click: (i) => { config.autoStart = i.checked; saveConfigKey('autoStart', i.checked); applyAutoStart(); } },
     { label: 'Forget conversation', click: () => brain.reset() },
     { label: 'Reload model', click: () => win.webContents.reload() },
     { label: 'Open models folder', click: () => { fs.mkdirSync(modelsDir(), { recursive: true }); shell.openPath(modelsDir()); } },
@@ -176,8 +200,13 @@ function openChat() {
 }
 
 // Pick the first .vrm, else the first .glb/.gltf in models/<character>/ (folders with scene.gltf included).
+// The user's own models (models folder in USER_DIR) win over the ones shipped with the app.
 function findModel() {
-  const MODELS_DIR = modelsDir();
+  const dirs = [modelsDir(), path.join(APP_DIR, 'models', config.character)].filter((d, i, a) => a.indexOf(d) === i);
+  for (const d of dirs) { const m = findModelIn(d); if (m) return m; }
+  return null;
+}
+function findModelIn(MODELS_DIR) {
   if (!fs.existsSync(MODELS_DIR)) return null;
   const all = [];
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
@@ -191,10 +220,14 @@ function findModel() {
 
 // Shared Mixamo clips (animations/<name>.fbx) — retargeted at runtime onto VRM models.
 function findAnimations() {
-  const dir = path.join(__dirname, 'animations');
-  if (!fs.existsSync(dir)) return {};
-  return Object.fromEntries(fs.readdirSync(dir).filter((f) => /\.fbx$/i.test(f))
-    .map((f) => [path.basename(f, path.extname(f)).toLowerCase(), pathToFileURL(path.join(dir, f)).href]));
+  const out = {};
+  for (const dir of [path.join(APP_DIR, 'animations'), path.join(USER_DIR, 'animations')]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir).filter((x) => /\.fbx$/i.test(x))) {
+      out[path.basename(f, path.extname(f)).toLowerCase()] = pathToFileURL(path.join(dir, f)).href;
+    }
+  }
+  return out;
 }
 const BROWSERS = /^(chrome|msedge|firefox|brave|opera|vivaldi|arc)$/i;
 // The window the user is in, in DIP, with what she's allowed to do to it.
@@ -317,13 +350,16 @@ ipcMain.on('chat-focus', (_e, on) => {
 
 app.whenReady().then(() => {
   win32.warmup();
-  brain.init(active(), __dirname);
+  applyAutoStart();
+  brain.init(active(), USER_DIR);
   voice.init(active());
   // Allow the microphone for our own page only.
   const { session } = require('electron');
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && wc === win?.webContents));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => perm === 'media' && wc === win?.webContents);
   createWindow(); createTray();
+  // First run of the installed app: no keys yet, so show Settings where they can be pasted.
+  if (app.isPackaged && !process.env.PET_SELFTEST && !process.env.OPENROUTER_API_KEY && !fs.existsSync(ENV_FILE)) openSettings();
   globalShortcut.register(HOTKEY, openChat);
   globalShortcut.register(VOICE_HOTKEY, () => { if (!win.isVisible()) win.show(); win.webContents.send('voice-toggle'); });
 

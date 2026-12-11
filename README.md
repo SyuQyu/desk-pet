@@ -14,6 +14,15 @@ npm run get-models     # downloads the two default characters (official VRM samp
 npm start
 ```
 
+### Windows installer
+```
+npm run dist           # → dist/Desk Pet Setup <version>.exe
+```
+Bundles whatever is in `models/` and `animations/` on your machine, so keep the installer to yourself
+(Mixamo clips can't be redistributed). The installed app keeps settings, keys and chat history in
+`%APPDATA%\Desk Pet`, opens Settings on first run so you can paste your keys, and can start with Windows
+(Settings or tray → Start with Windows). Your own models can go in `%APPDATA%\Desk Pet\models\female|male`.
+
 ### Keys (`.env`)
 Copy `.env.example` to `.env` and fill in what you want to use. Keys stay on your machine.
 
