@@ -1,0 +1,847 @@
+// Desk Pet — renderer: 3D character (VRM, GLB, or a built-in placeholder chibi).
+// Behaviors: idle, walk (along the taskbar), wave, sleep, talk, listen.
+// Emotions: happy, annoyed, shy, sad, surprised, thinking, neutral.
+// Also: look-at-cursor, blink, drag, poke, pixel-exact click-through, chat box.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { loadMixamoClip } from './mixamo-vrm.js';
+
+const cfg = await window.pet.getConfig();
+const $ = (id) => document.getElementById(id);
+const bubbleEl = $('bubble'), chatEl = $('chat'), inputEl = $('chat-input'), sendEl = $('chat-send'), micEl = $('chat-mic');
+const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
+const textEl = $('text'), meterBars = [...$('meter').children];
+$('who').textContent = cfg.name;
+inputEl.placeholder = `Message ${cfg.name}…`;
+
+// ---------- renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(28, innerWidth / innerHeight, 0.05, 50);
+scene.add(new THREE.HemisphereLight(0xfff4ea, 0x6a5a70, 1.6));
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+keyLight.position.set(1.2, 2.5, 2.5);
+scene.add(keyLight);
+
+const root = new THREE.Group();   // position/hop/facing
+const body = new THREE.Group();   // sway/lean
+root.add(body);
+scene.add(root);
+const lookTarget = new THREE.Object3D();
+scene.add(lookTarget);
+
+// The active character exposes a small "rig" interface the behavior engine drives:
+//   pose(state, t, dt)  — apply this frame's animation
+let rig = null;
+
+// ---------- helpers ----------
+function frameModel(obj, targetHeight = 1.6, anchor = null) {
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  obj.scale.multiplyScalar(targetHeight / (size.y || 1));
+  const box2 = new THREE.Box3().setFromObject(obj);
+  const c = box2.getCenter(new THREE.Vector3());
+  obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= box2.min.y;
+  // Centre on a body bone (e.g. hips) when given: props like wings or tails skew the bounding box.
+  if (anchor) {
+    obj.updateMatrixWorld(true);
+    const p = anchor.getWorldPosition(new THREE.Vector3());
+    obj.position.x -= p.x; obj.position.z -= p.z;
+  }
+  // Character fills 68% of the window height, feet 10% up from the bottom,
+  // leaving the top ~22% clear for the speech bubble.
+  const h = targetHeight, visible = h / 0.68;
+  const dist = visible / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const cy = visible * 0.4;
+  camera.position.set(0, cy + h * 0.05, dist);
+  camera.lookAt(0, cy, 0);
+}
+
+function findBone(obj, re, not = /(top|end|nub|_end|twist|roll)/i) {
+  let found = null;
+  obj.traverse((o) => { if (!found && (o.isBone || o.type === 'Object3D') && re.test(o.name) && !not.test(o.name)) found = o; });
+  return found?.isBone ? found : null;
+}
+
+// Unnamed skeletons (bone0, bone1…): the head is the parent of the highest bone near the centre line.
+function guessHeadBone(model) {
+  const bones = [];
+  model.updateMatrixWorld(true);
+  model.traverse((o) => { if (o.isBone) bones.push(o); });
+  if (bones.length < 10) return null;
+  const box = new THREE.Box3().setFromObject(model);
+  const h = box.max.y - box.min.y, cx = (box.max.x + box.min.x) / 2;
+  const p = new THREE.Vector3();
+  let best = null, bestY = -Infinity;
+  for (const b of bones) {
+    b.getWorldPosition(p);
+    if (Math.abs(p.x - cx) < h * 0.05 && p.y > bestY) { bestY = p.y; best = b; }
+  }
+  if (!best) return null;
+  // Walk down while the bone is a short "end" bone near the top of the head.
+  let head = best;
+  const hp = new THREE.Vector3();
+  while (head.parent?.isBone) {
+    head.parent.getWorldPosition(hp);
+    if (bestY - hp.y > h * 0.06) break;
+    head = head.parent;
+  }
+  head.getWorldPosition(hp);
+  return (hp.y - box.min.y) / h > 0.75 ? head : null;
+}
+
+// T-pose fix: find each arm by walking from the outermost bone back toward the spine; the bone
+// just outside the shoulder is the upper arm. Rotates both arms down. Returns { left, right }.
+function relaxTPose(model) {
+  model.updateMatrixWorld(true);
+  const bones = []; model.traverse((o) => { if (o.isBone) bones.push(o); });
+  const box = new THREE.Box3().setFromObject(model);
+  const h = box.max.y - box.min.y, w = box.max.x - box.min.x, cx = (box.max.x + box.min.x) / 2;
+  if (bones.length < 10 || w < h * 0.75) return {}; // not a T-pose
+  const p = new THREE.Vector3();
+  const xOf = (b) => (b.getWorldPosition(p), p.x - cx);
+  const arms = {};
+  for (const side of [1, -1]) {
+    let tip = null, best = 0;
+    for (const b of bones) { const x = xOf(b) * side; if (x > best) { best = x; tip = b; } }
+    if (!tip) continue;
+    let upper = tip;
+    while (upper.parent?.isBone && xOf(upper.parent) * side > h * 0.09) upper = upper.parent;
+    arms[side > 0 ? 'left' : 'right'] = upper;
+    rotateWorld(upper, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -side * 1.25));
+  }
+  model.updateMatrixWorld(true);
+  return arms;
+}
+const _pw = new THREE.Quaternion(), _pwi = new THREE.Quaternion();
+function rotateWorld(bone, q) {
+  bone.parent.getWorldQuaternion(_pw); _pwi.copy(_pw).invert();
+  bone.quaternion.premultiply(_pw).premultiply(q).premultiply(_pwi);
+  bone.updateMatrixWorld(true);
+}
+
+// Emotion → morph-target name patterns (for GLB models with blend shapes).
+const MORPH_PATTERNS = {
+  happy: /(happy|smile|joy|fcl_all_joy)/i,
+  annoyed: /(angry|anger|annoy|fcl_all_angry)/i,
+  shy: /(shy|blush|embarrass)/i,
+  sad: /(sad|sorrow|fcl_all_sorrow)/i,
+  surprised: /(surprise|shock|fcl_all_surprised)/i,
+  talk: /(^aa$|vrc\.v_aa|mouth_?open|jawopen|mouth_a\b|fcl_mth_a)/i,
+  blink: /(blink|eyes?_?close|fcl_eye_close)/i,
+};
+
+// Which clip to play: walking/waving/sleeping win; otherwise talk while speaking,
+// then the current emotion's body language, then idle.
+function chooseClip(s, actions) {
+  if (actions[s.mode] && s.mode !== 'listen' && s.mode !== 'idle') return s.mode;
+  if (s.mouthOpen > 0.05 && actions.talk) return 'talk';
+  if (actions[s.emotion]) return s.emotion;
+  return 'idle';
+}
+
+// ---------- rig: VRM ----------
+function makeVrmRig(vrm, clips = []) {
+  const h = vrm.humanoid;
+  const B = (n) => h.getNormalizedBoneNode(n);
+  const bones = {
+    head: B('head'), neck: B('neck'), spine: B('spine'),
+    lUA: B('leftUpperArm'), rUA: B('rightUpperArm'), lLA: B('leftLowerArm'), rLA: B('rightLowerArm'),
+    lUL: B('leftUpperLeg'), rUL: B('rightUpperLeg'), lLL: B('leftLowerLeg'), rLL: B('rightLowerLeg'),
+  };
+  if (vrm.lookAt) vrm.lookAt.target = lookTarget;
+  const EXP = { happy: 'happy', annoyed: 'angry', shy: 'relaxed', sad: 'sad', surprised: 'surprised' };
+  const weights = {};
+  let mixer = null, current = null; const actions = {};
+  if (clips.length) {
+    mixer = new THREE.AnimationMixer(vrm.scene);
+    for (const c of clips) actions[c.name] = mixer.clipAction(c);
+    current = actions.idle ? 'idle' : clips[0].name;
+    actions[current].play();
+  }
+  const lookQ = new THREE.Quaternion(), e = new THREE.Euler();
+  return {
+    hasClip: (m) => !!actions[m],
+    pose(s, t, dt) {
+      if (mixer) {
+        const want = chooseClip(s, actions);
+        if (want !== current && actions[want]) {
+          actions[want].reset().fadeIn(0.35).play();
+          actions[current]?.fadeOut(0.35);
+          current = want;
+        }
+        mixer.update(dt);
+        // Turn the head toward the cursor on top of the clip.
+        if (bones.head && s.mode !== 'sleep') {
+          bones.head.quaternion.multiply(lookQ.setFromEuler(e.set(s.lookPitch * 0.4, s.lookYaw * 0.6, 0)));
+        }
+      } else {
+        poseProcedural(s, t);
+      }
+      faceAndUpdate(s, t, dt);
+    },
+  };
+  function poseProcedural(s, t) {
+      const walk = s.mode === 'walk' ? 1 : 0;
+      const sw = Math.sin(t * 9) * 0.5 * walk;
+      bones.lUL?.rotation.set(sw, 0, 0); bones.rUL?.rotation.set(-sw, 0, 0);
+      bones.lLL?.rotation.set(Math.max(0, -sw), 0, 0); bones.rLL?.rotation.set(Math.max(0, sw), 0, 0);
+      // Arms down (VRM rest is a T-pose). Right arm waves when greeting.
+      bones.lUA?.rotation.set(-sw * 0.6, 0, -1.2);
+      if (s.mode === 'wave') {
+        bones.rUA?.rotation.set(0, 0, -2.5 + Math.sin(t * 12) * 0.25);
+        bones.rLA?.rotation.set(0, 0, -0.4);
+      } else {
+        bones.rUA?.rotation.set(sw * 0.6, 0, 1.2);
+        bones.rLA?.rotation.set(0, 0, 0);
+      }
+      bones.spine?.rotation.set(s.mode === 'sleep' ? 0.25 : 0, 0, 0);
+  }
+  function faceAndUpdate(s, t, dt) {
+      lookTarget.position.set(s.lookYaw * 3, 1.4 - s.lookPitch * 3, 2);
+      const em = vrm.expressionManager;
+      if (em) {
+        for (const [k, name] of Object.entries(EXP)) {
+          weights[k] = lerp(weights[k] || 0, s.emotion === k ? 1 : 0, Math.min(1, dt * 8));
+          em.setValue(name, weights[k]);
+        }
+        em.setValue('blink', s.mode === 'sleep' ? 1 : s.blink);
+        em.setValue('aa', s.mouthOpen);
+      }
+      vrm.update(dt);
+  }
+}
+
+// ---------- rig: generic GLB (clips if present, otherwise procedural) ----------
+function makeGlbRig(model, animations) {
+  const arms = animations.length ? {} : relaxTPose(model);
+  const head = findBone(model, /head/i) || guessHeadBone(model);
+  const headRest = head?.quaternion.clone();
+  // Character's right arm is on the viewer's left (−x).
+  const rArm = findBone(model, /(right.?arm|arm.?r\b|upperarm.?r|r.?upperarm|rightupperarm|arm_r)/i) || arms.right;
+  const rArmRest = rArm?.quaternion.clone();
+  const zAxis = new THREE.Vector3(0, 0, 1), xAxis = new THREE.Vector3(1, 0, 0);
+
+  const morphMeshes = [];
+  model.traverse((o) => { if (o.morphTargetDictionary) morphMeshes.push(o); });
+  const morphIdx = {}; // key -> [{mesh, i}]
+  for (const [key, re] of Object.entries(MORPH_PATTERNS)) {
+    morphIdx[key] = [];
+    for (const m of morphMeshes) {
+      for (const [name, i] of Object.entries(m.morphTargetDictionary)) if (re.test(name)) morphIdx[key].push({ m, i });
+    }
+  }
+  const setMorph = (key, v) => morphIdx[key]?.forEach(({ m, i }) => { m.morphTargetInfluences[i] = v; });
+  const mw = {};
+
+  let mixer = null; const actions = {};
+  if (animations.length) {
+    mixer = new THREE.AnimationMixer(model);
+    const pick = (re) => animations.find((a) => re.test(a.name));
+    const clips = {
+      idle: pick(/idle|stand|breath/i) || animations[0],
+      walk: pick(/walk|run|move/i),
+      wave: pick(/wave|greet|hello|hi\b/i),
+      sleep: pick(/sleep|lay|lie|rest/i),
+      talk: pick(/talk|speak|chat/i),
+      happy: pick(/happy|joy|cheer/i),
+      annoyed: pick(/annoy|angry|mad|shake/i),
+      sad: pick(/sad|cry|upset/i),
+      shy: pick(/shy|embarrass|bashful/i),
+      thinking: pick(/think|ponder/i),
+    };
+    for (const [k, c] of Object.entries(clips)) if (c) actions[k] = mixer.clipAction(c);
+    actions.idle.play();
+  }
+  let current = 'idle';
+  const lookQ = new THREE.Quaternion(), e = new THREE.Euler(), waveQ = new THREE.Quaternion();
+  const pw = new THREE.Quaternion(), pwInv = new THREE.Quaternion();
+  // Body language for models without face shapes: lean / turn per emotion.
+  const BODY = {
+    annoyed: { y: 0.5, x: 0, z: 0 }, shy: { y: -0.2, x: 0.12, z: -0.05 }, sad: { y: 0, x: 0.15, z: 0 },
+    thinking: { y: 0.15, x: 0, z: 0.07 }, surprised: { y: 0, x: -0.08, z: 0 },
+  };
+  const bl = { x: 0, y: 0, z: 0 };
+
+  return {
+    hasClip: (m) => !!actions[m],
+    pose(s, t, dt) {
+      // Which clip: walking/waving/sleeping win; otherwise talk while speaking,
+      // then the current emotion's body language, then idle.
+      let want = 'idle';
+      if (actions[s.mode] && s.mode !== 'listen' && s.mode !== 'idle') want = s.mode;
+      else if (s.mouthOpen > 0.05 && actions.talk) want = 'talk';
+      else if (actions[s.emotion]) want = s.emotion;
+      if (mixer && want !== current && actions[want]) {
+        actions[want].reset().fadeIn(0.35).play();
+        actions[current]?.fadeOut(0.35);
+        current = want;
+      }
+      if (head) head.quaternion.copy(headRest);
+      if (rArm) rArm.quaternion.copy(rArmRest);
+      mixer?.update(dt);
+      // No walk clip: waddle the whole body instead.
+      if (s.mode === 'walk' && !actions.walk) {
+        body.rotation.z = Math.sin(t * 9) * 0.06;
+        body.position.y = Math.abs(Math.sin(t * 9)) * 0.025;
+      }
+      // No wave clip: rotate the right arm bone if we found one.
+      if (s.mode === 'wave' && !actions.wave && rArm) {
+        // World-space: swing the arm up beside the head and wiggle it.
+        waveQ.setFromAxisAngle(zAxis, -(2.3 + Math.sin(t * 12) * 0.3));
+        rotateWorld(rArm, waveQ);
+      }
+      if (head) {
+        // Rotate in world space (works whatever the bone's local axes are): local = pw⁻¹·Δ·pw·local
+        lookQ.setFromEuler(e.set(s.lookPitch * 0.5 + s.headPitch, s.lookYaw * 0.8 + s.headYaw, s.headRoll, 'YXZ'));
+        head.parent.getWorldQuaternion(pw);
+        pwInv.copy(pw).invert();
+        head.quaternion.premultiply(pw).premultiply(lookQ).premultiply(pwInv);
+      }
+      // Procedural lean only when no clip covers this state.
+      const none = { x: 0, y: 0, z: 0 };
+      const target = s.mode === 'sleep' ? (actions.sleep ? none : { x: 0.2, y: 0, z: 0.1 })
+        : actions[s.emotion] ? none : BODY[s.emotion] || none;
+      const k = Math.min(1, dt * 5);
+      bl.x = lerp(bl.x, target.x, k); bl.y = lerp(bl.y, target.y, k); bl.z = lerp(bl.z, target.z, k);
+      body.rotation.x = bl.x;
+      body.rotation.y = bl.y + (head ? 0 : s.lookYaw * 0.35); // no head bone: turn the whole body to look
+      if (s.mode !== 'walk') body.rotation.z = bl.z;
+      for (const k of ['happy', 'annoyed', 'shy', 'sad', 'surprised']) {
+        mw[k] = lerp(mw[k] || 0, s.emotion === k ? 1 : 0, Math.min(1, dt * 8));
+        setMorph(k, mw[k]);
+      }
+      setMorph('blink', s.mode === 'sleep' ? 1 : s.blink);
+      setMorph('talk', s.mouthOpen);
+      // No mouth shape on this model: a small nod with the voice so speech still reads.
+      if (!morphIdx.talk.length && head && s.mouthOpen > 0) {
+        waveQ.setFromAxisAngle(xAxis, s.mouthOpen * 0.12);
+        rotateWorld(head, waveQ);
+      }
+    },
+  };
+}
+
+// ---------- rig: built-in placeholder chibi ----------
+function makePlaceholderRig() {
+  const g = new THREE.Group();
+  const toon = (c, extra = {}) => new THREE.MeshToonMaterial({ color: c, ...extra });
+  const skin = toon(0xffe3d3), hair = toon(0x4a3550), cloth = toon(0xe86a7a), dark = toon(0x2b2330);
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.28, 8, 16), cloth);
+  torso.position.y = 0.42; g.add(torso);
+  const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.3, 24, 1, true), cloth);
+  skirt.position.y = 0.3; g.add(skirt);
+
+  const limb = (r, len, mat, px, py, offY) => {
+    const pivot = new THREE.Group(); pivot.position.set(px, py, 0);
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 12), mat);
+    m.position.y = offY; pivot.add(m); g.add(pivot); return pivot;
+  };
+  const legL = limb(0.055, 0.16, skin, 0.09, 0.2, -0.1);
+  const legR = limb(0.055, 0.16, skin, -0.09, 0.2, -0.1);
+  const armL = limb(0.05, 0.2, skin, 0.2, 0.58, -0.13);  // viewer's right
+  const armR = limb(0.05, 0.2, skin, -0.2, 0.58, -0.13); // viewer's left (waves)
+
+  const head = new THREE.Group(); head.position.y = 0.92; g.add(head);
+  head.add(new THREE.Mesh(new THREE.SphereGeometry(0.33, 32, 24), skin));
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.55), hair);
+  cap.rotation.x = -0.35; head.add(cap);
+  for (const x of [-0.3, 0.3]) {
+    const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.35, 6, 12), hair);
+    tail.position.set(x, -0.15, -0.08); tail.rotation.z = x > 0 ? -0.25 : 0.25; head.add(tail);
+  }
+  const eyes = [-0.11, 0.11].map((x) => {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), dark);
+    e.position.set(x, -0.02, 0.29); e.scale.z = 0.5; head.add(e); return e;
+  });
+  const brows = [-0.11, 0.11].map((x) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.016, 0.01), dark);
+    b.position.set(x, 0.07, 0.315); head.add(b); return b;
+  });
+  const blushMat = toon(0xff8fa3, { transparent: true, opacity: 0.35 });
+  [-0.19, 0.19].forEach((x) => {
+    const b = new THREE.Mesh(new THREE.CircleGeometry(0.045, 16), blushMat);
+    b.position.set(x, -0.09, 0.3); b.rotation.y = x * 1.2; head.add(b);
+  });
+  // Mouths: one visible at a time.
+  const mouthAt = (m) => { m.position.set(0, -0.13, 0.305); head.add(m); return m; };
+  const mouths = {
+    smile: mouthAt(new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.01, 8, 20, Math.PI), dark)),
+    frown: mouthAt(new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.01, 8, 20, Math.PI), dark)),
+    o: mouthAt(new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.011, 8, 20), dark)),
+    flat: mouthAt(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 0.01), dark)),
+  };
+  mouths.smile.rotation.z = Math.PI; mouths.smile.position.y = -0.1;
+  mouths.frown.position.y = -0.15;
+
+  body.add(g);
+  frameModel(g, 1.3);
+
+  // Per-emotion face settings.
+  const FACE = {
+    neutral:   { mouth: 'smile', mScale: 0.6, brow: 0,     browY: 0,     blush: 0.35, eyeY: 1,   yaw: 0,    pitch: 0,    roll: 0 },
+    happy:     { mouth: 'smile', mScale: 1.2, brow: 0,     browY: 0.01,  blush: 0.6,  eyeY: 0.45, yaw: 0,   pitch: -0.05, roll: 0.08 },
+    annoyed:   { mouth: 'flat',  mScale: 0.8, brow: 0.35,  browY: -0.01, blush: 0.9,  eyeY: 0.5, yaw: 0.55, pitch: -0.1, roll: 0 },
+    shy:       { mouth: 'flat',  mScale: 0.5, brow: -0.15, browY: 0,     blush: 1,    eyeY: 0.8, yaw: -0.3, pitch: 0.3,  roll: -0.1 },
+    sad:       { mouth: 'frown', mScale: 1,   brow: -0.35, browY: 0,     blush: 0.2,  eyeY: 0.8, yaw: 0,    pitch: 0.25, roll: 0 },
+    surprised: { mouth: 'o',     mScale: 1.2, brow: 0,     browY: 0.035, blush: 0.4,  eyeY: 1.25, yaw: 0,   pitch: -0.12, roll: 0 },
+    thinking:  { mouth: 'flat',  mScale: 0.6, brow: -0.1,  browY: 0.015, blush: 0.3,  eyeY: 1,   yaw: 0.2,  pitch: -0.2, roll: 0.2 },
+  };
+  const cur = { brow: 0, browY: 0, blush: 0.35, eyeY: 1, yaw: 0, pitch: 0, roll: 0 };
+
+  return {
+    pose(s, t, dt) {
+      const f = FACE[s.mode === 'sleep' ? 'neutral' : s.emotion] || FACE.neutral;
+      const k = Math.min(1, dt * 7);
+      for (const key of Object.keys(cur)) cur[key] = lerp(cur[key], f[key], k);
+
+      // Limbs.
+      const walking = s.mode === 'walk';
+      const sw = walking ? Math.sin(t * 10) * 0.55 : 0;
+      legL.rotation.x = sw; legR.rotation.x = -sw;
+      armL.rotation.set(-sw * 0.8, 0, 0.35);
+      if (s.mode === 'wave') armR.rotation.set(0, 0, -2.6 + Math.sin(t * 12) * 0.3);
+      else armR.rotation.set(sw * 0.8, 0, lerp(armR.rotation.z, -0.35, k));
+      body.position.y = walking ? Math.abs(Math.sin(t * 10)) * 0.02 : 0;
+
+      // Head: look-at + emotion pose + sleep droop.
+      const sleep = s.mode === 'sleep';
+      head.rotation.set(
+        sleep ? 0.35 : s.lookPitch * 0.6 + cur.pitch,
+        sleep ? 0 : s.lookYaw * 0.9 + cur.yaw,
+        sleep ? 0.25 : Math.sin(t * 1.3) * 0.04 + cur.roll,
+      );
+
+      // Face.
+      const eyeOpen = sleep ? 0.08 : cur.eyeY * (1 - s.blink * 0.9);
+      eyes.forEach((e) => (e.scale.y = Math.max(0.06, eyeOpen)));
+      brows.forEach((b, i) => {
+        b.rotation.z = (i === 0 ? -1 : 1) * cur.brow;
+        b.position.y = 0.07 + cur.browY;
+      });
+      blushMat.opacity = cur.blush;
+      const mouthKey = s.mouthOpen > 0.12 ? 'o' : sleep ? 'o' : f.mouth;
+      for (const [name, m] of Object.entries(mouths)) {
+        m.visible = name === mouthKey;
+        m.scale.setScalar(name === mouthKey ? (s.mouthOpen > 0.12 ? 0.6 + s.mouthOpen : sleep ? 0.5 : f.mScale) : 1);
+      }
+    },
+  };
+}
+
+// ---------- load ----------
+async function loadModel(url) {
+  const loader = new GLTFLoader();
+  loader.register((parser) => new VRMLoaderPlugin(parser));
+  const gltf = await loader.loadAsync(url);
+  if (gltf.userData.vrm) {
+    const vrm = gltf.userData.vrm;
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    VRMUtils.combineSkeletons?.(gltf.scene);
+    VRMUtils.rotateVRM0(vrm);
+    // Retarget clips while the model is still at its original scale (hip motion is scaled to it).
+    vrm.scene.updateMatrixWorld(true);
+    const clips = (await Promise.all(Object.entries(cfg.animations || {}).map(([name, u]) =>
+      loadMixamoClip(u, vrm, name).catch((err) => { console.error('clip failed', name, err); return null; })))).filter(Boolean);
+    console.log('[vrm] clips:', clips.map((c) => c.name).join(', ') || 'none');
+    body.add(vrm.scene);
+    frameModel(vrm.scene, 1.6, vrm.humanoid.getNormalizedBoneNode('hips'));
+    return makeVrmRig(vrm, clips);
+  }
+  body.add(gltf.scene);
+  frameModel(gltf.scene);
+  return makeGlbRig(gltf.scene, gltf.animations);
+}
+
+try {
+  rig = cfg.modelUrl ? await loadModel(cfg.modelUrl) : makePlaceholderRig();
+} catch (err) {
+  console.error('Model failed to load, using placeholder:', err);
+  rig = makePlaceholderRig();
+}
+
+// ---------- state ----------
+const S = {
+  mode: 'idle',          // idle | walk | wave | sleep | listen
+  modeUntil: 0,
+  emotion: 'neutral', emotionUntil: 0,
+  talking: false,
+  mouthOpen: 0,         // 0..1, from voice audio (or fake flapping while typing)
+  speak: cfg.speak !== false,
+  listening: false,
+  blink: 0,
+  lookYaw: 0, lookPitch: 0, headYaw: 0, headPitch: 0, headRoll: 0,
+  facing: 0,             // -1 left, 1 right, 0 camera
+  walkEnabled: cfg.walk !== false,
+  chatOpen: false,
+  busy: false,
+};
+const now = () => performance.now() / 1000;
+function setMode(m, secs = 0) { S.mode = m; S.modeUntil = secs ? now() + secs : 0; }
+function setEmotion(e, secs = 6) { S.emotion = e; S.emotionUntil = now() + secs; }
+window.pet.onSetWalk((on) => { S.walkEnabled = on; if (!on && S.mode === 'walk') setMode('idle'); });
+
+// ---------- cursor: look-at + click-through + sleep ----------
+const cursor = { x: innerWidth / 2, y: innerHeight / 2, idle: 0 };
+let overPet = false, ignoring = true, dragging = false;
+const px = new Uint8Array(4);
+
+function alphaAt(x, y) {
+  const gl = renderer.getContext();
+  const r = renderer.getPixelRatio();
+  const gx = Math.floor(x * r), gy = Math.floor((innerHeight - y) * r);
+  if (gx < 0 || gy < 0 || gx >= gl.drawingBufferWidth || gy >= gl.drawingBufferHeight) return 0;
+  gl.readPixels(gx, gy, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  return px[3];
+}
+function setIgnore(v) { if (v !== ignoring) { ignoring = v; window.pet.setIgnoreMouse(v); } }
+
+window.pet.onCursor((c) => {
+  cursor.x = c.x; cursor.y = c.y; cursor.idle = c.idle;
+  if (dragging || S.chatOpen || asking) return;
+  overPet = alphaAt(c.x, c.y) > 10;
+  setIgnore(!overPet);
+});
+
+// ---------- drag / poke / double-click to chat ----------
+let downAt = null, last = null, lastClick = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (!overPet && !S.chatOpen) return;
+  if (S.chatOpen && alphaAt(e.clientX, e.clientY) <= 10) return;
+  dragging = true; downAt = { x: e.screenX, y: e.screenY }; last = { ...downAt };
+  renderer.domElement.setPointerCapture(e.pointerId);
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  const dx = e.screenX - last.x, dy = e.screenY - last.y;
+  if (dx || dy) window.pet.drag(dx, dy);
+  last = { x: e.screenX, y: e.screenY };
+});
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!dragging) return;
+  dragging = false;
+  if (Math.hypot(e.screenX - downAt.x, e.screenY - downAt.y) >= 4) return;
+  const t = now();
+  if (t - lastClick < 0.35) openChat(); else poke();
+  lastClick = t;
+});
+
+// ---------- speech bubble ----------
+let bubbleTimer, typeTimer;
+function say(text, { ms, typewriter = true, thinking = false, cps } = {}) {
+  clearTimeout(bubbleTimer); clearInterval(typeTimer);
+  bubbleEl.classList.toggle('thinking', thinking);
+  bubbleEl.classList.remove('dots', 'listening');
+  bubbleEl.classList.add('show');
+  const hold = ms ?? 2500 + text.length * (cps ? 1000 / cps : 55);
+  if (!typewriter) { textEl.textContent = text; S.talking = false; }
+  else {
+    let i = 0; textEl.textContent = ''; S.talking = true;
+    const step = Math.max(1, Math.round(((cps ?? 57) * 35) / 1000));
+    typeTimer = setInterval(() => {
+      i += step; textEl.textContent = text.slice(0, i);
+      textEl.scrollTop = textEl.scrollHeight;
+      if (i >= text.length) { clearInterval(typeTimer); S.talking = false; }
+    }, 35);
+  }
+  if (hold > 0) bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), hold);
+}
+// Bubble states: animated dots while thinking, a live level meter while listening.
+function showDots(text = '') { say(text, { ms: 0, typewriter: false, thinking: true }); bubbleEl.classList.add('dots'); }
+function showListening(text) { say(text, { ms: 0, typewriter: false, thinking: true }); bubbleEl.classList.add('listening'); }
+function hideBubble() { clearTimeout(bubbleTimer); clearInterval(typeTimer); S.talking = false; bubbleEl.classList.remove('show'); }
+window.petSay = say;
+
+let hopT = 0, lineIdx = 0;
+function poke() {
+  if (S.mode === 'sleep') { setMode('idle'); setEmotion('surprised', 2); say('H-huh?! I wasn\'t sleeping!'); hopT = 1; return; }
+  const langs = cfg.languages || ['en'];
+  const lang = langs[lineIdx++ % langs.length];
+  const lines = cfg.lines?.[lang] || ['...'];
+  setEmotion(['annoyed', 'shy', 'happy'][Math.floor(Math.random() * 3)], 4);
+  say(lines[Math.floor(Math.random() * lines.length)]);
+  hopT = 1;
+}
+
+// ---------- chat ----------
+function openChat() {
+  S.chatOpen = true;
+  setIgnore(false);
+  window.pet.chatFocus(true);
+  chatEl.classList.add('open');
+  setMode('listen'); S.facing = 0;
+  setEmotion('happy', 3);
+  if (!bubbleEl.classList.contains('show')) say(cfg.hello || 'W-what do you want?', { ms: 0 });
+  setTimeout(() => inputEl.focus(), 30);
+}
+function closeChat() {
+  S.chatOpen = false;
+  chatEl.classList.remove('open');
+  inputEl.blur();
+  if (S.mode === 'listen') setMode('idle');
+  setIgnore(true);
+  bubbleTimer = setTimeout(hideBubble, 4000);
+}
+window.pet.onOpenChat(openChat);
+inputEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeChat(); });
+addEventListener('blur', () => { if (S.chatOpen && !S.busy && !S.listening && !inputEl.value) closeChat(); });
+
+async function send(text, lang) {
+  text = text.trim();
+  if (!text || S.busy) return;
+  S.busy = true; sendEl.disabled = true; inputEl.value = '';
+  setEmotion('thinking', 60);
+  showDots();
+  try {
+    const r = await window.pet.chat(text);
+    setEmotion(r.emotion || 'neutral', 8);
+    if (r.emotion === 'happy' && Math.random() < 0.4) hopT = 1;
+    if (S.speak && !r.error) await speak(r.text, lang, { ms: S.chatOpen ? 0 : undefined });
+    else say(r.text, { ms: S.chatOpen ? 0 : undefined });
+    console.log('[chat]', r.model || r.error, r.emotion, r.text);
+  } catch (err) {
+    setEmotion('sad', 5); say(String(err));
+  } finally {
+    S.busy = false; sendEl.disabled = false;
+    if (S.chatOpen) inputEl.focus();
+  }
+}
+chatEl.addEventListener('submit', (e) => { e.preventDefault(); send(inputEl.value); });
+// ---------- actions: ask before risky ones, speak reminders ----------
+const askEl = document.getElementById('ask');
+let asking = null;
+window.pet.onConfirm(({ id, text }) => {
+  if (asking) window.pet.confirmReply(asking, false);
+  asking = id;
+  setEmotion('surprised', 4);
+  say(text, { ms: 0, typewriter: false });
+  bubbleEl.classList.add('asking');
+  setIgnore(false);
+  if (S.speak) speak(text, undefined, { ms: 0 }).catch(() => {});
+  document.getElementById('ask-yes').focus();
+});
+function answer(yes) {
+  if (!asking) return;
+  window.pet.confirmReply(asking, yes);
+  asking = null;
+  bubbleEl.classList.remove('asking');
+  showDots();
+  if (!S.chatOpen) setIgnore(true);
+}
+askEl.addEventListener('click', (e) => {
+  if (e.target.id === 'ask-yes') answer(true);
+  if (e.target.id === 'ask-no') answer(false);
+});
+addEventListener('keydown', (e) => { if (asking && e.key === 'Escape') answer(false); });
+window.pet.onRemind(async (text) => {
+  if (S.mode === 'sleep') setMode('idle');
+  setEmotion('surprised', 3); hopT = 1;
+  if (S.speak) await speak(`Hey! ${text}`); else say(`Hey! ${text}`, { ms: 12000 });
+});
+
+window.pet.onSelftestChat(async (t) => {
+  if (!t.startsWith('!say ')) { openChat(); send(t); return; }
+  let peak = 0; const iv = setInterval(() => (peak = Math.max(peak, S.mouthOpen)), 30);
+  await speak(t.slice(5));
+  clearInterval(iv); console.log('[selftest] spoke; peak mouth', peak.toFixed(2));
+});
+
+// ---------- voice: speak (Edge TTS) with audio-driven lip-sync ----------
+let audioCtx, analyser, voiceLevel = new Uint8Array(256), currentAudio = null;
+function ensureAudio() {
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+    analyser.connect(audioCtx.destination);
+  }
+  return audioCtx;
+}
+window.pet.onSetSpeak((on) => { S.speak = on; if (!on) currentAudio?.pause(); });
+
+async function speak(text, lang, opts = {}) {
+  let r;
+  try { r = await window.pet.tts(text, lang); } catch (err) { console.error('TTS failed', err); say(text, opts); return; }
+  ensureAudio();
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  currentAudio?.pause();
+  const url = URL.createObjectURL(new Blob([r.audio], { type: 'audio/mpeg' }));
+  const el = new Audio(url);
+  currentAudio = el;
+  audioCtx.createMediaElementSource(el).connect(analyser);
+  await new Promise((res) => { el.onloadedmetadata = res; el.onerror = res; });
+  // Typewriter paced to the audio length.
+  const dur = isFinite(el.duration) ? el.duration : text.length / 14;
+  say(text, { ...opts, cps: text.length / Math.max(0.5, dur) });
+  await el.play().catch(() => {});
+  await new Promise((res) => { el.onended = res; el.onpause = res; });
+  URL.revokeObjectURL(url);
+  if (currentAudio === el) currentAudio = null;
+}
+function voiceAmplitude() {
+  if (!currentAudio || currentAudio.paused) return 0;
+  analyser.getByteTimeDomainData(voiceLevel);
+  let sum = 0;
+  for (const v of voiceLevel) { const d = (v - 128) / 128; sum += d * d; }
+  return clamp(Math.sqrt(sum / voiceLevel.length) * 5, 0, 1);
+}
+
+// ---------- voice: listen (mic → Groq Whisper) with auto-stop on silence ----------
+let rec = null;
+async function toggleListen() {
+  if (rec) { rec.stop(); return; }
+  if (S.busy) return;
+  if (!S.chatOpen) openChat();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (err) { setEmotion('sad', 4); say('I can\'t hear you... the microphone is blocked.'); return; }
+  currentAudio?.pause();
+  ensureAudio();
+  const src = audioCtx.createMediaStreamSource(stream);
+  const micAn = audioCtx.createAnalyser(); micAn.fftSize = 512; src.connect(micAn);
+  const buf = new Uint8Array(512), chunks = [];
+  rec = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  S.listening = true; micEl.classList.add('rec'); setMode('listen');
+  setEmotion('happy', 60);
+  showListening(lineIdx % 2 ? 'Aku dengerin. Ngomong aja.' : 'I\'m listening. Go on.');
+
+  const silenceMs = cfg.stt?.silenceMs ?? 1200, maxMs = (cfg.stt?.maxSeconds ?? 20) * 1000;
+  const started = performance.now();
+  let heard = false, quietSince = performance.now();
+  const meter = setInterval(() => {
+    micAn.getByteTimeDomainData(buf);
+    let sum = 0; for (const v of buf) { const d = (v - 128) / 128; sum += d * d; }
+    const level = Math.sqrt(sum / buf.length);
+    const t = performance.now();
+    if (level > 0.035) { heard = true; quietSince = t; }
+    meterBars.forEach((b, i) => { b.style.height = `${4 + Math.min(14, level * 160 * (0.6 + 0.4 * Math.sin(t / 90 + i * 1.3) ** 2))}px`; });
+    if ((heard && t - quietSince > silenceMs) || t - started > maxMs || (!heard && t - started > 7000)) rec?.stop();
+  }, 60);
+
+  rec.onstop = async () => {
+    clearInterval(meter);
+    stream.getTracks().forEach((tr) => tr.stop());
+    src.disconnect();
+    rec = null; S.listening = false; micEl.classList.remove('rec');
+    if (!heard) { setEmotion('annoyed', 3); say('Hmph. You didn\'t say anything.'); return; }
+    setEmotion('thinking', 30);
+    showDots();
+    const blob = new Blob(chunks, { type: 'audio/webm' });
+    const r = await window.pet.stt(await blob.arrayBuffer(), 'audio/webm');
+    if (r.error === 'no-stt-key') {
+      setEmotion('annoyed', 5);
+      say('I need ears too, baka! Put GROQ_API_KEY in the .env file (free at console.groq.com).'); return;
+    }
+    if (r.error || !r.text) { setEmotion('sad', 4); say(r.error ? 'I couldn\'t catch that... try again?' : 'Huh? I didn\'t catch that.'); console.error(r.error); return; }
+    inputEl.value = r.text;
+    send(r.text, r.lang);
+  };
+  rec.start(250);
+}
+micEl.addEventListener('click', toggleListen);
+window.pet.onVoiceToggle(toggleListen);
+
+// ---------- behavior engine ----------
+let nextDecision = now() + 3, walkDir = 1, walkPending = false, zzzShown = false;
+const SLEEP_AFTER = cfg.sleepAfterSec ?? 120;
+
+function think(t) {
+  // Sleep when the user has been away; wake when they come back.
+  if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep') {
+    setMode('sleep'); S.facing = 0; say('Zzz...', { ms: 0, typewriter: false }); zzzShown = true;
+  }
+  if (S.mode === 'sleep') {
+    if (cursor.idle < 2) {
+      setMode('wave', 2); setEmotion('shy', 4);
+      const id = (cfg.languages || [])[1] === 'id' && Math.random() < 0.5;
+      say(id ? 'Oh, kamu balik! B-bukan berarti aku kangen ya.' : 'Oh, you\'re back! N-not that I missed you.');
+      zzzShown = false;
+    }
+    return;
+  }
+  if (S.emotion !== 'neutral' && t > S.emotionUntil && !S.busy) S.emotion = 'neutral';
+  if (S.modeUntil && t > S.modeUntil) setMode('idle');
+  if (S.chatOpen || dragging || S.busy) return;
+
+  if (S.mode === 'idle' && t > nextDecision) {
+    const r = Math.random();
+    if (S.walkEnabled && r < 0.55) {
+      walkDir = Math.random() < 0.5 ? -1 : 1;
+      setMode('walk', 3 + Math.random() * 4);
+    } else if (r < 0.7) {
+      setMode('wave', 2);
+    }
+    nextDecision = t + 5 + Math.random() * 8;
+  }
+}
+
+async function walkStep(dt) {
+  if (walkPending) return;
+  walkPending = true;
+  const speed = cfg.walkSpeed ?? 45; // px/s
+  const edge = await window.pet.walk(walkDir * speed * dt);
+  if (edge) walkDir = -edge; // turn around at screen edges
+  walkPending = false;
+}
+
+// ---------- loop (30 fps) ----------
+const timer = new THREE.Timer();
+let acc = 0, blinkIn = 2 + Math.random() * 3, blinkT = 0;
+
+function tick() {
+  requestAnimationFrame(tick);
+  timer.update();
+  acc += timer.getDelta();
+  if (acc < 1 / 30) return;
+  const dt = Math.min(acc, 0.1); acc = 0;
+  const t = timer.getElapsed();
+
+  think(now());
+
+  // Facing direction: turn toward walking direction, otherwise face the camera.
+  const targetFacing = S.mode === 'walk' ? walkDir : 0;
+  S.facing = lerp(S.facing, targetFacing, Math.min(1, dt * 6));
+  root.rotation.y = S.facing * 1.1 + (S.mode === 'idle' ? Math.sin(t * 0.5) * 0.04 : 0);
+  if (S.mode === 'walk') walkStep(dt);
+
+  // Look at the cursor (not while walking or sleeping).
+  const looking = S.mode !== 'walk' && S.mode !== 'sleep';
+  const yaw = looking ? clamp((cursor.x - innerWidth / 2) / 600, -0.7, 0.7) : 0;
+  const pitch = looking ? clamp((cursor.y - innerHeight * 0.36) / 600, -0.4, 0.4) : 0;
+  S.lookYaw = lerp(S.lookYaw, yaw, Math.min(1, dt * 8));
+  S.lookPitch = lerp(S.lookPitch, pitch, Math.min(1, dt * 8));
+
+  // Blink.
+  blinkIn -= dt;
+  if (blinkIn <= 0) { blinkT = 0.15; blinkIn = 2 + Math.random() * 4; }
+  S.blink = blinkT > 0 ? Math.max(0, Math.sin((1 - (blinkT -= dt) / 0.15) * Math.PI)) : 0;
+
+  // Hop (poke / happy) + breathing.
+  if (hopT > 0) hopT = Math.max(0, hopT - dt * 2.5);
+  const breathe = S.mode === 'sleep' ? Math.sin(t * 1.2) * 0.012 : Math.sin(t * 2) * 0.008;
+  root.position.y = breathe + (hopT > 0 ? Math.sin((1 - hopT) * Math.PI) * 0.12 : 0);
+  if (S.mode !== 'walk') { body.rotation.z = lerp(body.rotation.z, 0, dt * 6); }
+  // Lying-down sleep clips are wider than the window: shrink a little while asleep.
+  root.scale.setScalar(lerp(root.scale.x, S.mode === 'sleep' && rig.hasClip?.('sleep') ? 0.78 : 1, Math.min(1, dt * 4)));
+
+  const amp = voiceAmplitude();
+  S.mouthOpen = currentAudio ? lerp(S.mouthOpen, amp, Math.min(1, dt * 18))
+    : S.talking ? Math.abs(Math.sin(t * 16)) * 0.7 : lerp(S.mouthOpen, 0, Math.min(1, dt * 12));
+  rig.pose(S, t, dt);
+  renderer.render(scene, camera);
+}
+tick();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});

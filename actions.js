@@ -1,0 +1,246 @@
+// PC actions the pet may take. The AI can only pick from these tools; arguments are checked here,
+// never passed to a shell as code. Anything that could lose work (closing apps, locking, shutting down)
+// needs a yes from the user first.
+const { shell, app } = require('electron');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+// Apps launched by name: either a Windows "start" target (App Paths / URI) or an exe name for closing.
+const APPS = {
+  chrome:     { start: 'chrome', exe: 'chrome.exe', aliases: ['google chrome', 'google'] },
+  edge:       { start: 'msedge', exe: 'msedge.exe', aliases: ['microsoft edge'] },
+  firefox:    { start: 'firefox', exe: 'firefox.exe' },
+  notepad:    { start: 'notepad', exe: 'notepad.exe', aliases: ['catatan'] },
+  calculator: { start: 'calc', exe: 'CalculatorApp.exe', aliases: ['calc', 'kalkulator'] },
+  explorer:   { start: 'explorer', aliases: ['file explorer', 'files', 'file manager'] },
+  paint:      { start: 'mspaint', exe: 'mspaint.exe' },
+  terminal:   { start: 'wt', exe: 'WindowsTerminal.exe', aliases: ['windows terminal'] },
+  vscode:     { start: 'code', exe: 'Code.exe', aliases: ['vs code', 'visual studio code', 'code'] },
+  spotify:    { start: 'spotify:', exe: 'Spotify.exe' },
+  whatsapp:   { start: 'whatsapp:', aliases: ['wa'] },
+  settings:   { start: 'ms-settings:', aliases: ['pengaturan', 'windows settings'] },
+  taskmanager:{ start: 'taskmgr', exe: 'Taskmgr.exe', aliases: ['task manager'] },
+  word:       { start: 'winword', exe: 'WINWORD.EXE', aliases: ['microsoft word'] },
+  excel:      { start: 'excel', exe: 'EXCEL.EXE', aliases: ['microsoft excel'] },
+  powerpoint: { start: 'powerpnt', exe: 'POWERPNT.EXE', aliases: ['ppt'] },
+  steam:      { start: 'steam:', exe: 'steam.exe' },
+  discord:    { exe: 'Discord.exe' }, // no start target: found through the Start menu
+  blender:    { exe: 'blender.exe' },
+};
+
+const SITES = {
+  youtube: 'https://www.youtube.com', gmail: 'https://mail.google.com', google: 'https://www.google.com',
+  github: 'https://github.com', chatgpt: 'https://chatgpt.com', instagram: 'https://www.instagram.com',
+  twitter: 'https://x.com', x: 'https://x.com', facebook: 'https://www.facebook.com', tiktok: 'https://www.tiktok.com',
+  netflix: 'https://www.netflix.com', shopee: 'https://shopee.co.id', tokopedia: 'https://www.tokopedia.com',
+  maps: 'https://maps.google.com', drive: 'https://drive.google.com', translate: 'https://translate.google.com',
+};
+
+const FOLDERS = ['desktop', 'documents', 'downloads', 'music', 'pictures', 'videos', 'home'];
+const FOLDER_ALIASES = { dokumen: 'documents', unduhan: 'downloads', gambar: 'pictures', foto: 'pictures', musik: 'music', video: 'videos' };
+
+const MEDIA_KEYS = { play_pause: 179, next: 176, previous: 177, mute: 173, volume_up: 175, volume_down: 174 };
+
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+function findApp(name) {
+  const n = norm(name);
+  for (const [key, a] of Object.entries(APPS)) {
+    if (n === key || (a.aliases || []).includes(n)) return { key, ...a };
+  }
+  return null;
+}
+
+// Start-menu shortcuts: lets "open discord" work for anything the user has installed.
+function startMenuShortcuts() {
+  const roots = [
+    path.join(process.env.ProgramData || 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs'),
+    path.join(process.env.APPDATA || '', 'Microsoft\\Windows\\Start Menu\\Programs'),
+  ];
+  const out = [];
+  const walk = (dir, depth) => {
+    let items = [];
+    try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const it of items) {
+      const p = path.join(dir, it.name);
+      if (it.isDirectory() && depth < 3) walk(p, depth + 1);
+      else if (/\.(lnk|url)$/i.test(it.name) && !/uninstall|readme|help|website/i.test(it.name)) {
+        out.push({ name: norm(it.name.replace(/\.(lnk|url)$/i, '')), path: p });
+      }
+    }
+  };
+  roots.forEach((r) => walk(r, 0));
+  return out;
+}
+function findShortcut(name) {
+  const n = norm(name);
+  if (!n) return null;
+  const all = startMenuShortcuts();
+  return all.find((s) => s.name === n) || all.find((s) => s.name.startsWith(n)) ||
+    all.find((s) => s.name.split(' ').includes(n)) || all.find((s) => n.length >= 4 && s.name.includes(n)) || null;
+}
+
+function startTarget(target) {
+  // Targets come only from the APPS table above, never from the model.
+  if (!/^[a-z0-9.:-]+$/i.test(target)) throw new Error('bad start target');
+  spawn('cmd.exe', ['/d', '/c', 'start', '""', target], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+}
+
+function run(cmd, args) {
+  return new Promise((resolve) => {
+    const p = spawn(cmd, args, { windowsHide: true, stdio: 'ignore' });
+    p.on('exit', (code) => resolve(code)); p.on('error', () => resolve(-1));
+  });
+}
+
+// ---------- tools ----------
+const TOOLS = {
+  open_app: {
+    description: 'Open a desktop application by name, e.g. chrome, notepad, spotify, vscode, discord, calculator, settings.',
+    params: { name: { type: 'string', description: 'App name as the user said it' } },
+    async run({ name }) {
+      const a = findApp(name);
+      if (a?.start) { startTarget(a.start); return `Opened ${a.key}.`; }
+      const s = findShortcut(name);
+      if (s) { const err = await shell.openPath(s.path); return err ? `Failed: ${err}` : `Opened ${s.name}.`; }
+      return `No app called "${name}" is installed (not in the Start menu).`;
+    },
+  },
+  open_url: {
+    description: 'Open a website in the default browser. Use a full https URL, or a known site name like youtube, gmail, github.',
+    params: { url: { type: 'string', description: 'https URL or site name' } },
+    async run({ url }) {
+      let u = SITES[norm(url)] || String(url || '').trim();
+      if (!/^https?:\/\//i.test(u) && /^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(u)) u = `https://${u}`;
+      let parsed;
+      try { parsed = new URL(u); } catch { return `Not a valid URL: ${url}`; }
+      if (!/^https?:$/.test(parsed.protocol)) return 'Only http/https links can be opened.';
+      await shell.openExternal(parsed.href);
+      return `Opened ${parsed.hostname}.`;
+    },
+  },
+  web_search: {
+    description: 'Search the web (Google) or YouTube in the browser.',
+    params: {
+      query: { type: 'string', description: 'What to search for' },
+      site: { type: 'string', enum: ['google', 'youtube'], description: 'Where to search; default google' },
+    },
+    async run({ query, site }) {
+      const q = encodeURIComponent(String(query || '').slice(0, 300));
+      const url = site === 'youtube' ? `https://www.youtube.com/results?search_query=${q}` : `https://www.google.com/search?q=${q}`;
+      await shell.openExternal(url);
+      return `Searched ${site === 'youtube' ? 'YouTube' : 'Google'} for "${query}".`;
+    },
+  },
+  open_folder: {
+    description: 'Open a standard folder in File Explorer.',
+    params: { folder: { type: 'string', enum: FOLDERS } },
+    async run({ folder }) {
+      const f = FOLDER_ALIASES[norm(folder)] || norm(folder);
+      if (!FOLDERS.includes(f)) return `Unknown folder ${folder}.`;
+      const p = f === 'home' ? os.homedir() : app.getPath(f);
+      const err = await shell.openPath(p);
+      return err ? `Failed: ${err}` : `Opened ${f}.`;
+    },
+  },
+  media: {
+    description: 'Control music/video playback and volume.',
+    params: { action: { type: 'string', enum: Object.keys(MEDIA_KEYS) }, times: { type: 'integer', description: 'Repeat count for volume steps (1-10)' } },
+    async run({ action, times }) {
+      const code = MEDIA_KEYS[action];
+      if (!code) return `Unknown media action ${action}.`;
+      const n = Math.min(10, Math.max(1, Number(times) || (action.startsWith('volume') ? 5 : 1)));
+      const script = `$w=New-Object -ComObject WScript.Shell; 1..${n} | % { $w.SendKeys([char]${code}) }`;
+      await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
+      return `Done: ${action}${n > 1 ? ` x${n}` : ''}.`;
+    },
+  },
+  set_timer: {
+    description: 'Set a reminder that the pet will say out loud after some minutes.',
+    params: { minutes: { type: 'number', description: '0.1 to 600' }, message: { type: 'string', description: 'What to remind about' } },
+    async run({ minutes, message }, ctx) {
+      const m = Number(minutes);
+      if (!(m >= 0.1 && m <= 600)) return 'Timer must be between 0.1 and 600 minutes.';
+      setTimeout(() => ctx.remind(String(message || 'Time is up!')), m * 60000);
+      return `Timer set for ${m} minutes: ${message}.`;
+    },
+  },
+  close_app: {
+    description: 'Close (quit) a running application. Unsaved work may be lost, so the user is asked first.',
+    params: { name: { type: 'string' } },
+    confirm: ({ name }) => `Close ${name}? Unsaved work there will be lost.`,
+    async run({ name }) {
+      const a = findApp(name);
+      if (!a?.exe) return `I can only close known apps; "${name}" is not one of them.`;
+      const code = await run('taskkill.exe', ['/IM', a.exe]);
+      return code === 0 ? `Closed ${a.key}.` : `${a.key} doesn't seem to be running.`;
+    },
+  },
+  lock_pc: {
+    description: 'Lock the Windows session (go to the lock screen).',
+    params: {},
+    confirm: () => 'Lock the PC now?',
+    async run() { await run('rundll32.exe', ['user32.dll,LockWorkStation']); return 'Locked the PC.'; },
+  },
+  power: {
+    description: 'Shut down, restart or put the PC to sleep. Shutdown/restart happen after 60 seconds and can be cancelled.',
+    params: { action: { type: 'string', enum: ['shutdown', 'restart', 'sleep', 'cancel'] } },
+    confirm: ({ action }) => (action === 'cancel' ? null : `Really ${action} the PC?`),
+    async run({ action }) {
+      if (action === 'shutdown') await run('shutdown.exe', ['/s', '/t', '60']);
+      else if (action === 'restart') await run('shutdown.exe', ['/r', '/t', '60']);
+      else if (action === 'cancel') await run('shutdown.exe', ['/a']);
+      else if (action === 'sleep') await run('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0']);
+      else return `Unknown power action ${action}.`;
+      return action === 'cancel' ? 'Cancelled the shutdown.' : `${action} in progress${action === 'sleep' ? '' : ' (60 s, say "cancel" to stop)'}.`;
+    },
+  },
+};
+
+// OpenAI-style tool schema for the model.
+const schema = Object.entries(TOOLS).map(([name, t]) => ({
+  type: 'function',
+  function: {
+    name, description: t.description,
+    parameters: { type: 'object', properties: t.params, required: Object.keys(t.params).filter((k) => k !== 'times' && k !== 'site') },
+  },
+}));
+
+// ctx = { confirm(text) -> Promise<bool>, remind(text) }
+async function execute(name, args, ctx) {
+  const t = TOOLS[name];
+  if (!t) return `Unknown tool ${name}.`;
+  try {
+    const q = t.confirm?.(args || {});
+    if (q && !(await ctx.confirm(q))) return 'The user said no, so nothing was done.';
+    const out = await t.run(args || {}, ctx);
+    console.log('[action]', name, JSON.stringify(args), '->', out);
+    return out;
+  } catch (err) {
+    return `Failed: ${err.message}`;
+  }
+}
+
+// Quick commands that work without the AI (and without an API key): "open chrome", "buka youtube",
+// "search cats on youtube", "cari resep nasi goreng". Returns { name, args } or null.
+function quickCommand(text) {
+  const t = norm(text);
+  let m;
+  // Domains first, before punctuation is stripped: "buka github.com", "open web.whatsapp.com/x".
+  const dm = String(text).toLowerCase().trim().match(/^(?:open|buka|bukain)\s+((?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?)$/);
+  if (dm) return { name: 'open_url', args: { url: dm[1] } };
+  if ((m = t.match(/^(?:tolong |please |pls |coba )?(?:open|buka|bukain|launch|jalankan|start)\s+(.+?)(?: dong| ya| please| pls)?$/))) {
+    const what = m[1].replace(/^(?:the |aplikasi |app |folder |website |situs |web )/, '');
+    if (SITES[what]) return { name: 'open_url', args: { url: what } };
+    if (FOLDERS.includes(what) || FOLDER_ALIASES[what]) return { name: 'open_folder', args: { folder: FOLDER_ALIASES[what] || what } };
+    return { name: 'open_app', args: { name: what } };
+  }
+  if ((m = t.match(/^(?:search|cari|cariin|carikan|google)\s+(.+?)\s+(?:on|di)\s+youtube$/)) ||
+      (m = t.match(/^youtube\s+(.+)$/))) return { name: 'web_search', args: { query: m[1], site: 'youtube' } };
+  if ((m = t.match(/^(?:search|cari|cariin|carikan|google)\s+(.+)$/))) return { name: 'web_search', args: { query: m[1] } };
+  return null;
+}
+
+module.exports = { schema, execute, quickCommand, TOOLS };

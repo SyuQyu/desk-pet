@@ -1,0 +1,12 @@
+node_modules/
+.env
+data/
+build/
+dist/
+voice-samples/
+.impeccable/
+# Models and Mixamo clips are not redistributed: run `npm run get-models`, download clips yourself (see README).
+models/**/*.vrm
+models/**/*.glb
+models/**/*.gltf
+animations/*.fbx

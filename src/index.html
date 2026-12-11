@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' file:; script-src 'self' file: 'sha256-AcaNiVzNp9GBMdiTE8+FRIUmFU+KjTftnzQlUxTyrDI='; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob:; connect-src 'self' file: data: blob:; media-src 'self' blob: data:;" />
+  <title>Desk Pet</title>
+  <style>
+    /* Design: descends from library entry "kamui" (pastel anime x storybook shrine).
+       Cream paper bubble, plum ink, lavender glow, blossom accent, teal only while listening. */
+    @font-face { font-family: "Zen Maru Gothic"; font-weight: 500; font-display: block;
+      src: url("../node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-500-normal.woff2") format("woff2"); }
+    @font-face { font-family: "Zen Maru Gothic"; font-weight: 700; font-display: block;
+      src: url("../node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-700-normal.woff2") format("woff2"); }
+    :root {
+      --cream: #f6ecdf; --paper: #fbf5ec; --ink: #3b2a46; --ink-soft: #6a5677;
+      --lavender: #c9a8d6; --blossom: #e8a0b8; --blossom-deep: #9c4467; --teal: #5f8fa8;
+      --ease: cubic-bezier(.2, .8, .2, 1);
+      font-family: "Zen Maru Gothic", "Segoe UI", system-ui, sans-serif;
+    }
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+    canvas { display: block; }
+
+    /* Speech bubble */
+    #bubble {
+      position: absolute; left: 50%; top: 22px; width: max-content; max-width: 256px;
+      padding: 12px 16px 12px; border-radius: 20px;
+      background: var(--paper); color: var(--ink); border: 2px solid var(--lavender);
+      box-shadow: 0 6px 18px -6px rgba(156, 68, 103, .35), 0 0 0 4px rgba(246, 236, 223, .55);
+      opacity: 0; transform: translateX(-50%) translateY(6px) scale(.96); transform-origin: 50% 100%;
+      transition: opacity .18s var(--ease), transform .22s var(--ease); pointer-events: none;
+    }
+    #bubble.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    #bubble::after { /* tail */
+      content: ""; position: absolute; left: 50%; bottom: -8px; width: 13px; height: 13px;
+      background: var(--paper); border-right: 2px solid var(--lavender); border-bottom: 2px solid var(--lavender);
+      border-bottom-right-radius: 4px; transform: translateX(-50%) rotate(45deg);
+    }
+    #who { /* name tag pinned to the bubble */
+      position: absolute; left: 14px; top: -11px; padding: 2px 10px 3px; border-radius: 999px;
+      background: var(--blossom); color: var(--ink); font-size: 11px; font-weight: 700; letter-spacing: .02em;
+      box-shadow: 0 0 0 2px var(--paper);
+    }
+    #text {
+      margin: 0; font-size: 13.5px; line-height: 1.5; font-weight: 500; text-wrap: pretty;
+      max-height: 104px; overflow-y: auto; scrollbar-width: none;
+    }
+    #text:empty { display: none; }
+    #bubble.thinking #text { color: var(--ink-soft); }
+
+    /* Thinking dots + listening meter (hidden unless that state is on) */
+    #dots, #meter { display: none; gap: 5px; align-items: center; height: 18px; padding: 0 2px; }
+    #bubble.dots #dots, #bubble.listening #meter { display: flex; }
+    #bubble.dots #text, #bubble.listening #text { margin-bottom: 4px; }
+    #dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--lavender); animation: dot 1.2s var(--ease) infinite; }
+    #dots i:nth-child(2) { animation-delay: .15s; } #dots i:nth-child(3) { animation-delay: .3s; }
+    @keyframes dot { 0%, 60%, 100% { transform: translateY(0); opacity: .55; } 30% { transform: translateY(-4px); opacity: 1; } }
+    #bubble.listening { border-color: var(--teal); }
+    #bubble.listening::after { border-color: var(--teal); }
+    #bubble.listening #who { background: var(--teal); color: var(--paper); }
+    /* Yes/No for actions that need permission */
+    #ask { display: none; gap: 6px; margin-top: 8px; }
+    #bubble.asking { pointer-events: auto; border-color: var(--blossom); }
+    #bubble.asking #ask { display: flex; }
+    #ask button {
+      font: inherit; font-size: 12.5px; font-weight: 700; padding: 4px 14px; border-radius: 999px; cursor: pointer;
+      border: 2px solid var(--lavender); background: var(--cream); color: var(--ink);
+    }
+    #ask #ask-yes { background: var(--blossom-deep); border-color: var(--blossom-deep); color: var(--paper); }
+    #ask button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    #meter i { width: 4px; height: 4px; border-radius: 2px; background: var(--teal); transition: height .08s linear; }
+
+    /* Chat pill */
+    #chat {
+      position: absolute; left: 14px; right: 14px; bottom: 12px; display: none; align-items: center;
+      gap: 4px; padding: 4px 4px 4px 14px; border-radius: 999px;
+      background: var(--paper); border: 2px solid var(--lavender);
+      box-shadow: 0 6px 18px -8px rgba(156, 68, 103, .4);
+    }
+    #chat.open { display: flex; animation: rise .22s var(--ease); }
+    @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+    #chat:focus-within { border-color: var(--blossom); }
+    #chat input {
+      flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink);
+      font: 500 13px/1 inherit; font-family: inherit; padding: 8px 0;
+    }
+    #chat input::placeholder { color: var(--ink-soft); }
+    #chat button {
+      flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+      border: 0; border-radius: 50%; cursor: pointer; color: var(--ink); background: transparent;
+      transition: background-color .15s var(--ease), color .15s var(--ease);
+    }
+    #chat button svg { width: 17px; height: 17px; }
+    #chat button:hover { background: var(--cream); }
+    #chat button:focus-visible { outline: 2px solid var(--blossom-deep); outline-offset: 1px; }
+    #chat #chat-send { background: var(--blossom-deep); color: var(--paper); }
+    #chat #chat-send:hover { background: #87385a; }
+    #chat button:disabled { opacity: .45; cursor: default; }
+    #chat #chat-mic.rec { background: var(--teal); color: var(--paper); }
+
+    @media (prefers-reduced-motion: reduce) {
+      #bubble, #chat button { transition: none; }
+      #chat.open { animation: none; }
+      #dots i { animation: none; opacity: .8; }
+    }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../node_modules/three/build/three.module.js",
+      "three/addons/": "../node_modules/three/examples/jsm/",
+      "@pixiv/three-vrm": "../node_modules/@pixiv/three-vrm/lib/three-vrm.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="bubble" role="status" aria-live="polite">
+    <span id="who"></span>
+    <p id="text"></p>
+    <span id="dots" aria-label="Thinking"><i></i><i></i><i></i></span>
+    <span id="ask"><button id="ask-yes" type="button">Yes</button><button id="ask-no" type="button">No</button></span>
+    <span id="meter" aria-label="Listening"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+  </div>
+  <form id="chat" autocomplete="off">
+    <input id="chat-input" maxlength="500" aria-label="Message" />
+    <button id="chat-mic" type="button" title="Speak (Ctrl+Alt+Space)" aria-label="Speak">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <button id="chat-send" type="submit" title="Send (Enter)" aria-label="Send">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+    </button>
+  </form>
+  <script type="module" src="./pet.js"></script>
+</body>
+</html>

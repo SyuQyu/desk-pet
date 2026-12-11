@@ -1,0 +1,84 @@
+# Desk Pet
+
+A 3D anime companion that lives on your Windows desktop. She walks along the taskbar, follows your
+cursor with her eyes, falls asleep when you're away, chats in English and Indonesian with a cheerful
+tsundere personality, talks out loud with lip-sync, listens through your mic, and can do things on
+your PC (open apps and sites, search, media keys, timers) — asking first before anything risky.
+
+Built with Electron, three.js and [@pixiv/three-vrm](https://github.com/pixiv/three-vrm).
+
+## Setup
+```
+npm install
+npm run get-models     # downloads the two default characters (official VRM samples)
+npm start
+```
+
+### Keys (`.env`)
+Copy `.env.example` to `.env` and fill in what you want to use. Keys stay on your machine.
+
+| Key | What it's for | Cost |
+| --- | --- | --- |
+| `OPENROUTER_API_KEY` | The brain: chat (Hermes 4) and PC commands (DeepSeek) | Pay per use, cents per day |
+| `GROQ_API_KEY` | The ears: speech-to-text (Whisper) | Free tier |
+| `FISH_API_KEY` | Optional nicer voice (Fish Audio) — otherwise free Edge TTS is used | Free tier (`s3-pro-free`) |
+
+Without any key she still runs, reacts, and handles simple commands like "open chrome".
+
+### Animations (Mixamo)
+Motion-capture clips can't be redistributed, so download them yourself from [mixamo.com](https://www.mixamo.com)
+(free Adobe account) on any character, **FBX Binary, 30 fps, Without Skin**, and save them as:
+
+| File | Mixamo animation |
+| --- | --- |
+| `animations/idle.fbx` | Breathing Idle |
+| `animations/walk.fbx` | Walking (tick **In Place**) |
+| `animations/wave.fbx` | Waving |
+| `animations/talk.fbx` | Talking |
+| `animations/sleep.fbx` | Sleeping Idle |
+| `animations/happy.fbx` | Happy Idle |
+| `animations/annoyed.fbx` | Annoyed Head Shake |
+
+They're retargeted onto any VRM model at runtime (`src/mixamo-vrm.js`). Any other clip named after a mode
+or emotion (`sad.fbx`, `shy.fbx`, `thinking.fbx` ...) is picked up too. Without clips she uses simple procedural motion.
+
+## Using her
+- Drag to move. Click to poke. **Double-click or Ctrl+Alt+H to chat**, Esc closes.
+- **Ctrl+Alt+Space** (or the mic button) to talk; she stops listening when you go quiet.
+- Empty space around her is click-through.
+- Tray icon: switch character (Hana / Ren), voice on/off, walking, always-on-top, forget conversation, quit.
+
+### PC actions (`actions.js`)
+Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",
+"search lofi on youtube", "open github.com". With a key the AI also handles free-form requests
+("putar lagu berikutnya", "ingetin aku 10 menit lagi minum", "kunci PC").
+The AI can only use the tools defined in `actions.js` — never a shell. Closing apps, locking and
+shutdown/restart show Yes/No in her speech bubble first (no answer in 30 s = no).
+
+## Your own character
+Put a `.vrm` in `models/female/` or `models/male/` ([VRoid Studio](https://vroid.com/en/studio) makes them for free).
+A `.vrm` wins over `.glb`. Name, personality, poke lines and voices per character are in `config.json`.
+
+For an unrigged `.glb`, `tools/` has Blender scripts to auto-rig it with Mixamo and merge clips back in:
+1. `blender -b --factory-startup --python tools/to_fbx.py -- in.glb build/x.fbx [decimate] [--join] [--height=1.6]`
+2. Upload `build/x.fbx` to Mixamo, auto-rig, download **With Skin** → `build/mixamo/x/rigged.fbx`.
+3. `blender -b --factory-startup --python tools/merge_mixamo.py -- in.glb rigged.fbx models/female/x.glb idle=animations/idle.fbx walk=...`
+
+## Testing
+`PET_SELFTEST=snap.png npm start` saves a snapshot and quits. Add `PET_SELFTEST_CHAT="hi"` to send a message,
+`PET_CHARACTER=male`, `PET_NOWALK=1`, `PET_NOSLEEP=1` to pin things down.
+
+## Roadmap
+1. ✅ 3D pet window (transparent, drag, look-at-cursor, blink, poke, tray)
+2. ✅ Behaviors: walk, wave, sleep/wake, emotions, talking mouth
+3. ✅ Chat via OpenRouter (Hermes 4, DeepSeek fallback), female/male characters
+4. ✅ Voice: Groq Whisper in, Edge TTS / Fish Audio out, lip-sync; Mixamo clips on VRM
+5. ✅ PC actions with allowlisted tools and confirmations
+6. Settings window, wake word (answers only when called by name), roaming and mischief
+7. Memory and learning from your habits (local, opt-in)
+
+## Credits
+- Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
+- Ren: `Seed-san` by VirtualCast, Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
+- Font: Zen Maru Gothic (SIL Open Font License)
+- Code: MIT, see `LICENSE`

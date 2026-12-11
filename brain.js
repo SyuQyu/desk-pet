@@ -1,0 +1,183 @@
+// Brain — talks to OpenRouter. Hermes 4 for personality; falls back to the tool model if it fails.
+// Replies start with an emotion tag, e.g. "[annoyed] Hmph, fine." → { emotion, text }.
+const fs = require('fs');
+const path = require('path');
+const actions = require('./actions');
+
+const EMOTIONS = ['happy', 'annoyed', 'shy', 'sad', 'surprised', 'thinking', 'neutral'];
+const MAX_HISTORY = 24; // messages kept for context
+
+let cfg, dataDir, historyFile, history = [];
+
+function loadEnv(dir) {
+  const f = path.join(dir, '.env');
+  if (!fs.existsSync(f)) return;
+  for (const line of fs.readFileSync(f, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+}
+
+function systemPrompt() {
+  return [
+    `You are ${cfg.name}, a small 3D desktop companion living on the user's Windows desktop.`,
+    `Personality: ${cfg.personality}`,
+    'You understand English and Indonesian. Always reply in the language the user just used',
+    '(casual Indonesian like "aku/kamu" when they write Indonesian; mixing is fine if they mix).',
+    'Keep replies short: 1-3 sentences, they appear in a small speech bubble. No markdown, no emoji spam.',
+    'You can control the PC with your tools (open apps, websites, folders, search, media keys, timers,',
+    'close apps, lock, power). When the user asks for one of those, call the tool; never pretend you did',
+    'something you did not. For anything else (files, typing, installing, settings) say you cannot do it yet.',
+    `Start EVERY reply with exactly one emotion tag from: ${EMOTIONS.map((e) => `[${e}]`).join(' ')}.`,
+    `Current local time: ${new Date().toLocaleString()}.`,
+  ].join('\n');
+}
+
+function init(config, rootDir) {
+  cfg = config;
+  loadEnv(rootDir);
+  history = [];
+  dataDir = path.join(rootDir, 'data');
+  historyFile = path.join(dataDir, `history-${config.characterKey || 'default'}.json`);
+  try { history = JSON.parse(fs.readFileSync(historyFile, 'utf8')); } catch { history = []; }
+}
+
+function save() {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(historyFile, JSON.stringify(history.slice(-MAX_HISTORY), null, 1));
+}
+
+function reset() { history = []; save(); }
+
+function parse(raw) {
+  const m = raw.trim().match(/^\[(\w+)\]\s*/);
+  const emotion = m && EMOTIONS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : 'neutral';
+  const text = (m ? raw.trim().slice(m[0].length) : raw.trim()).replace(/\[(\w+)\]/g, '').trim();
+  return { emotion, text };
+}
+
+async function callModel(model, messages, key, tools) {
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+      'X-Title': 'Desk Pet',
+    },
+    body: JSON.stringify({ model, messages, max_tokens: 220, temperature: tools ? 0.4 : 0.85, ...(tools ? { tools } : {}) }),
+    signal: AbortSignal.timeout(45000),
+  });
+  if (!res.ok) throw new Error(`${model}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  const json = await res.json();
+  const msg = json.choices?.[0]?.message;
+  if (!msg || (!msg.content && !msg.tool_calls?.length)) throw new Error(`${model}: empty reply`);
+  return msg;
+}
+
+// Words that suggest the user wants the PC to do something → use the tool-capable model.
+const ACTION_HINT = /\b(open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi)\b/i;
+
+const DONE_LINES = {
+  ok: ['Hmph. Done. {r}', 'There. {r} Not that I did it for you.', 'Fine, fine. {r}'],
+  fail: ['Ugh... {r}', 'Hmph, that didn\'t work. {r}'],
+};
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+// Turns a tool result into an in-character reply. Uses the personality model when there's a key.
+async function narrate(userText, result, key) {
+  const failed = /^(failed|no app|not a valid|unknown|only|i can only|the user said no)/i.test(result);
+  if (key) {
+    try {
+      const msg = await callModel(cfg.ai.chatModel || cfg.ai.toolModel, [
+        { role: 'system', content: systemPrompt() },
+        ...history.slice(-6),
+        { role: 'user', content: userText },
+        { role: 'system', content: `You just ran the action. Result: "${result}". Tell the user in one short in-character sentence.` },
+      ], key);
+      if (msg.content) return parse(msg.content);
+    } catch (err) { console.error('[brain]', err.message); }
+  }
+  return { emotion: failed ? 'annoyed' : 'happy', text: pick(DONE_LINES[failed ? 'fail' : 'ok']).replace('{r}', result) };
+}
+
+function remember(userText, reply) {
+  history.push({ role: 'user', content: userText }, { role: 'assistant', content: `[${reply.emotion}] ${reply.text}` });
+  save();
+}
+
+// ctx = { confirm(text) -> Promise<bool>, remind(text) } from main.js
+async function chat(userText, ctx) {
+  const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
+
+  // 1) Simple commands ("open chrome", "buka youtube") run instantly, no AI needed.
+  const quick = actions.quickCommand(userText);
+  if (quick) {
+    const result = await actions.execute(quick.name, quick.args, ctx);
+    const reply = { ...(await narrate(userText, result, key)), action: quick.name, result };
+    remember(userText, reply);
+    return reply;
+  }
+
+  if (!key) {
+    return {
+      emotion: 'annoyed',
+      text: 'Hmph. You never gave me an OpenRouter key. Put OPENROUTER_API_KEY in the .env file.',
+      error: 'no-key',
+    };
+  }
+  const messages = [
+    { role: 'system', content: systemPrompt() },
+    ...history.slice(-MAX_HISTORY),
+    { role: 'user', content: userText },
+  ];
+  // 2) Sounds like a PC task → tool-calling model, up to 3 rounds of tool use.
+  if (cfg.ai.toolModel && ACTION_HINT.test(userText)) {
+    try {
+      const msgs = [...messages];
+      const done = [];
+      for (let round = 0; round < 3; round++) {
+        const msg = await callModel(cfg.ai.toolModel, msgs, key, actions.schema);
+        if (!msg.tool_calls?.length) {
+          if (!done.length) break; // no tool needed after all → normal chat below
+          const reply = { ...parse(msg.content || ''), model: cfg.ai.toolModel, action: done.join(',') };
+          if (!reply.text) Object.assign(reply, await narrate(userText, done.join(' '), key));
+          remember(userText, reply);
+          return reply;
+        }
+        msgs.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
+        for (const call of msg.tool_calls) {
+          let args = {};
+          try { args = JSON.parse(call.function.arguments || '{}'); } catch {}
+          const result = await actions.execute(call.function.name, args, ctx);
+          done.push(call.function.name);
+          msgs.push({ role: 'tool', tool_call_id: call.id, content: result });
+        }
+      }
+      if (done.length) {
+        const reply = { ...(await narrate(userText, msgs.filter((m) => m.role === 'tool').map((m) => m.content).join(' '), key)), action: done.join(',') };
+        remember(userText, reply);
+        return reply;
+      }
+    } catch (err) {
+      console.error('[brain] tools:', err.message);
+    }
+  }
+
+  // 3) Normal conversation: personality model first, tool model as fallback.
+  const models = [cfg.ai.chatModel, cfg.ai.toolModel].filter(Boolean);
+  let lastErr;
+  for (const model of models) {
+    try {
+      const raw = (await callModel(model, messages, key)).content;
+      history.push({ role: 'user', content: userText }, { role: 'assistant', content: raw });
+      save();
+      return { ...parse(raw), model };
+    } catch (err) {
+      lastErr = err;
+      console.error('[brain]', err.message);
+    }
+  }
+  return { emotion: 'sad', text: `Ugh... I can't reach my brain right now. (${lastErr?.message?.slice(0, 80)})`, error: 'api' };
+}
+
+module.exports = { init, chat, reset, parse };

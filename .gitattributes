@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.vrm binary
+*.fbx binary
+*.glb binary
