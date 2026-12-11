@@ -1102,6 +1102,36 @@ async function toggleListen() {
 micEl.addEventListener('click', toggleListen);
 window.pet.onVoiceToggle(toggleListen);
 
+// ---------- focus mode (Pomodoro): calm while focusing, a small ring shows time left ----------
+S.focus = { phase: 'off' };
+const focusEl = $('focus'), focusBar = focusEl.querySelector('.bar'), focusMin = $('focus-min');
+function drawFocus() {
+  const f = S.focus, on = f.phase !== 'off';
+  focusEl.classList.toggle('on', on);
+  focusEl.classList.toggle('break', f.phase === 'break');
+  if (!on) return;
+  const left = Math.max(0, f.endsAt - Date.now()), total = Math.max(1, f.endsAt - f.startedAt);
+  focusBar.style.strokeDashoffset = String(100 - (100 * (total - left)) / total); // fills up as time passes
+  focusMin.textContent = String(Math.ceil(left / (f.minMs || 60000)));
+}
+function setFocus(st) {
+  const was = S.focus.phase;
+  S.focus = st || { phase: 'off' };
+  // After focusing, let her settle before any prank or climb.
+  if (was === 'focus' && S.focus.phase !== 'focus') { nextMischief = Math.max(nextMischief, now() + mischiefGap()); nextDecision = now() + 20; }
+  drawFocus();
+}
+window.pet.onFocusState(setFocus);
+window.pet.focusState().then(setFocus);
+setInterval(drawFocus, 1000);
+window.pet.onFocusSay(async ({ text, emotion, cheer }) => {
+  for (let i = 0; asking && i < 240; i++) await new Promise((r) => setTimeout(r, 500)); // never talk over a Yes/No
+  if (S.mode === 'sleep') setMode('idle');
+  setEmotion(emotion || 'neutral', cheer ? 8 : 5);
+  if (cheer) { hopT = 1; setMode('wave', 2); }
+  if (S.speak) await speak(text).catch(() => say(text)); else say(text, { ms: 12000 });
+});
+
 // ---------- behavior engine ----------
 let nextDecision = now() + 3, walkDir = 1, walkPending = false, zzzShown = false;
 const SLEEP_AFTER = cfg.sleepAfterSec ?? 120;
@@ -1112,6 +1142,14 @@ function think(t) {
     const [k, v] = cfg.selftestMode.split(':');
     if (k === 'fg') { if (!S.fgLogged) { S.fgLogged = true; window.pet.foreground().then((f) => console.log('[selftest] fg', JSON.stringify(f))); } return; }
     if (k === 'emotion') setEmotion(v, 99); else if (S.mode !== k) setMode(k);
+    return;
+  }
+  // Focus mode: stay put and quiet. Reading counts as working, so no dozing off either.
+  if (S.focus.phase === 'focus') {
+    if (S.mode === 'sleep') { setMode('idle'); hideBubble(); }
+    if (S.mode === 'walk' || S.mode === 'wave') setMode('idle');
+    if (perch && !roamBusy) roamDown();
+    if (S.emotion !== 'neutral' && t > S.emotionUntil && !S.busy) S.emotion = 'neutral';
     return;
   }
   // Sleep when the user has been away; wake when they come back.
@@ -1186,7 +1224,7 @@ const MISCHIEF_LINES = {
 };
 async function mischief(t) {
   nextMischief = t + mischiefGap();
-  if (S.chatOpen || S.busy || S.listening || S.mode === 'sleep') return;
+  if (S.focus.phase === 'focus' || S.chatOpen || S.busy || S.listening || S.mode === 'sleep') return;
   const f = await window.pet.foreground();
   if (!f || f.fullscreen || f.own) return; // never during games/videos in fullscreen
   const kinds = [];
@@ -1233,10 +1271,11 @@ function tick() {
 
   // Look at the cursor (not while walking or sleeping).
   const looking = S.mode !== 'walk' && S.mode !== 'sleep';
-  const yaw = looking ? clamp((cursor.x - innerWidth / 2) / 600, -0.7, 0.7) : 0;
-  const pitch = looking ? clamp((cursor.y - innerHeight * 0.36) / 600, -0.4, 0.4) : 0;
-  S.lookYaw = lerp(S.lookYaw, yaw, Math.min(1, dt * 8));
-  S.lookPitch = lerp(S.lookPitch, pitch, Math.min(1, dt * 8));
+  const calm = S.focus.phase === 'focus' ? 0.35 : 1; // focusing: only glances, slowly
+  const yaw = looking ? clamp((cursor.x - innerWidth / 2) / 600, -0.7, 0.7) * calm : 0;
+  const pitch = looking ? clamp((cursor.y - innerHeight * 0.36) / 600, -0.4, 0.4) * calm : 0;
+  S.lookYaw = lerp(S.lookYaw, yaw, Math.min(1, dt * 8 * calm));
+  S.lookPitch = lerp(S.lookPitch, pitch, Math.min(1, dt * 8 * calm));
 
   // Blink.
   blinkIn -= dt;

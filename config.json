@@ -127,5 +127,31 @@
     "time": "05:00",
     "city": "",
     "language": "auto"
+  },
+  "focus": {
+    "minutes": 25,
+    "shortBreak": 5,
+    "longBreak": 15,
+    "longEvery": 4,
+    "autoStart": false,
+    "nudges": true,
+    "distractions": [
+      "steam",
+      "epicgameslauncher",
+      "riotclient",
+      "valorant",
+      "robloxplayerbeta",
+      "minecraft",
+      "genshin",
+      "discord",
+      "youtube",
+      "tiktok",
+      "instagram",
+      "facebook",
+      "twitter",
+      "reddit",
+      "netflix"
+    ],
+    "letThrough": []
   }
 }

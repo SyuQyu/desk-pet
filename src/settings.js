@@ -7,6 +7,9 @@ const EDGE = {
     'en-US-AndrewMultilingualNeural', 'en-US-BrianMultilingualNeural'],
 };
 let cfg, keys, editing;
+const FOCUS_DEFAULTS = { minutes: 25, shortBreak: 5, longBreak: 15, longEvery: 4, autoStart: false, nudges: true, distractions: [], letThrough: [] };
+const num = (id, lo, hi, d) => Math.min(hi, Math.max(lo, Math.round(Number($(id).value)) || d));
+const list = (id) => $(id).value.split(',').map((x) => x.trim()).filter(Boolean);
 
 const fillSelect = (el, list, value) => {
   const all = value && !list.includes(value) ? [value, ...list] : list;
@@ -73,6 +76,10 @@ async function load() {
   $('mischief').value = cfg.mischief || 'sometimes';
   $('learnOn').checked = !!cfg.learning?.enabled;
   $('learnNudges').checked = cfg.learning?.nudges !== false;
+  const f = { ...FOCUS_DEFAULTS, ...(cfg.focus || {}) };
+  $('focusMin').value = f.minutes; $('focusShort').value = f.shortBreak; $('focusLong').value = f.longBreak; $('focusEvery').value = f.longEvery;
+  $('focusAuto').checked = !!f.autoStart; $('focusNudge').checked = f.nudges !== false;
+  $('focusApps').value = (f.distractions || []).join(', '); $('focusLet').value = (f.letThrough || []).join(', ');
   $('sleepMin').value = Math.round((cfg.sleepAfterSec ?? 120) / 60);
   $('chatModel').value = cfg.ai?.chatModel || '';
   $('toolModel').value = cfg.ai?.toolModel || '';
@@ -112,6 +119,9 @@ $('save').addEventListener('click', async () => {
     mischief: $('mischief').value,
     learning: { ...(cfg.learning || {}), enabled: $('learnOn').checked, nudges: $('learnNudges').checked },
     briefing: { enabled: $('brEnabled').checked, time: $('brTime').value || '05:00', city: $('brCity').value.trim(), language: $('brLang').value },
+    focus: { minutes: num('focusMin', 1, 180, 25), shortBreak: num('focusShort', 1, 60, 5), longBreak: num('focusLong', 1, 90, 15),
+      longEvery: num('focusEvery', 2, 12, 4), autoStart: $('focusAuto').checked, nudges: $('focusNudge').checked,
+      distractions: list('focusApps'), letThrough: list('focusLet') },
     sleepAfterSec: sleepMin * 60,
     ai: { ...(cfg.ai || {}), chatModel: $('chatModel').value.trim() || cfg.ai.chatModel, toolModel: $('toolModel').value.trim() || cfg.ai.toolModel },
   };

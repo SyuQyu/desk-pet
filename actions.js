@@ -170,6 +170,20 @@ const TOOLS = {
       return `Timer set for ${m} minutes: ${message}.`;
     },
   },
+  focus_mode: {
+    description: 'Pomodoro focus mode: start a focus session (she stays quiet, holds WhatsApp, break afterwards), stop it, or tell how it is going and how many sessions were done today.',
+    params: {
+      action: { type: 'string', enum: ['start', 'stop', 'status'] },
+      minutes: { type: 'number', description: 'Focus length for start; leave out for the default (25)' },
+    },
+    optional: ['minutes'],
+    async run({ action, minutes }, ctx) {
+      if (!ctx.focus) return 'Focus mode is not available.';
+      if (action === 'start') return ctx.focus.start(minutes);
+      if (action === 'stop') return ctx.focus.stop();
+      return ctx.focus.status();
+    },
+  },
   whatsapp_unread: {
     description: 'Read unread WhatsApp chats (who wrote and what). Use when the user asks about new WhatsApp messages.',
     params: {},
@@ -240,7 +254,7 @@ const schema = Object.entries(TOOLS).map(([name, t]) => ({
   type: 'function',
   function: {
     name, description: t.description,
-    parameters: { type: 'object', properties: t.params, required: Object.keys(t.params).filter((k) => k !== 'times' && k !== 'site') },
+    parameters: { type: 'object', properties: t.params, required: Object.keys(t.params).filter((k) => k !== 'times' && k !== 'site' && !(t.optional || []).includes(k)) },
   },
 }));
 
@@ -264,6 +278,8 @@ async function execute(name, args, ctx) {
 function quickCommand(text) {
   const t = norm(text);
   let m;
+  const fq = focusCommand(text);
+  if (fq) return fq;
   // Domains first, before punctuation is stripped: "buka github.com", "open web.whatsapp.com/x".
   const dm = String(text).toLowerCase().trim().match(/^(?:open|buka|bukain)\s+((?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?)$/);
   if (dm) return { name: 'open_url', args: { url: dm[1] } };
@@ -277,6 +293,20 @@ function quickCommand(text) {
   if ((m = t.match(/^(?:search|cari|cariin|carikan|google)\s+(.+?)\s+(?:on|di)\s+youtube$/)) ||
       (m = t.match(/^youtube\s+(.+)$/))) return { name: 'web_search', args: { query: m[1], site: 'youtube' } };
   if ((m = t.match(/^(?:search|cari|cariin|carikan|google)\s+(.+)$/))) return { name: 'web_search', args: { query: m[1] } };
+  return null;
+}
+
+// "fokus 25 menit", "mode fokus", "pomodoro", "focus for 50 min" → start; "udahan fokusnya", "stop focus" → stop.
+const FOCUS_WORD = '(?:fokus|focus|pomodoro)(?:\\s?nya)?';
+const POLITE = '(?:\\s+(?:dong|yuk|ya|ayo|please|pls|deh))?';
+function focusCommand(text) {
+  const f = String(text).toLowerCase().replace(/,/g, '.').replace(/[^a-z0-9. ]/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (new RegExp(`^(?:udahan|udah|udahin|stop|selesai|selesaiin|berhenti|akhiri|matiin|matikan|end|cancel|batal|batalin|quit)\\s+(?:mode\\s+)?${FOCUS_WORD}(?:\\s+mode)?${POLITE}$`).test(f) ||
+      new RegExp(`^(?:mode\\s+)?${FOCUS_WORD}(?:\\s+mode)?\\s+(?:udahan|udah|stop|selesai|berhenti|off|batal)${POLITE}$`).test(f)) {
+    return { name: 'focus_mode', args: { action: 'stop' } };
+  }
+  const m = f.match(new RegExp(`^(?:(?:ayo|yuk|mulai|start|begin|nyalain|aktifin|aktifkan|turn on|let s)\\s+)?(?:mode\\s+)?${FOCUS_WORD}(?:\\s+mode)?${POLITE}(?:\\s+(?:for|selama))?(?:\\s+(\\d+(?:\\.\\d+)?)\\s*(?:menit|mnt|min|mins|minute|minutes|m))?${POLITE}$`));
+  if (m) return { name: 'focus_mode', args: { action: 'start', ...(m[1] ? { minutes: Number(m[1]) } : {}) } };
   return null;
 }
 

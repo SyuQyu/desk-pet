@@ -27,7 +27,7 @@ function systemPrompt(userText) {
     'You understand English and Indonesian. Always reply in the language the user just used',
     '(casual Indonesian like "aku/kamu" when they write Indonesian; mixing is fine if they mix).',
     'Keep replies short: 1-3 sentences, they appear in a small speech bubble. No markdown, no emoji spam.',
-    'You can control the PC with your tools (open apps, websites, folders, search, media keys, timers,',
+    'You can control the PC with your tools (open apps, websites, folders, search, media keys, timers, focus/pomodoro mode,',
     'close apps, lock, power). When the user asks for one of those, call the tool; never pretend you did',
     'something you did not. For anything else (files, typing, installing, settings) say you cannot do it yet.',
     `Start EVERY reply with exactly one emotion tag from: ${EMOTIONS.map((e) => `[${e}]`).join(' ')}.`,
@@ -128,7 +128,7 @@ async function streamModel(model, messages, key, onDelta, signal) {
 }
 
 // Words that suggest the user wants the PC to do something → use the tool-capable model.
-const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal)\b/i;
+const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal|fokus|focus|pomodoro)\b/i;
 
 const DONE_LINES = {
   ok: ['Hmph. Done. {r}', 'There. {r} Not that I did it for you.', 'Fine, fine. {r}'],

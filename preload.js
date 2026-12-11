@@ -28,5 +28,8 @@ contextBridge.exposeInMainWorld('pet', {
   onRemind: (fn) => ipcRenderer.on('remind', (_e, t) => fn(t)),
   onNudge: (fn) => ipcRenderer.on('nudge', (_e, t) => fn(t)),
   onBriefing: (fn) => ipcRenderer.on('briefing', (_e, b) => fn(b)),
+  focusState: () => ipcRenderer.invoke('focus-state'),
+  onFocusState: (fn) => ipcRenderer.on('focus-state', (_e, st) => fn(st)),
+  onFocusSay: (fn) => ipcRenderer.on('focus-say', (_e, m) => fn(m)),
   onSelftestChat: (fn) => ipcRenderer.on('selftest-chat', (_e, t) => fn(t)),
 });

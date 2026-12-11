@@ -3,7 +3,7 @@
 A 3D anime companion that lives on your Windows desktop. She walks along the taskbar, follows your
 cursor with her eyes, falls asleep when you're away, chats in English and Indonesian with a cheerful
 tsundere personality, talks out loud with lip-sync, listens through your mic, and can do things on
-your PC (open apps and sites, search, media keys, timers) — asking first before anything risky.
+your PC (open apps and sites, search, media keys, timers, Pomodoro focus sessions) — asking first before anything risky.
 
 Built with Electron, three.js and [@pixiv/three-vrm](https://github.com/pixiv/three-vrm).
 
@@ -126,6 +126,21 @@ require('./briefing').registerSection('calendar', async ({ lang, now }) => 'Cale
 A section returns a plain English fact (the AI rewords it) or `{ text, en, id }` with ready-made lines for the
 template, or `null` to stay out. `calendar` is reserved for a Google Calendar module.
 
+### Focus mode (`focus.js`)
+A Pomodoro buddy. Say **"Hana, fokus 25 menit"**, **"mode fokus"** or **"focus for 50 min"** (works without an AI
+key), or use **tray → Focus**. While you focus she stands still and quiet: no walking, climbing, pranks, habit
+nudges or unprompted lines, and she only glances at the cursor. A small ring by her feet fills up and shows the
+minutes left (blossom while focusing, teal on a break). WhatsApp messages are held and summarized when the break
+starts ("pas kamu fokus ada WA dari Budi (2), Mama"), then go through the usual reply flow; contacts on the
+*always get through* list reach you right away. If a distraction (Steam, Discord, YouTube … matched on the app or
+window title) comes to the front she teases you, at most once every 3 minutes.
+
+When a session ends she cheers, says how many you've done today ("udah 3 sesi hari ini, lumayan… bukan berarti
+aku bangga ya") and suggests a break: 5 minutes, or 15 after every 4th session. When the break is over she asks
+whether to go again, or starts the next one by herself if *auto-start* is on. "Udahan fokusnya" or tray → Stop
+focus ends it early (not counted). Settings → Focus has the durations, auto-start, the distraction tease and its
+list, and the let-through contacts. Today's count is kept in `data/focus.json`.
+
 ### PC actions (`actions.js`)
 Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",
 "search lofi on youtube", "open github.com". With a key the AI also handles free-form requests
@@ -152,6 +167,10 @@ snapshots Settings; `PET_SELFTEST_JS="…"` runs a line in it first (scroll to a
 `node scripts/test-habits.js` checks habits on a fake clock (off = nothing stored, ignore list, no titles,
 30-day cleanup, every nudge, rate limits, the profile). `PET_SELFTEST_NUDGE=games|lateNight|stretch|morningApp`
 plays one of those fake-clock runs on the real pet.
+`node scripts/test-focus.js` runs focus mode on a fast clock (commands, tray, held WhatsApp, the distraction tease,
+a full cycle with auto-start and a long break, today's count). On the real pet, `PET_FOCUS_SECS_PER_MIN=2` makes a
+minute last 2 s, `PET_SELFTEST_FOCUS=6` starts a session on load and `PET_SELFTEST_WA_FAKE="Budi:hi|Mama:hey"` fakes
+incoming WhatsApp messages.
 `PET_SELFTEST_BRIEFING=1` lets the daily briefing fire during a self-test as if you were at the PC: write
 `{"lastDate":"2000-01-01"}` to `data/briefing.json` first, and give it `PET_SELFTEST_MS=30000` to finish speaking.
 
@@ -165,6 +184,7 @@ plays one of those fake-clock runs on the real pet.
 7. ✅ Long-term memory of facts about you (local, with a Settings list to delete them)
 8. ✅ Learning from your habits (local, opt-in): profile, nudges, Settings to see or delete the data
 9. ✅ Morning briefing: date, weather, reminders, WhatsApp, habits, pluggable sections (calendar next)
+10. ✅ Focus mode: Pomodoro with a quiet pet, held WhatsApp, distraction teasing, today's sessions
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
