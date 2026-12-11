@@ -99,6 +99,10 @@
     "toolModel": "deepseek/deepseek-chat-v3.1",
     "apiKeyEnv": "OPENROUTER_API_KEY"
   },
+  "memory": {
+    "enabled": true,
+    "maxFacts": 80
+  },
   "learning": {
     "enabled": false,
     "trackActiveApps": true,

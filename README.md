@@ -69,6 +69,16 @@ written as you; it's sent only if you click Yes (90 s, else skipped). You can al
 "WA mama bilang aku pulang jam 7" (asks first). Contacts you list under auto-reply get answered without asking.
 The login session is stored in `wa-session/` (never commit it).
 
+### Memory (`memory.js`)
+She remembers short facts about you across restarts: your name, likes and dislikes, allergies, people in your
+life, projects, deadlines and routines. When something you say sounds personal (or every few turns) the cheap
+tool model is asked for new, changed or contradicted facts as JSON, which are merged (duplicates folded,
+changes updated in place, contradicted facts dropped, capped at `memory.maxFacts`, default 80). The ones that
+matter for what you just said go into her prompt. You can also say **"inget ya, aku alergi udang"**,
+**"lupain soal itu"** or **"kamu inget apa tentang aku?"**. Settings → Memory lists every fact with a delete
+button, a *Forget everything* button and an on/off switch. Facts live only in `data/memory.json` on your
+computer, shared by both characters (they're about you, not about her).
+
 ### PC actions (`actions.js`)
 Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",
 "search lofi on youtube", "open github.com". With a key the AI also handles free-form requests
@@ -87,7 +97,8 @@ For an unrigged `.glb`, `tools/` has Blender scripts to auto-rig it with Mixamo 
 
 ## Testing
 `PET_SELFTEST=snap.png npm start` saves a snapshot and quits. Add `PET_SELFTEST_CHAT="hi"` to send a message,
-`PET_CHARACTER=male`, `PET_NOWALK=1`, `PET_NOSLEEP=1` to pin things down.
+`PET_CHARACTER=male`, `PET_NOWALK=1`, `PET_NOSLEEP=1` to pin things down. `PET_SELFTEST_SETTINGS=s.png`
+snapshots Settings; `PET_SELFTEST_JS="…"` runs a line in it first (scroll to a section, click a button).
 
 ## Roadmap
 1. ✅ 3D pet window (transparent, drag, look-at-cursor, blink, poke, tray)
@@ -96,7 +107,8 @@ For an unrigged `.glb`, `tools/` has Blender scripts to auto-rig it with Mixamo 
 4. ✅ Voice: Groq Whisper in, Edge TTS / Fish Audio out, lip-sync; Mixamo clips on VRM
 5. ✅ PC actions with allowlisted tools and confirmations
 6. ✅ Settings window, wake word (answers only when called by name), roaming onto windows, mischief
-7. Memory and learning from your habits (local, opt-in)
+7. ✅ Long-term memory of facts about you (local, with a Settings list to delete them)
+8. Learning from your habits (local, opt-in)
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
