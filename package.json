@@ -51,6 +51,7 @@
     "asar": false,
     "files": [
       "*.js",
+      "main/*.js",
       "!electron-builder.personal.js",
       "scripts/get-models.js",
       "config.json",
