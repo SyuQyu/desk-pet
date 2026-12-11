@@ -131,6 +131,8 @@ async function streamModel(model, messages, key, onDelta, signal) {
 // Words that suggest the user wants the PC to do something → use the tool-capable model.
 const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal|fokus|focus|pomodoro)\b/i;
 
+const TIKTOK_HINT = /\b(tiktok|fyp|viral|video\w*|rangkum\w*|ringkas\w*|summari[sz]e|komen\w*|comments?|profil\w*|profile)\b/i;
+
 const DONE_LINES = {
   ok: ['Hmph. Done. {r}', 'There. {r} Not that I did it for you.', 'Fine, fine. {r}'],
   fail: ['Ugh... {r}', 'Hmph, that didn\'t work. {r}'],
@@ -204,9 +206,10 @@ async function chatTurn(userText, ctx, stream) {
     { role: 'user', content: userText },
   ];
   // 2) Sounds like a PC task → tool-calling model, up to 3 rounds of tool use.
-  if (cfg.ai.toolModel && ACTION_HINT.test(userText)) {
+  if (cfg.ai.toolModel && (ACTION_HINT.test(userText) || TIKTOK_HINT.test(userText))) {
     try {
       const msgs = [...messages];
+      if (TIKTOK_HINT.test(userText)) msgs.splice(-1, 0, { role: 'system', content: 'For anything about TikTok videos, comments or accounts, call the tiktok_* tools; never make up TikTok numbers, comments or profiles. "Nomor 2" / "the second one" means result #2 of the last tiktok_search.' });
       const done = [];
       const tctx = { ...ctx, userText };
       for (let round = 0; round < 3; round++) {
