@@ -15,6 +15,7 @@ const BROWSERS = [
 
 let client = null, state = { status: 'off', qr: null, me: null, error: null };
 let handlers = { status() {}, message() {} };
+let readyAt = Infinity; // ms; messages sent before WhatsApp connected are old news (synced backlog)
 const chatsById = new Map(); // chatId -> { name, lastFrom }
 
 function setState(patch) { state = { ...state, ...patch }; handlers.status(state); }
@@ -22,6 +23,7 @@ function setState(patch) { state = { ...state, ...patch }; handlers.status(state
 async function start(userDir, on) {
   handlers = { ...handlers, ...on };
   if (client) return state;
+  readyAt = Infinity;
   const exe = BROWSERS.find((p) => fs.existsSync(p));
   if (!exe) { setState({ status: 'error', error: 'Chrome or Edge is needed for WhatsApp.' }); return state; }
   const { Client, LocalAuth } = require('whatsapp-web.js');
@@ -32,12 +34,15 @@ async function start(userDir, on) {
   setState({ status: 'starting', qr: null, error: null });
   client.on('qr', async (qr) => setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 260 }) }));
   client.on('authenticated', () => setState({ status: 'connecting', qr: null }));
+  client.on('ready', () => { readyAt = Date.now(); }); // listeners run in order: this one first
   client.on('ready', () => setState({ status: 'ready', qr: null, me: client.info?.pushname || client.info?.wid?.user || null }));
   client.on('auth_failure', (m) => setState({ status: 'error', error: `Login failed: ${m}` }));
   client.on('disconnected', (r) => { setState({ status: 'off', error: r === 'LOGOUT' ? null : `Disconnected: ${r}` }); client = null; });
   client.on('message', async (msg) => {
     try {
       if (msg.fromMe || msg.isStatus || msg.from === 'status@broadcast') return;
+      // Backlog synced on connect (written while the app was closed): skip it, only new messages count.
+      if (!msg.timestamp || msg.timestamp * 1000 < Math.min(readyAt, Date.now()) - 60000) return;
       // Only real messages from people: no channels, broadcasts, system notices, calls or empty texts.
       if (/@(newsletter|broadcast)$/.test(msg.from) || !CONTENT.has(msg.type)) return;
       if (msg.type === 'chat' && !String(msg.body || '').trim()) return;
