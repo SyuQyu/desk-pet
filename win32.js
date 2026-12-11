@@ -33,8 +33,40 @@ public static class W {
   }
   [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr h);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
+  [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmGetRect(IntPtr h, int attr, out RECT val, int size);
+  // The visible frame, without the invisible resize borders GetWindowRect includes (attr 9 = EXTENDED_FRAME_BOUNDS).
+  public static RECT Frame(IntPtr h) { RECT r; if (DwmGetRect(h, 9, out r, 16) != 0) GetWindowRect(h, out r); return r; }
 }
 "@
+# On-device OCR (Windows.Media.Ocr) for the screen-look secret check. Loaded on first use.
+$script:ocrEng = $null; $script:asTask = $null
+function Ocr-Init {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+  $script:asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -match '^IAsyncOperation.1$' })[0]
+  $script:ocrEng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+  if ($script:ocrEng -eq $null) { $script:ocrEng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language 'en-US')) }
+}
+function Ocr-Await($op, [Type]$t) { $task = $script:asTask.MakeGenericMethod($t).Invoke($null, @($op)); [void]$task.Wait(-1); $task.Result }
+function Ocr-Run([string]$b64) { # JPEG/PNG bytes in base64 -> lines of words with pixel rects; nothing touches the disk
+  if ($script:ocrEng -eq $null) { Ocr-Init }
+  if ($script:ocrEng -eq $null) { return @{ ok = $false; error = 'no OCR language installed' } }
+  $ms = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+  $dw = New-Object Windows.Storage.Streams.DataWriter($ms)
+  $dw.WriteBytes([Convert]::FromBase64String($b64)); [void](Ocr-Await ($dw.StoreAsync()) ([uint32])); [void]$dw.DetachStream(); $ms.Seek(0)
+  $dec = Ocr-Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ms)) ([Windows.Graphics.Imaging.BitmapDecoder])
+  $bmp = Ocr-Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  $res = Ocr-Await ($script:ocrEng.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+  $lines = @(); foreach ($l in $res.Lines) {
+    $ws = @(); foreach ($wd in $l.Words) { $r = $wd.BoundingRect; $ws += ,@($wd.Text, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height) }
+    $lines += ,@{ w = $ws }
+  }
+  $bmp.Dispose(); $ms.Dispose()
+  @{ ok = $true; lines = $lines }
+}
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) # titles and OCR text with any script
 [Console]::Out.WriteLine('READY')
 while ($true) {
   $line = [Console]::In.ReadLine()
@@ -49,6 +81,7 @@ while ($true) {
         $sb = New-Object Text.StringBuilder 256; [void][W]::GetWindowText($h, $sb, 256)
         $o = @{ ok = $true; hwnd = [int64]$h; x = $r.L; y = $r.T; w = $r.R - $r.L; h = $r.B - $r.T;
                 zoomed = [W]::IsZoomed($h); minimized = [W]::IsIconic($h); proc = $name; title = $sb.ToString() }
+        $fr = [W]::Frame($h); $o.frame = @{ x = $fr.L; y = $fr.T; w = $fr.R - $fr.L; h = $fr.B - $fr.T }
       }
       'win' { # one window by handle: rect, title, process
         $h = [IntPtr][int64]$a[1]
@@ -59,6 +92,7 @@ while ($true) {
           $sb = New-Object Text.StringBuilder 256; [void][W]::GetWindowText($h, $sb, 256)
           $o = @{ ok = $true; hwnd = [int64]$h; x = $r.L; y = $r.T; w = $r.R - $r.L; h = $r.B - $r.T;
                   zoomed = [W]::IsZoomed($h); minimized = [W]::IsIconic($h); proc = $name; title = $sb.ToString() }
+          $fr = [W]::Frame($h); $o.frame = @{ x = $fr.L; y = $fr.T; w = $fr.R - $fr.L; h = $fr.B - $fr.T }
         }
       }
       'list' { # every visible window: title, process, rect
@@ -77,10 +111,12 @@ while ($true) {
         [W]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [W]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
         [W]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero); [W]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); $o = @{ ok = $true }
       }
+      'ocr' { $o = Ocr-Run $a[1] }
+      'ocrinit' { if ($script:ocrEng -eq $null) { Ocr-Init }; $o = @{ ok = ($script:ocrEng -ne $null) } }
       default { $o = @{ ok = $false; error = 'unknown' } }
     }
   } catch { $o = @{ ok = $false; error = $_.Exception.Message } }
-  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 4))
+  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 6))
 }
 `;
 
@@ -93,27 +129,28 @@ function start() {
   ps.stdin.write(SCRIPT.replace(/\r?\n/g, '\n') + '\n');
   let markReady;
   ready = new Promise((r) => { markReady = r; setTimeout(r, 20000); });
+  ps.stdout.setEncoding('utf8'); // keeps multi-byte characters split across chunks intact
   ps.stdout.on('data', (d) => {
-    buf += d.toString();
+    buf += d;
     let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (line === 'READY') { markReady(); continue; }
       if (!line.startsWith('{')) continue;
       const job = queue.shift();
-      if (job) { clearTimeout(job.timer); try { job.resolve(JSON.parse(line)); } catch { job.resolve({ ok: false }); } }
+      if (job) { clearTimeout(job.timer); try { job.resolve(JSON.parse(line)); } catch (e) { job.resolve({ ok: false, error: `bad reply (${line.length} chars): ${e.message.slice(0, 60)}` }); } }
     }
   });
   ps.on('exit', () => { ps = null; ready = null; while (queue.length) queue.shift().resolve({ ok: false, error: 'exited' }); });
 }
 
-async function cmd(line) {
+async function cmd(line, ms = 8000) {
   if (process.platform !== 'win32') return { ok: false, error: 'windows only' };
   if (!ps) start();
   await ready; // Add-Type compiles the C# once, which takes a few seconds
   if (!ps) return { ok: false, error: 'exited' };
   return new Promise((resolve) => {
-    const job = { resolve, timer: setTimeout(() => { const k = queue.indexOf(job); if (k >= 0) queue.splice(k, 1); resolve({ ok: false, error: 'timeout' }); }, 8000) };
+    const job = { resolve, timer: setTimeout(() => { const k = queue.indexOf(job); if (k >= 0) queue.splice(k, 1); resolve({ ok: false, error: 'timeout' }); }, ms) };
     queue.push(job);
     ps.stdin.write(line + '\n');
   });
@@ -124,6 +161,9 @@ module.exports = {
   foreground: () => cmd('fg'),
   windowInfo: (hwnd) => cmd(`win ${Math.trunc(hwnd)}`),
   visibleWindows: () => cmd('list'),
+  // Image bytes (JPEG/PNG Buffer) -> { ok, lines: [{ w: [[text, x, y, w, h], ...] }] } in the image's pixels.
+  ocrWarmup: () => cmd('ocrinit', 15000), // loads the OCR engine ahead of the first look (~1.5 s once)
+  ocr: (buf) => cmd(`ocr ${Buffer.from(buf).toString('base64')}`, 15000),
   moveWindow: (hwnd, x, y) => cmd(`move ${Math.trunc(hwnd)} ${Math.round(x)} ${Math.round(y)}`),
   setCursor: (x, y) => cmd(`cursor ${Math.round(x)} ${Math.round(y)}`),
   ctrlTab: () => cmd('ctrltab'),

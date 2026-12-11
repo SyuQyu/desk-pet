@@ -677,7 +677,7 @@ app.whenReady().then(() => {
   voice.init(active());
   if (!process.env.PET_SELFTEST) startHabits();
   briefing.init({ getConfig: active, userDir: USER_DIR, brain, whatsapp: wa });
-  screenLook.init(() => config);
+  screenLook.init(() => config, USER_DIR);
   google.init(USER_DIR, { stateChanged: googleStatus });
   googleReminders();
   // Allow the microphone for our own page only.
