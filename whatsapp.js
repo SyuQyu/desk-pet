@@ -38,19 +38,30 @@ async function start(userDir, on) {
   client.on('message', async (msg) => {
     try {
       if (msg.fromMe || msg.isStatus || msg.from === 'status@broadcast') return;
+      // Only real messages from people: no channels, broadcasts, system notices, calls or empty texts.
+      if (/@(newsletter|broadcast)$/.test(msg.from) || !CONTENT.has(msg.type)) return;
+      if (msg.type === 'chat' && !String(msg.body || '').trim()) return;
       const chat = await msg.getChat();
+      if (chat.isMuted || chat.archived) return;
       const contact = await msg.getContact();
-      const name = contact.name || contact.pushname || contact.number || 'Someone';
+      const saved = !!contact.isMyContact;
+      // Saved name first. Someone not in the contacts shows as their WhatsApp name (~Name) or number;
+      // a hidden-number id (@lid) has no real number to show.
+      const number = /@lid$/.test(contact.id?._serialized || msg.from) ? null : contact.number;
+      const name = contact.name || (contact.pushname ? `~${contact.pushname}` : number ? `+${number}` : 'nomor gak dikenal');
       chatsById.set(chat.id._serialized, { name, isGroup: chat.isGroup });
       handlers.message({
         chatId: chat.id._serialized, name, isGroup: chat.isGroup, groupName: chat.isGroup ? chat.name : null,
-        text: msg.type === 'chat' ? msg.body : `[${msg.type}]`, number: contact.number,
+        text: msg.type === 'chat' ? msg.body : `[${msg.type}]`, number, saved,
       });
     } catch (err) { console.error('[wa] message', err.message); }
   });
   client.initialize().catch((err) => { setState({ status: 'error', error: err.message }); client = null; });
   return state;
 }
+
+// Message types worth telling the user about.
+const CONTENT = new Set(['chat', 'image', 'video', 'audio', 'ptt', 'document', 'sticker', 'location', 'vcard', 'multi_vcard', 'poll_creation']);
 
 async function stop() { try { await client?.destroy(); } catch {} client = null; setState({ status: 'off', qr: null }); }
 async function logout() { try { await client?.logout(); } catch {} await stop(); }
@@ -94,4 +105,20 @@ async function recent(chatId, limit = 8) {
   return msgs.map((m) => ({ fromMe: m.fromMe, text: m.type === 'chat' ? m.body : `[${m.type}]` }));
 }
 
-module.exports = { start, stop, logout, send, findChat, unread, recent, getState: () => state };
+// The user's own recent messages in a chat, newest last: the last `count`, or those containing `contains`.
+async function mine(chatId, { count = 1, contains = '' } = {}) {
+  if (state.status !== 'ready') throw new Error('WhatsApp is not connected');
+  const chat = await client.getChatById(chatId);
+  const needle = String(contains || '').toLowerCase().trim();
+  const msgs = (await chat.fetchMessages({ limit: 60 }))
+    .filter((m) => m.fromMe && m.type !== 'revoked' && (!needle || String(m.body || '').toLowerCase().includes(needle)));
+  return msgs.slice(-Math.max(1, Math.min(10, Number(count) || 1)));
+}
+// Delete those messages: for everyone when WhatsApp still allows it, otherwise only on this account.
+async function deleteMine(chatId, opts) {
+  const msgs = await mine(chatId, opts);
+  for (const m of msgs) await m.delete(opts?.everyone !== false);
+  return msgs.map((m) => (m.type === 'chat' ? m.body : `[${m.type}]`));
+}
+
+module.exports = { start, stop, logout, send, findChat, unread, recent, mine, deleteMine, getState: () => state };

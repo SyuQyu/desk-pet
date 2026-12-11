@@ -207,6 +207,29 @@ const TOOLS = {
       return `Sent to ${c.name}.`;
     },
   },
+  whatsapp_delete: {
+    description: 'Delete messages the USER sent in a WhatsApp chat (their own messages only, never other people\'s): the last one or last few, or the ones containing some words. Deletes for everyone when WhatsApp still allows it. The user is always asked first.',
+    params: {
+      chat: { type: 'string', description: 'Contact or group name' },
+      count: { type: 'number', description: 'How many of the user\'s latest messages (default 1, max 10)' },
+      contains: { type: 'string', description: 'Only messages containing these words (optional)' },
+    },
+    async confirm({ chat, count, contains }) {
+      const c = await wa.findChat(chat);
+      if (!c) return null; // run() reports it
+      const msgs = await wa.mine(c.chatId, { count, contains });
+      if (!msgs.length) return null;
+      const list = msgs.map((m) => `"${String(m.type === 'chat' ? m.body : `[${m.type}]`).slice(0, 60)}"`).join(', ');
+      return `Hapus ${msgs.length} pesan kamu di chat ${c.name}: ${list}?`;
+    },
+    async run({ chat, count, contains }) {
+      const c = await wa.findChat(chat);
+      if (!c) return `No WhatsApp chat named "${chat}".`;
+      const gone = await wa.deleteMine(c.chatId, { count, contains });
+      if (!gone.length) return `No messages from the user${contains ? ` containing "${contains}"` : ''} in ${c.name}.`;
+      return `Deleted ${gone.length} of the user's messages in ${c.name}.`;
+    },
+  },
   habits_summary: {
     description: 'Summarize what you have learned about the user\'s PC habits (usual start/stop time, main apps by time of day, long sessions). Use when they ask what you know about their habits or routine.',
     params: {},
@@ -302,7 +325,7 @@ async function execute(name, args, ctx) {
   try {
     const blocked = ctx?.blockTool?.(name); // e.g. PC control turned off for Discord (discord.js)
     if (blocked) return blocked;
-    const q = t.confirm?.(args || {});
+    const q = await t.confirm?.(args || {});
     if (q && !(await ctx.confirm(q))) return 'The user said no, so nothing was done.';
     const out = await t.run(args || {}, ctx);
     console.log('[action]', name, JSON.stringify(args), '->', out);

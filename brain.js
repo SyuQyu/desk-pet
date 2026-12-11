@@ -32,7 +32,7 @@ function systemPrompt(userText, ctx) {
     '(casual Indonesian like "aku/kamu" when they write Indonesian; mixing is fine if they mix).',
     'Keep replies short: 1-3 sentences, they appear in a small speech bubble. No markdown, no emoji spam.',
     'You can control the PC with your tools (open apps, websites, folders, search, media keys, timers, focus/pomodoro mode,',
-    'close apps, lock, power, read Google Calendar and Gmail when connected, play/skip/save music on Spotify). When the user asks for one of those, call the tool; never pretend you did',
+    'close apps, lock, power, read Google Calendar and Gmail when connected, play/skip/save music on Spotify, read/send WhatsApp messages and delete the user\'s own WhatsApp messages). When the user asks for one of those, call the tool; never pretend you did',
     'something you did not. For anything else (files, typing, installing, settings) say you cannot do it yet.',
     `Start EVERY reply with exactly one emotion tag from: ${EMOTIONS.map((e) => `[${e}]`).join(' ')}.`,
     `Current local time: ${new Date().toLocaleString()}.`,

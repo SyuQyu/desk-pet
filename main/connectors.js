@@ -22,7 +22,7 @@ function waIncoming(m) {
   const c = waCfg();
   if (!c.notify || (c.ignoreGroups && m.isGroup)) return;
   if (focus.shouldHold(m.name)) { focus.hold(m); return; } // summarized at the break
-  const p = waPending.get(m.chatId) || { name: m.isGroup ? `${m.name} (${m.groupName})` : m.name, texts: [] };
+  const p = waPending.get(m.chatId) || { name: m.isGroup ? `${m.name} (${m.groupName})` : m.name, texts: [], saved: m.isGroup || m.saved };
   p.texts.push(m.text);
   clearTimeout(p.timer);
   p.timer = setTimeout(() => { waPending.delete(m.chatId); waQueue = waQueue.then(() => waHandle(m.chatId, p)).catch(() => {}); }, 6000);
@@ -34,6 +34,11 @@ async function waHandle(chatId, p) {
   const conversation = await wa.recent(chatId, 10).catch(() => []);
   const draft = await brain.draftReply({ name: p.name, conversation });
   const auto = c.autoReply.some((n) => n && p.name.toLowerCase().includes(String(n).toLowerCase()));
+  // Someone not in the contacts: just say who wrote what, no reply drafted and nothing to answer Yes/No to.
+  if (!p.saved) {
+    ui.win?.webContents.send('wa-say', `WA dari ${p.name} (gak ada di kontak): "${said}"`);
+    return;
+  }
   if (!draft) {
     const paused = !usage.allows('whatsapp') ? ' (Draft balasan lagi dijeda sampai tengah malam, budget AI hari ini udah habis.)' : '';
     ui.win?.webContents.send('wa-say', `WA dari ${p.name}: "${said}"${paused}`);
