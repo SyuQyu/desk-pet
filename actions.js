@@ -197,7 +197,7 @@ const TOOLS = {
     },
   },
   whatsapp_send: {
-    description: 'Send a WhatsApp message to a contact or group by name, written as the user. The user is always asked first.',
+    description: 'Send a WhatsApp message to a contact or group by name, written as the user. Use for "kirim WA ke X", "chat X bilang ...", "bilangin ke X ...", "WA-in X", "tell X that ...". The user is always asked first.',
     params: { to: { type: 'string', description: 'Contact or group name' }, message: { type: 'string', description: 'Message text, as the user would write it' } },
     confirm: ({ to, message }) => `Kirim WA ke ${to}: "${message}"?`,
     async run({ to, message }) {

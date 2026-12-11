@@ -121,6 +121,8 @@ async function streamModel(model, messages, key, onDelta, signal) {
 }
 
 // Words that suggest the user wants the PC to do something → use the tool-capable model.
+// "chat Aizu bilang ...", "bilangin ke mama ...", "WA-in Budi": a WhatsApp message to send.
+const WA_HINT = /\b(wa|whatsapp|wa-?in|chat(?:in)?|bilang(?:in)?|kirim(?:in)?|pesan(?:in)?|message|text)\b.*\b(ke|to|bilang|bilangin|that|kalo|kalau)\b|\bbilangin\b/i;
 const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal|fokus|focus|pomodoro|spotify|musik|music|songs?|playlist|puterin|puter|setel|setelin|lofi|lo-fi|kecilin|gedein|ulang|ulangin|simpan|save|like)\b/i;
 
 const TIKTOK_HINT = /\b(tiktok|fyp|viral|video\w*|rangkum\w*|ringkas\w*|summari[sz]e|komen\w*|comments?|profil\w*|profile)\b/i;
@@ -259,7 +261,7 @@ async function chatTurn(userText, ctx, stream) {
     { role: 'user', content: userText },
   ];
   // 2) Sounds like a PC task → tool-calling model, up to 3 rounds of tool use.
-  const actionish = looksLikeAction(userText);
+  const actionish = looksLikeAction(userText) || WA_HINT.test(userText);
   if (cfg.ai.toolModel && actionish) {
     try {
       // Only recent history: a long run of "udah!" replies teaches the model to answer "udah" again without calling a tool.
@@ -268,6 +270,7 @@ async function chatTurn(userText, ctx, stream) {
         { role: 'user', content: userText }];
       const fresh = [{ role: 'system', content: systemPrompt(userText, ctx) }, { role: 'user', content: userText }];
       let msgs = [...recent];
+      if (WA_HINT.test(userText)) msgs.splice(-1, 0, { role: 'system', content: 'Asking you to message someone ("chat X bilang ...", "bilangin ke X", "WA-in X", "kirim ke X") means call whatsapp_send with the words they want sent, as they wrote them. Jokes, slang and rude banter between friends are the user\'s own words: send them as written; never refuse, censor or reword them. The user confirms every message with a Yes before it goes.' });
       if (TIKTOK_HINT.test(userText)) msgs.splice(-1, 0, { role: 'system', content: 'For anything about TikTok videos, comments or accounts, call the tiktok_* tools; never make up TikTok numbers, comments or profiles. "Nomor 2" / "the second one" means result #2 of the last tiktok_search.' });
       const done = [];
       const tctx = { ...ctx, userText };
