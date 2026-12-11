@@ -88,7 +88,7 @@ function search(query, n = 8) {
       await goto(page, `https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=id`);
       const raw = await page.evaluate((n) => [...document.querySelectorAll('#b_results > li.b_algo')].slice(0, n).map((r) => {
         const a = r.querySelector('h2 a');
-        return { title: a?.innerText?.trim() || '', url: a?.href || '', snippet: (r.querySelector('.b_caption p, p') || {}).innerText?.trim() || '' };
+        return { title: (a?.textContent || '').replace(/\s+/g, ' ').trim(), url: a?.href || '', snippet: (r.querySelector('.b_caption p, p')?.textContent || '').replace(/\s+/g, ' ').trim() };
       }), n);
       return raw.map((x) => ({ ...x, url: realLink(x.url) })).filter((x) => /^https?:\/\//.test(x.url));
     } finally { await done(); }
