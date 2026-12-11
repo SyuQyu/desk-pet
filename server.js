@@ -127,6 +127,8 @@ function waRun() {
       log('[wa]', s.status, s.me ? `as ${s.me}` : '', s.error || '');
       waQr = s.qr || null;
       if (s.status === 'ready') waLinked();
+      // The saved login was refused: start over in a few seconds with a clean session and a new QR.
+      if (s.status === 'off' && s.loggedOut) { waQrSent = null; setTimeout(() => { if (wa.getState().status === 'off') waRun(); }, 5000); }
       if (waQr) waNotifyQr();
     },
     message: waIncoming,

@@ -33,13 +33,20 @@ async function start(userDir, on) {
     authStrategy: new LocalAuth({ dataPath: path.join(userDir, 'wa-session') }),
     puppeteer: { executablePath: exe, headless: true, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'] },
   });
-  setState({ status: 'starting', qr: null, error: null });
+  setState({ status: 'starting', qr: null, error: null, loggedOut: false });
   client.on('qr', async (qr) => setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 260 }) }));
   client.on('authenticated', () => setState({ status: 'connecting', qr: null }));
   client.on('ready', () => { readyAt = Date.now(); }); // listeners run in order: this one first
   client.on('ready', () => setState({ status: 'ready', qr: null, me: client.info?.pushname || client.info?.wid?.user || null }));
   client.on('auth_failure', (m) => setState({ status: 'error', error: `Login failed: ${m}` }));
-  client.on('disconnected', (r) => { console.log('[wa] disconnected:', r); setState({ status: 'off', error: r === 'LOGOUT' ? null : `Disconnected: ${r}` }); client = null; });
+  // Logged out (or the old session refused): close this browser for good, or it keeps making QRs nobody can
+  // use. state.loggedOut tells the caller a fresh start (new QR) is needed.
+  client.on('disconnected', (r) => {
+    console.log('[wa] disconnected:', r);
+    const old = client; client = null;
+    setState({ status: 'off', qr: null, error: r === 'LOGOUT' ? null : `Disconnected: ${r}`, loggedOut: r === 'LOGOUT' });
+    old?.destroy().catch(() => {});
+  });
   client.on('message', async (msg) => {
     try {
       if (msg.fromMe || msg.isStatus || msg.from === 'status@broadcast') return;
