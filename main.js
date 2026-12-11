@@ -16,6 +16,7 @@ const briefing = require('./briefing');
 const focus = require('./focus');
 const screenLook = require('./screen');
 const google = require('./google');
+const spotify = require('./spotify');
 const updater = require('./updater');
 const defaultModels = require('./scripts/get-models');
 
@@ -94,6 +95,7 @@ const ENV_FILE = path.join(USER_DIR, '.env');
 const KEY_NAMES = ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'FISH_API_KEY'];
 KEY_NAMES.push('MONID_API_KEY'); // TikTok lookups (tiktok.js)
 KEY_NAMES.push('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'); // Google Calendar + Gmail (google.js)
+KEY_NAMES.push('SPOTIFY_CLIENT_ID'); // Spotify (spotify.js, PKCE: no secret)
 
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); return; }
@@ -170,7 +172,7 @@ ipcMain.handle('usage-summary', () => usage.summary());
 ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('settings-open-link', (_e, url) => {
-  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|www\.mixamo\.com)\//.test(url)) shell.openExternal(url);
+  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|developer\.spotify\.com|www\.spotify\.com|www\.mixamo\.com)\//.test(url)) shell.openExternal(url);
 });
 
 function createWindow() {
@@ -586,6 +588,32 @@ ipcMain.handle('google-connect', async (_e, keys) => {
   return google.getState();
 });
 ipcMain.handle('google-disconnect', async () => { const s = await google.disconnect(); googleReminders(); return s; });
+// ---------- Spotify (spotify.js) ----------
+function spotifyStatus(s) {
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('spotify-state', s);
+}
+ipcMain.handle('spotify-state', () => spotify.getState());
+ipcMain.handle('spotify-connect', async (_e, keys) => {
+  if (keys) writeEnvKeys(keys); // client ID typed but not saved yet
+  try { await spotify.connect((url) => shell.openExternal(url)); }
+  catch (err) { return { ...spotify.getState(), error: err.message }; }
+  return spotify.getState();
+});
+ipcMain.handle('spotify-disconnect', () => spotify.disconnect());
+// When a focus session starts, offer the user's focus playlist (Settings → Spotify, off by default).
+let lastFocusPhase = 'off';
+async function focusMusicOffer() {
+  const phase = focus.publicState().phase;
+  const started = phase === 'focus' && lastFocusPhase !== 'focus';
+  lastFocusPhase = phase;
+  const c = config.spotify || {};
+  if (!started || !c.focusMusic || !spotify.isConnected()) return;
+  const what = (c.focusPlaylist || '').trim();
+  const yes = await actionCtx.confirm(config.character === 'male' ? 'Mau aku puterin musik buat fokus?' : 'Mau aku puterin musik buat fokus? B-biar kamu betah aja...', 20000);
+  if (!yes) return;
+  try { console.log('[spotify] focus music:', await spotify.play(what || 'fokus', what ? 'my_playlist' : 'mood')); }
+  catch (err) { console.error('[spotify] focus music', err.message); }
+}
 // The morning briefing (briefing.js) reads today's calendar from here.
 briefing.registerSection('calendar', google.briefingSection);
 
@@ -671,6 +699,7 @@ focus.init({
     buildTrayMenu();
     clearInterval(focusTrayTimer); // keep the "min left" in the tray fresh while a phase runs
     if (focus.publicState().phase !== 'off') focusTrayTimer = setInterval(buildTrayMenu, 30000);
+    focusMusicOffer();
   },
 });
 ipcMain.handle('focus-state', () => focus.publicState());
@@ -685,6 +714,7 @@ app.whenReady().then(() => {
   briefing.init({ getConfig: active, userDir: USER_DIR, brain, whatsapp: wa });
   screenLook.init(() => config, USER_DIR);
   google.init(USER_DIR, { stateChanged: googleStatus });
+  spotify.init(USER_DIR, { stateChanged: spotifyStatus, open: (url) => shell.openExternal(url) });
   googleReminders();
   // Allow the microphone for our own page only.
   const { session } = require('electron');
@@ -769,5 +799,5 @@ app.whenReady().then(() => {
     }, Number(process.env.PET_SELFTEST_MS || 4000));
   }
 });
-app.on('will-quit', () => { google.stopReminders(); globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
+app.on('will-quit', () => { google.stopReminders(); spotify.cancelLogin(); globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
 app.on('window-all-closed', () => { clearInterval(cursorTimer); clearInterval(viewTimer); app.quit(); });

@@ -151,7 +151,7 @@ const TOOLS = {
     },
   },
   media: {
-    description: 'Control music/video playback and volume.',
+    description: 'Media keys for any player (YouTube in the browser, other apps) and the Windows volume. For Spotify music use the spotify_* tools instead.',
     params: { action: { type: 'string', enum: Object.keys(MEDIA_KEYS) }, times: { type: 'integer', description: 'Repeat count for volume steps (1-10)' } },
     async run({ action, times }) {
       const code = MEDIA_KEYS[action];
@@ -282,6 +282,8 @@ const TOOLS = {
 // Long-term memory tools (memory.js): "inget ya…", "lupain itu", "kamu inget apa tentang aku?".
 Object.assign(TOOLS, require('./memory').tools);
 Object.assign(TOOLS, require('./tiktok').tools); // TikTok via Monid
+const spotify = require('./spotify');
+Object.assign(TOOLS, spotify.tools); // Spotify (falls back to media keys when not connected / no Premium)
 
 // OpenAI-style tool schema for the model.
 const schema = Object.entries(TOOLS).map(([name, t]) => ({
@@ -315,6 +317,8 @@ function quickCommand(text) {
   let m;
   const fq = focusCommand(text);
   if (fq) return fq;
+  const sq = spotify.quickCommand(text); // "skip", "lagu apa ini?", "kecilin volume", "simpan lagu ini"
+  if (sq) return sq;
   // TikTok requests go to the AI's TikTok tools (when there's a Monid key); plain "buka tiktok" stays quick.
   if (process.env.MONID_API_KEY && /\btiktok\b/.test(t) && !/^(?:open|buka|bukain|launch) tiktok$/.test(t)) return null;
   // Domains first, before punctuation is stripped: "buka github.com", "open web.whatsapp.com/x".

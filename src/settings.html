@@ -312,6 +312,33 @@
     <span class="hint">She speaks up before each timed event in your calendar (all-day events are skipped).</span></span></label>
   <label><span class="lab">Minutes before</span><input type="number" id="gRemindMin" min="1" max="60" step="1" /></label>
 
+  <h2>Spotify</h2>
+  <div class="row">
+    <span class="lab">Status <span class="state" id="spStatus">· off</span></span>
+    <span class="inline">
+      <button class="ghost" type="button" id="spConnect">Connect Spotify</button>
+      <button class="ghost" type="button" id="spDisconnect" hidden>Disconnect</button>
+    </span>
+    <span class="hint">"Puterin lagu yang santai", "lagu apa ini?", "skip", "kecilin volume", "simpan lagu ini".
+      Playing, skipping and volume need Spotify Premium; on Free (or before you connect) she uses the media keys
+      and opens songs in the Spotify app instead.</span>
+  </div>
+  <label><span class="lab">Client ID <span class="state" data-key="SPOTIFY_CLIENT_ID"></span></span>
+    <input type="text" data-env="SPOTIFY_CLIENT_ID" autocomplete="off" placeholder="32 letters and numbers from your Spotify app" /></label>
+  <details class="steps">
+    <summary>How to get a client ID (once, about 3 minutes)</summary>
+    <ol>
+      <li>Open the <a data-href="https://developer.spotify.com/dashboard">Spotify developer dashboard</a> and log in with your Spotify account.</li>
+      <li>Create app: name "Desk Pet", any description, Redirect URI <b id="spRedirect">http://127.0.0.1:8974/callback</b>
+        (copy it exactly), tick <b>Web API</b> if it asks, accept the terms, Save.</li>
+      <li>Copy the <b>Client ID</b> from the app's page into the field above (no secret needed).</li>
+      <li>Click <b>Connect Spotify</b> and Agree.</li>
+    </ol>
+  </details>
+  <label class="check"><input type="checkbox" id="spFocus" /><span><span class="lab">Offer music when a focus session starts</span>
+    <span class="hint">She asks first. Plays the playlist below, or a focus playlist if you leave it empty.</span></span></label>
+  <label><span class="lab">Focus playlist</span><input type="text" id="spFocusList" placeholder="One of your playlists, e.g. Kerja" /></label>
+
   <h2>AI</h2>
   <div class="two">
     <label><span class="lab">Chat model</span><input type="text" id="chatModel" /></label>
