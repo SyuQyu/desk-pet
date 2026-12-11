@@ -196,7 +196,8 @@ function makeVrmRig(vrm, clips = []) {
         // Keep her standing on the same spot: cancel the clip's sideways hip drift.
         if (hips && hipsRest) { hips.position.x = hipsRest.x; hips.position.z = hipsRest.z; }
         for (const [clip, fix] of Object.entries(CLIP_FIX)) {
-          const w = actions[clip]?.getEffectiveWeight() || 0;
+          // An action that never played reports weight 1, so only count clips that are actually running.
+          const w = actions[clip]?.isRunning() ? actions[clip].getEffectiveWeight() : 0;
           if (w < 0.01) continue;
           for (const [bone, [x, y, z]] of Object.entries(fix)) {
             B(bone)?.quaternion.premultiply(fixQ.setFromEuler(fixE.set(x * w, y * w, z * w)));

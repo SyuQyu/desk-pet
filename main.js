@@ -14,7 +14,8 @@ const voice = require('./voice');
 // Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
 // (the install folder is read-only). From source: everything stays in the project folder.
 // One pet at a time: starting it again (e.g. from the Start menu) opens Settings instead.
-if (!app.requestSingleInstanceLock()) app.exit(0);
+const SELFTEST = !!(process.env.PET_SELFTEST || process.env.PET_SELFTEST_SETTINGS);
+if (!SELFTEST && !app.requestSingleInstanceLock()) app.exit(0); // self-tests may run beside a live copy
 app.on('second-instance', () => openSettings());
 const APP_DIR = __dirname;
 const USER_DIR = app.isPackaged ? app.getPath('userData') : __dirname;
