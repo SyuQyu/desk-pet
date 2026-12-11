@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('pet', {
   onSetWalk: (fn) => ipcRenderer.on('set-walk', (_e, on) => fn(on)),
   onConfirm: (fn) => ipcRenderer.on('confirm', (_e, q) => fn(q)),
   confirmReply: (id, yes) => ipcRenderer.send('confirm-reply', id, yes),
+  onWaSay: (fn) => ipcRenderer.on('wa-say', (_e, t) => fn(t)),
   onRemind: (fn) => ipcRenderer.on('remind', (_e, t) => fn(t)),
   onSelftestChat: (fn) => ipcRenderer.on('selftest-chat', (_e, t) => fn(t)),
 });

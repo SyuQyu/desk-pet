@@ -75,7 +75,7 @@ async function callModel(model, messages, key, tools) {
 }
 
 // Words that suggest the user wants the PC to do something → use the tool-capable model.
-const ACTION_HINT = /\b(open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi)\b/i;
+const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi)\b/i;
 
 const DONE_LINES = {
   ok: ['Hmph. Done. {r}', 'There. {r} Not that I did it for you.', 'Fine, fine. {r}'],
@@ -180,4 +180,25 @@ async function chat(userText, ctx) {
   return { emotion: 'sad', text: `Ugh... I can't reach my brain right now. (${lastErr?.message?.slice(0, 80)})`, error: 'api' };
 }
 
-module.exports = { init, chat, reset, parse };
+// Drafts a WhatsApp reply written AS THE USER (not as the pet), matching their language and tone.
+async function draftReply({ name, conversation }) {
+  const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
+  if (!key) return null;
+  const transcript = conversation.map((m) => `${m.fromMe ? 'Me' : name}: ${m.text}`).join('\n');
+  const messages = [
+    { role: 'system', content: [
+      'You write a WhatsApp reply on behalf of the user ("Me") to the conversation below.',
+      'Write as the user in first person, in the same language and casual tone they use (Indonesian or English).',
+      'One or two short sentences. No greetings unless natural, no emoji unless the user uses them, no quotes.',
+      'If the message needs information only the user knows (a time, a decision, money), write a short holding reply',
+      'like "nanti aku kabarin ya". Output only the reply text.',
+    ].join(' ') },
+    { role: 'user', content: transcript },
+  ];
+  try {
+    const msg = await callModel(cfg.ai.toolModel || cfg.ai.chatModel, messages, key);
+    return (msg.content || '').trim().replace(/^["']|["']$/g, '') || null;
+  } catch (err) { console.error('[brain] draft', err.message); return null; }
+}
+
+module.exports = { init, chat, reset, parse, draftReply };

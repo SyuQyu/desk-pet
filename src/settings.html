@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self' file:; script-src 'self' file:; style-src 'self' 'unsafe-inline'; font-src 'self' file:; media-src 'self' blob:;" />
+        content="default-src 'self' file:; script-src 'self' file:; style-src 'self' 'unsafe-inline'; font-src 'self' file:; media-src 'self' blob:; img-src 'self' data:;" />
   <title>Desk Pet settings</title>
   <style>
     /* Same design language as the pet bubble: library entry "kamui" (cream paper, plum ink, lavender, blossom). */
@@ -69,6 +69,7 @@
       font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; color: var(--paper);
       background: var(--blossom-deep); border: none; border-radius: 999px; padding: 11px 26px;
     }
+    #waQr { display: block; margin: 6px 0 4px; border-radius: 12px; border: 2px solid var(--line); background: #fffaf3; }
     #save:disabled { opacity: .6; cursor: default; }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
@@ -125,6 +126,26 @@
       you're not moving it. Never in fullscreen, never types, clicks or closes anything.</span></label>
   <label class="check"><input type="checkbox" id="autoStart" /><span><span class="lab">Start with Windows</span></span></label>
   <label><span class="lab">Fall asleep after (minutes of no input)</span><input type="number" id="sleepMin" min="1" max="120" step="1" /></label>
+
+  <h2>WhatsApp</h2>
+  <div class="row">
+    <span class="lab">Status <span class="state" id="waStatus">· off</span></span>
+    <div id="waQrBox" hidden>
+      <img id="waQr" alt="WhatsApp login QR code" width="220" height="220" />
+      <span class="hint">On your phone: WhatsApp → Linked devices → Link a device, then scan this.</span>
+    </div>
+    <span class="inline" style="margin-top:8px">
+      <button class="ghost" type="button" id="waConnect">Connect WhatsApp</button>
+      <button class="ghost" type="button" id="waLogout" hidden>Log out</button>
+    </span>
+    <span class="hint">Uses WhatsApp Web through your Chrome, like linking a laptop. It's unofficial, so WhatsApp
+      could restrict the number if it looks like a bot. She never sends anything without your yes, except to
+      the contacts listed below.</span>
+  </div>
+  <label class="check"><input type="checkbox" id="waNotify" /><span><span class="lab">Tell me about new messages and suggest a reply</span></span></label>
+  <label class="check"><input type="checkbox" id="waGroups" /><span><span class="lab">Ignore group chats</span></span></label>
+  <label><span class="lab">Reply on my behalf without asking</span><input type="text" id="waAuto" placeholder="Contact names, separated by commas (leave empty to always ask)" />
+    <span class="hint">Only for people you trust her with. She writes as you.</span></label>
 
   <h2>AI</h2>
   <div class="two">

@@ -8,6 +8,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const brain = require('./brain');
 const win32 = require('./win32');
+const wa = require('./whatsapp');
 const voice = require('./voice');
 
 // Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
@@ -320,13 +321,13 @@ ipcMain.handle('walk', (_e, dx) => {
 let confirmSeq = 0;
 const pendingConfirms = new Map();
 const actionCtx = {
-  confirm(text) {
+  confirm(text, ms = 30000) {
     if (!win || win.isDestroyed()) return Promise.resolve(false);
     const id = ++confirmSeq;
     win.webContents.send('confirm', { id, text });
     return new Promise((resolve) => {
       pendingConfirms.set(id, resolve);
-      setTimeout(() => { if (pendingConfirms.delete(id)) resolve(false); }, 30000); // no answer = no
+      setTimeout(() => { if (pendingConfirms.delete(id)) resolve(false); }, ms); // no answer = no
     });
   },
   remind(text) { if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('remind', text); } },
@@ -336,6 +337,52 @@ ipcMain.on('confirm-reply', (_e, id, yes) => {
   if (r) { pendingConfirms.delete(id); r(!!yes); }
 });
 ipcMain.handle('chat', (_e, text) => brain.chat(text, actionCtx));
+
+// ---------- WhatsApp ----------
+const waCfg = () => ({ enabled: false, notify: true, ignoreGroups: true, autoReply: [], ...(config.whatsapp || {}) });
+const waPending = new Map(); // chatId -> { name, texts[], timer }
+let waQueue = Promise.resolve();
+
+function waStatus(s) {
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('wa-state', s);
+}
+// Messages from one chat within a few seconds are handled together, one at a time.
+function waIncoming(m) {
+  const c = waCfg();
+  if (!c.notify || (c.ignoreGroups && m.isGroup)) return;
+  const p = waPending.get(m.chatId) || { name: m.isGroup ? `${m.name} (${m.groupName})` : m.name, texts: [] };
+  p.texts.push(m.text);
+  clearTimeout(p.timer);
+  p.timer = setTimeout(() => { waPending.delete(m.chatId); waQueue = waQueue.then(() => waHandle(m.chatId, p)).catch(() => {}); }, 6000);
+  waPending.set(m.chatId, p);
+}
+async function waHandle(chatId, p) {
+  const c = waCfg();
+  const said = p.texts.join(' / ').slice(0, 220);
+  const conversation = await wa.recent(chatId, 10).catch(() => []);
+  const draft = await brain.draftReply({ name: p.name, conversation });
+  const auto = c.autoReply.some((n) => n && p.name.toLowerCase().includes(String(n).toLowerCase()));
+  if (!draft) { win?.webContents.send('wa-say', `WA dari ${p.name}: "${said}"`); return; }
+  if (auto) {
+    await wa.send(chatId, draft).catch((e) => console.error('[wa] send', e.message));
+    win?.webContents.send('wa-say', `Aku udah bales ${p.name}: "${draft}"`);
+    return;
+  }
+  win?.showInactive();
+  const yes = await actionCtx.confirm(`WA dari ${p.name}: "${said}"\nBales: "${draft}"?`, 90000);
+  if (yes) {
+    try { await wa.send(chatId, draft); win?.webContents.send('wa-say', 'Udah aku kirim.'); }
+    catch (e) { win?.webContents.send('wa-say', `Gagal kirim: ${e.message}`); }
+  }
+}
+function waStart() { return wa.start(USER_DIR, { status: waStatus, message: waIncoming }); }
+
+ipcMain.handle('wa-state', () => wa.getState());
+ipcMain.handle('wa-connect', async () => { saveConfigKey('whatsapp', { ...waCfg(), enabled: true }); config.whatsapp = { ...waCfg(), enabled: true }; return waStart(); });
+ipcMain.handle('wa-logout', async () => {
+  saveConfigKey('whatsapp', { ...waCfg(), enabled: false }); config.whatsapp = { ...waCfg(), enabled: false };
+  await wa.logout(); return wa.getState();
+});
 ipcMain.handle('tts', async (_e, text, lang) => {
   const r = await voice.tts(text, lang);
   return { audio: r.audio.buffer.slice(r.audio.byteOffset, r.audio.byteOffset + r.audio.length), lang: r.lang };
@@ -351,6 +398,7 @@ ipcMain.on('chat-focus', (_e, on) => {
 app.whenReady().then(() => {
   win32.warmup();
   applyAutoStart();
+  if (waCfg().enabled && !process.env.PET_SELFTEST) waStart();
   brain.init(active(), USER_DIR);
   voice.init(active());
   // Allow the microphone for our own page only.
@@ -366,12 +414,14 @@ app.whenReady().then(() => {
   // PET_SELFTEST_SETTINGS=out.png : snapshot the settings window and quit.
   if (process.env.PET_SELFTEST_SETTINGS) {
     openSettings();
+    if (process.env.PET_SELFTEST_WA) waStart();
     settingsWin.webContents.on('console-message', (e) => console.log('[settings]', e.level, e.message));
     setTimeout(async () => {
+      if (process.env.PET_SELFTEST_WA) await settingsWin.webContents.executeJavaScript("document.getElementById('waStatus').scrollIntoView()");
       const img = await settingsWin.webContents.capturePage();
       fs.writeFileSync(process.env.PET_SELFTEST_SETTINGS, img.toPNG());
-      console.log('settings snapshot saved'); app.quit();
-    }, 3000);
+      console.log('settings snapshot saved', JSON.stringify({ ...wa.getState(), qr: !!wa.getState().qr })); await wa.stop(); app.quit();
+    }, Number(process.env.PET_SELFTEST_MS || 3000));
   }
   // PET_SELFTEST=out.png : snapshot the window, print renderer logs, quit.
   // PET_SELFTEST_CHAT="hi" : also send one chat message first.
@@ -399,5 +449,5 @@ app.whenReady().then(() => {
     }, Number(process.env.PET_SELFTEST_MS || 4000));
   }
 });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); win32.stop(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
 app.on('window-all-closed', () => { clearInterval(cursorTimer); app.quit(); });

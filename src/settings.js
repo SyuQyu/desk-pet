@@ -60,6 +60,11 @@ async function load() {
   $('walk').checked = cfg.walk !== false;
   $('roam').checked = cfg.roam !== false;
   $('autoStart').checked = !!cfg.autoStart;
+  const w = cfg.whatsapp || {};
+  $('waNotify').checked = w.notify !== false;
+  $('waGroups').checked = w.ignoreGroups !== false;
+  $('waAuto').value = (w.autoReply || []).join(', ');
+  showWa(await window.settings.waState());
   $('mischief').value = cfg.mischief || 'sometimes';
   $('sleepMin').value = Math.round((cfg.sleepAfterSec ?? 120) / 60);
   $('chatModel').value = cfg.ai?.chatModel || '';
@@ -94,6 +99,8 @@ $('save').addEventListener('click', async () => {
     walk: $('walk').checked,
     roam: $('roam').checked,
     autoStart: $('autoStart').checked,
+    whatsapp: { notify: $('waNotify').checked, ignoreGroups: $('waGroups').checked,
+      autoReply: $('waAuto').value.split(',').map((s) => s.trim()).filter(Boolean) },
     mischief: $('mischief').value,
     sleepAfterSec: sleepMin * 60,
     ai: { ...(cfg.ai || {}), chatModel: $('chatModel').value.trim() || cfg.ai.chatModel, toolModel: $('toolModel').value.trim() || cfg.ai.toolModel },
@@ -108,5 +115,18 @@ $('save').addEventListener('click', async () => {
   document.querySelectorAll('[data-env]').forEach((el) => { el.value = ''; });
   $('status').textContent = `Saved. ${cfg.characters[editing].name} is restarting.`;
 });
+
+const WA_LABEL = { off: 'off', starting: 'starting…', qr: 'scan the QR code', connecting: 'connecting…', ready: 'connected', error: 'error' };
+function showWa(s) {
+  $('waStatus').textContent = `· ${WA_LABEL[s.status] || s.status}${s.me ? ` as ${s.me}` : ''}${s.error ? ` — ${s.error}` : ''}`;
+  $('waStatus').classList.toggle('on', s.status === 'ready');
+  $('waQrBox').hidden = !(s.status === 'qr' && s.qr);
+  if (s.qr) $('waQr').src = s.qr;
+  $('waConnect').hidden = ['starting', 'qr', 'connecting', 'ready'].includes(s.status);
+  $('waLogout').hidden = !['qr', 'connecting', 'ready'].includes(s.status);
+}
+window.settings.onWaState(showWa);
+$('waConnect').addEventListener('click', async () => showWa(await window.settings.waConnect()));
+$('waLogout').addEventListener('click', async () => showWa(await window.settings.waLogout()));
 
 load();

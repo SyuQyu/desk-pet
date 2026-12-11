@@ -665,6 +665,7 @@ askEl.addEventListener('click', (e) => {
   if (e.target.id === 'ask-no') answer(false);
 });
 addEventListener('keydown', (e) => { if (asking && e.key === 'Escape') answer(false); });
+window.pet.onWaSay((text) => { setEmotion('happy', 4); if (S.speak) speak(text).catch(() => {}); else say(text); });
 window.pet.onRemind(async (text) => {
   if (S.mode === 'sleep') setMode('idle');
   setEmotion('surprised', 3); hopT = 1;

@@ -6,6 +6,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const wa = require('./whatsapp');
 
 // Apps launched by name: either a Windows "start" target (App Paths / URI) or an exe name for closing.
 const APPS = {
@@ -165,6 +166,26 @@ const TOOLS = {
       if (!(m >= 0.1 && m <= 600)) return 'Timer must be between 0.1 and 600 minutes.';
       setTimeout(() => ctx.remind(String(message || 'Time is up!')), m * 60000);
       return `Timer set for ${m} minutes: ${message}.`;
+    },
+  },
+  whatsapp_unread: {
+    description: 'Read unread WhatsApp chats (who wrote and what). Use when the user asks about new WhatsApp messages.',
+    params: {},
+    async run() {
+      const list = await wa.unread();
+      if (!list.length) return 'No unread WhatsApp messages.';
+      return list.map((c) => `${c.name}${c.isGroup ? ' (group)' : ''} [${c.unread}]: ${c.messages.join(' / ')}`).join('\n').slice(0, 1500);
+    },
+  },
+  whatsapp_send: {
+    description: 'Send a WhatsApp message to a contact or group by name, written as the user. The user is always asked first.',
+    params: { to: { type: 'string', description: 'Contact or group name' }, message: { type: 'string', description: 'Message text, as the user would write it' } },
+    confirm: ({ to, message }) => `Kirim WA ke ${to}: "${message}"?`,
+    async run({ to, message }) {
+      const c = await wa.findChat(to);
+      if (!c) return `No WhatsApp chat named "${to}".`;
+      await wa.send(c.chatId, String(message).slice(0, 2000));
+      return `Sent to ${c.name}.`;
     },
   },
   close_app: {

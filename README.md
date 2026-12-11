@@ -61,6 +61,14 @@ or emotion (`sad.fbx`, `shy.fbx`, `thinking.fbx` ...) is picked up too. Without 
 - **Tray → Settings…** for character, personality, voice (with a sample button), wake word, roaming,
   mischief, sleep time, AI models and keys.
 
+### WhatsApp (optional)
+Settings → WhatsApp → **Connect WhatsApp**, then scan the QR from your phone (Linked devices). Uses
+[whatsapp-web.js](https://wwebjs.dev) with your installed Chrome/Edge — unofficial, so WhatsApp could restrict
+a number that behaves like a bot. When a message comes in she tells you who wrote what and suggests a reply
+written as you; it's sent only if you click Yes (90 s, else skipped). You can also say "ada WA masuk?" or
+"WA mama bilang aku pulang jam 7" (asks first). Contacts you list under auto-reply get answered without asking.
+The login session is stored in `wa-session/` (never commit it).
+
 ### PC actions (`actions.js`)
 Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",
 "search lofi on youtube", "open github.com". With a key the AI also handles free-form requests

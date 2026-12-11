@@ -4,5 +4,9 @@ contextBridge.exposeInMainWorld('settings', {
   load: () => ipcRenderer.invoke('settings-load'),
   save: (patch, keys) => ipcRenderer.invoke('settings-save', patch, keys),
   testVoice: (character, voice) => ipcRenderer.invoke('settings-test-voice', character, voice),
+  waState: () => ipcRenderer.invoke('wa-state'),
+  waConnect: () => ipcRenderer.invoke('wa-connect'),
+  waLogout: () => ipcRenderer.invoke('wa-logout'),
+  onWaState: (fn) => ipcRenderer.on('wa-state', (_e, s) => fn(s)),
   openLink: (url) => ipcRenderer.invoke('settings-open-link', url),
 });

@@ -12,3 +12,5 @@ models/**/*.gltf
 animations/*.fbx
 
 # installer output
+wa-session/
+.wwebjs_cache/
