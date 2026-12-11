@@ -346,6 +346,18 @@ ipcMain.on('confirm-reply', (_e, id, yes) => {
   if (r) { pendingConfirms.delete(id); r(!!yes); }
 });
 ipcMain.handle('chat', (_e, text) => (briefing.isRequest(text) ? briefingReply() : brain.chat(text, actionCtx)));
+// Streaming chat: the reply text is pushed to the pet piece by piece ('chat-delta') so she can start
+// speaking the first sentence while the rest is still being written. 'chat-cancel' stops it.
+const chatStreams = new Map(); // id -> AbortController
+ipcMain.handle('chat-stream', async (e, id, text) => {
+  if (briefing.isRequest(text)) return briefingReply();
+  const ac = new AbortController();
+  chatStreams.set(id, ac);
+  const onDelta = (d) => { if (!e.sender.isDestroyed()) e.sender.send('chat-delta', id, d); };
+  try { return await brain.chat(text, actionCtx, { onDelta, signal: ac.signal }); }
+  finally { chatStreams.delete(id); }
+});
+ipcMain.on('chat-cancel', (_e, id) => chatStreams.get(id)?.abort());
 
 // ---------- morning briefing (briefing.js) ----------
 // On demand ("Hana, briefing dong") it answers the chat; the daily one is pushed to the pet.
@@ -436,8 +448,12 @@ ipcMain.handle('wa-logout', async () => {
   saveConfigKey('whatsapp', { ...waCfg(), enabled: false }); config.whatsapp = { ...waCfg(), enabled: false };
   await wa.logout(); return wa.getState();
 });
-ipcMain.handle('tts', async (_e, text, lang) => {
-  const r = await voice.tts(text, lang);
+// context: the text around this piece (the user's message, earlier sentences), so a short sentence
+// like "Hmph." still gets the voice of the language the reply is in.
+ipcMain.handle('tts', async (_e, text, lang, context) => {
+  const t0 = Date.now();
+  const r = await voice.tts(text, lang || (context ? voice.detectLang(`${context} ${text}`) : undefined));
+  if (SELFTEST) console.log('[tts]', r.voice, `${Date.now() - t0}ms`, `${text.length} chars`);
   return { audio: r.audio.buffer.slice(r.audio.byteOffset, r.audio.byteOffset + r.audio.length), lang: r.lang };
 });
 ipcMain.handle('stt', async (_e, buf, mime, hint) => {

@@ -53,6 +53,10 @@ or emotion (`sad.fbx`, `shy.fbx`, `thinking.fbx` ...) is picked up too. Without 
 
 ## Using her
 - Drag to move. Click to poke. **Double-click or Ctrl+Alt+H to chat**, Esc closes.
+- She starts talking as soon as the first sentence of her reply is written: the reply streams in and
+  each sentence is voiced while the next one is still being written and synthesized. **Esc** stops
+  her mid-sentence (a second Esc closes the chat), a new message interrupts her, and turning
+  "Speak replies out loud" off silences her at once and shows the rest as text.
 - **Ctrl+Alt+Space** (or the mic button) to talk; she stops listening when you go quiet.
 - Empty space around her is click-through.
 - **Call her by name** ("Hana, buka YouTube") — with the Groq key she listens for her name and stays quiet otherwise.
@@ -140,7 +144,10 @@ For an unrigged `.glb`, `tools/` has Blender scripts to auto-rig it with Mixamo 
 
 ## Testing
 `PET_SELFTEST=snap.png npm start` saves a snapshot and quits. Add `PET_SELFTEST_CHAT="hi"` to send a message,
-`PET_CHARACTER=male`, `PET_NOWALK=1`, `PET_NOSLEEP=1` to pin things down. `PET_SELFTEST_SETTINGS=s.png`
+`PET_CHARACTER=male`, `PET_NOWALK=1`, `PET_NOSLEEP=1` to pin things down. The log shows
+`[timing] first-audio` (ms from send to her voice), `[tts]` per sentence and `[speech] gap` between
+sentences. `PET_SELFTEST_CHAT="!esc 5000 text"` (or `!mute`, `!again`) sends a message and 5 s later presses
+Esc, turns speech off, or sends another one, then logs whether the voice and the stream stopped. `PET_SELFTEST_SETTINGS=s.png`
 snapshots Settings; `PET_SELFTEST_JS="…"` runs a line in it first (scroll to a section, click a button).
 `node scripts/test-habits.js` checks habits on a fake clock (off = nothing stored, ignore list, no titles,
 30-day cleanup, every nudge, rate limits, the profile). `PET_SELFTEST_NUDGE=games|lateNight|stretch|morningApp`
@@ -152,7 +159,7 @@ plays one of those fake-clock runs on the real pet.
 1. ✅ 3D pet window (transparent, drag, look-at-cursor, blink, poke, tray)
 2. ✅ Behaviors: walk, wave, sleep/wake, emotions, talking mouth
 3. ✅ Chat via OpenRouter (Hermes 4, DeepSeek fallback), female/male characters
-4. ✅ Voice: Groq Whisper in, Edge TTS / Fish Audio out, lip-sync; Mixamo clips on VRM
+4. ✅ Voice: Groq Whisper in, Edge TTS / Fish Audio out, lip-sync; Mixamo clips on VRM; streamed replies spoken sentence by sentence
 5. ✅ PC actions with allowlisted tools and confirmations
 6. ✅ Settings window, wake word (answers only when called by name), roaming onto windows, mischief
 7. ✅ Long-term memory of facts about you (local, with a Settings list to delete them)
