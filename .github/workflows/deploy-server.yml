@@ -1,0 +1,48 @@
+# Server mode (server.js) runs on a VPS. Every push to main that touches what it runs deploys it there:
+# the deploy key can only run /home/deskpet/deploy.sh (pull main, npm install, restart the service).
+# Needs the repo secrets DEPLOY_SSH_KEY, DEPLOY_HOST and DEPLOY_KNOWN_HOSTS; without them it skips.
+name: Deploy server
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server.js'
+      - 'server/**'
+      - 'brain.js'
+      - 'actions.js'
+      - 'discord.js'
+      - 'whatsapp.js'
+      - 'google.js'
+      - 'briefing.js'
+      - 'usage.js'
+      - 'memory.js'
+      - 'spotify.js'
+      - 'tiktok.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/deploy-server.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Deploy over SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$HOST" ]; then echo "No deploy secrets, skipping."; exit 0; fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          out=$(ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes "deskpet@$HOST")
+          echo "$out"
+          echo "$out" | grep -qx active

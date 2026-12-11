@@ -70,11 +70,13 @@ discord.start({
 // ---------- WhatsApp ----------
 const waCfg = () => ({ enabled: false, notify: true, ignoreGroups: true, autoReply: [], ...(config.whatsapp || {}) });
 const waPending = new Map();
-let waQueue = Promise.resolve(), waQr = null, waQrSent = null;
+let waQueue = Promise.resolve(), waQr = null, waQrSent = null, waQrAt = 0, waQrCount = 0;
 async function waNotifyQr() {
-  if (!waQr || waQr === waQrSent) return;
-  const png = Buffer.from(waQr.split(',')[1], 'base64');
-  if (await discord.dmFile('WhatsApp di server minta login: buka WhatsApp di HP → Perangkat tertaut → Tautkan perangkat, terus scan QR ini.', png, 'whatsapp-qr.png').catch(() => false)) waQrSent = waQr;
+  // The QR changes every ~20 s: one DM a minute at most, five in all, then wait for a restart.
+  if (!waQr || waQr === waQrSent || Date.now() - waQrAt < 60000 || waQrCount >= 5) return;
+  const qr = waQr, png = Buffer.from(qr.split(',')[1], 'base64');
+  const sent = await discord.dmFile('WhatsApp di server minta login: buka WhatsApp di HP → Perangkat tertaut → Tautkan perangkat, terus scan QR ini (cepet ya, QR-nya cuma bentar).', png, 'whatsapp-qr.png').catch(() => false);
+  if (sent) { waQrSent = qr; waQrAt = Date.now(); waQrCount++; }
 }
 function waIncoming(m) {
   const c = waCfg();
@@ -112,6 +114,7 @@ if (waCfg().enabled) {
     status: (s) => {
       log('[wa]', s.status, s.me ? `as ${s.me}` : '', s.error || '');
       waQr = s.qr || null;
+      if (s.status === 'ready') waQrCount = 0;
       if (waQr) waNotifyQr();
     },
     message: waIncoming,
