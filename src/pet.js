@@ -178,6 +178,26 @@ function makeVrmRig(vrm, clips = []) {
     mixer.addEventListener('finished', (e) => { if (EMOTION_CLIPS.has(e.action.getClip().name)) spent.add(e.action.getClip().name); });
   }
   const spent = new Set(); let lastEmotion = 'neutral';
+  // Crossfades: every clip eases toward its target weight, and the weights are normalized so they always add up
+  // to 1 (anything less lets the VRM's T-pose leak in mid-transition, which lifts the arms).
+  const blend = {};
+  const FADE = { sleep: 0.45, walk: 0.14, talk: 0.22, wave: 0.2 }; // time constant in seconds (~3x = settled)
+  if (current) blend[current] = 1;
+  function blendWeights(dt) {
+    const k = 1 - Math.exp(-dt / (FADE[current] ?? (EMOTION_CLIPS.has(current) ? 0.25 : 0.18)));
+    let sum = 0;
+    for (const n of Object.keys(actions)) {
+      let w = blend[n] || 0;
+      w += ((n === current ? 1 : 0) - w) * k;
+      if (n !== current && w < 0.003) w = 0;
+      blend[n] = w; sum += w;
+    }
+    for (const [n, a] of Object.entries(actions)) {
+      const w = blend[n] / (sum || 1);
+      if (w > 0) { if (!a.isScheduled()) a.play(); a.setEffectiveWeight(w); }
+      else if (a.isScheduled()) a.stop();
+    }
+  }
   const hips = B('hips'), hipsRest = hips?.position.clone();
   const fixQ = new THREE.Quaternion(), fixE = new THREE.Euler();
   const lookQ = new THREE.Quaternion(), e = new THREE.Euler();
@@ -188,10 +208,12 @@ function makeVrmRig(vrm, clips = []) {
         if (s.emotion !== lastEmotion) { spent.delete(s.emotion); lastEmotion = s.emotion; }
         const want = chooseClip(s, actions, spent);
         if (want !== current && actions[want]) {
-          actions[want].reset().fadeIn(0.35).play();
-          actions[current]?.fadeOut(0.35);
+          // A clip that is still fading out keeps its place in time instead of snapping back to frame 0.
+          const a = actions[want];
+          if (!a.isScheduled() || a.paused || !a.enabled) { a.reset(); a.play(); }
           current = want;
         }
+        blendWeights(dt);
         mixer.update(dt);
         // Keep her standing on the same spot: cancel the clip's sideways hip drift.
         if (hips && hipsRest) { hips.position.x = hipsRest.x; hips.position.z = hipsRest.z; }
