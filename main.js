@@ -278,6 +278,22 @@ ipcMain.handle('hop-down', () => {
   return hopTo(b.x + W / 2, workArea.y + workArea.height - (H - FEET), 650, null);
 });
 ipcMain.handle('perched', () => !!perch);
+// Let go mid-air: fall straight down onto the taskbar (accelerating, no arc). Resolves true if she fell at all.
+ipcMain.handle('fall', () => {
+  const b = win.getBounds();
+  const { workArea } = screen.getDisplayMatching(b);
+  const toY = workArea.y + workArea.height - H;
+  perch = null;
+  if (toY - b.y < 12) return false;
+  const ms = Math.min(700, 160 + Math.sqrt(toY - b.y) * 14), t0 = Date.now();
+  return new Promise((resolve) => {
+    const iv = setInterval(() => {
+      const k = Math.min(1, (Date.now() - t0) / ms);
+      win.setPosition(b.x, Math.round(b.y + (toY - b.y) * k * k));
+      if (k >= 1) { clearInterval(iv); resolve(true); }
+    }, 16);
+  });
+});
 
 // Harmless pranks. Each checks what's in front first; none types, clicks or closes anything.
 ipcMain.handle('mischief', async (_e, kind) => {
