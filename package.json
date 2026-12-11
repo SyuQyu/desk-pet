@@ -5,6 +5,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "test": "node scripts/run-tests.js",
+    "check": "node scripts/check.js",
     "get-models": "node scripts/get-models.js",
     "dist": "electron-builder --win nsis --publish never --config electron-builder.personal.js",
     "dist:public": "electron-builder --win nsis --publish never",
