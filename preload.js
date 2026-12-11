@@ -24,5 +24,6 @@ contextBridge.exposeInMainWorld('pet', {
   onWaSay: (fn) => ipcRenderer.on('wa-say', (_e, t) => fn(t)),
   onRemind: (fn) => ipcRenderer.on('remind', (_e, t) => fn(t)),
   onNudge: (fn) => ipcRenderer.on('nudge', (_e, t) => fn(t)),
+  onBriefing: (fn) => ipcRenderer.on('briefing', (_e, b) => fn(b)),
   onSelftestChat: (fn) => ipcRenderer.on('selftest-chat', (_e, t) => fn(t)),
 });

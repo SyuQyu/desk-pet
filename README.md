@@ -59,7 +59,8 @@ or emotion (`sad.fbx`, `shy.fbx`, `thinking.fbx` ...) is picked up too. Without 
 - She climbs onto the window you're using, and now and then pulls a prank: switches your browser tab,
   tugs a window toward her, or borrows the mouse pointer. Never in fullscreen; turn it down in Settings.
 - **Tray → Settings…** for character, personality, voice (with a sample button), wake word, roaming,
-  mischief, sleep time, AI models and keys.
+  mischief, sleep time, morning briefing, AI models and keys.
+- **Every morning** she tells you the weather, reminders and unread WhatsApp ("briefing dong" for it any time).
 
 ### WhatsApp (optional)
 Settings → WhatsApp → **Connect WhatsApp**, then scan the QR from your phone (Linked devices). Uses
@@ -101,6 +102,26 @@ something, in character, after 3 hours of gaming, after 2 hours at the screen wi
 (past 00:30, or later if you're usually up later), or when your usual work app isn't open yet in the morning
 (she offers to open it and waits for your yes). At most one nudge per 45 minutes and four a day.
 
+### Morning briefing (`briefing.js`)
+The first time you're at the PC each day (any input, after 05:00 by default) she wakes up, waves and gives you a
+short spoken summary: the date and a greeting for the time of day, the weather for your city, today's
+reminders, unread WhatsApp (count and who from, when connected), and your habits if Learning is on. The chat
+model turns those facts into 2-4 sentences in character, in the language you talk to her in (or the one you
+pick); without an OpenRouter key she reads a plain template. Ask any time with **"Hana, briefing dong"**,
+**"what's my day?"** or **"hari ini ada apa?"**. Settings → Morning briefing: on/off, the hour, the city and the
+language, plus *Brief me now*. Weather comes from [Open-Meteo](https://open-meteo.com) (free, no account; only
+the city name is sent). The last briefed date is kept in `data/briefing.json`.
+
+Each part is a section, skipped quietly when it has nothing to say. Another module can add one without editing
+`briefing.js`:
+
+```js
+require('./briefing').registerSection('calendar', async ({ lang, now }) => 'Calendar: 10:00 design review.');
+```
+
+A section returns a plain English fact (the AI rewords it) or `{ text, en, id }` with ready-made lines for the
+template, or `null` to stay out. `calendar` is reserved for a Google Calendar module.
+
 ### PC actions (`actions.js`)
 Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",
 "search lofi on youtube", "open github.com". With a key the AI also handles free-form requests
@@ -124,6 +145,8 @@ snapshots Settings; `PET_SELFTEST_JS="…"` runs a line in it first (scroll to a
 `node scripts/test-habits.js` checks habits on a fake clock (off = nothing stored, ignore list, no titles,
 30-day cleanup, every nudge, rate limits, the profile). `PET_SELFTEST_NUDGE=games|lateNight|stretch|morningApp`
 plays one of those fake-clock runs on the real pet.
+`PET_SELFTEST_BRIEFING=1` lets the daily briefing fire during a self-test as if you were at the PC: write
+`{"lastDate":"2000-01-01"}` to `data/briefing.json` first, and give it `PET_SELFTEST_MS=30000` to finish speaking.
 
 ## Roadmap
 1. ✅ 3D pet window (transparent, drag, look-at-cursor, blink, poke, tray)
@@ -134,6 +157,7 @@ plays one of those fake-clock runs on the real pet.
 6. ✅ Settings window, wake word (answers only when called by name), roaming onto windows, mischief
 7. ✅ Long-term memory of facts about you (local, with a Settings list to delete them)
 8. ✅ Learning from your habits (local, opt-in): profile, nudges, Settings to see or delete the data
+9. ✅ Morning briefing: date, weather, reminders, WhatsApp, habits, pluggable sections (calendar next)
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)

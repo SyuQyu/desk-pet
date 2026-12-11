@@ -121,5 +121,11 @@
     "threshold": 0.03
   },
   "roam": true,
-  "mischief": "sometimes"
+  "mischief": "sometimes",
+  "briefing": {
+    "enabled": true,
+    "time": "05:00",
+    "city": "",
+    "language": "auto"
+  }
 }

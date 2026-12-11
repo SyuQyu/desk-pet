@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('settings', {
   waConnect: () => ipcRenderer.invoke('wa-connect'),
   waLogout: () => ipcRenderer.invoke('wa-logout'),
   onWaState: (fn) => ipcRenderer.on('wa-state', (_e, s) => fn(s)),
+  briefingNow: () => ipcRenderer.invoke('briefing-now'),
   openLink: (url) => ipcRenderer.invoke('settings-open-link', url),
   memoryList: () => ipcRenderer.invoke('memory-list'),
   memoryDelete: (id) => ipcRenderer.invoke('memory-delete', id),
