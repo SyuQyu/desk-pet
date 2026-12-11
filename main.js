@@ -34,7 +34,7 @@ const MODELS_DIR = path.join(USER_DIR, 'models');
 // Active character settings merged over the shared ones (name, personality, lines, hello).
 const active = () => ({ ...config, ...config.characters[config.character], characterKey: config.character });
 const modelsDir = () => path.join(MODELS_DIR, config.character);
-const W = 320, H = 500;
+const W = 320, H = 580; // the top 190 px are clear air for the speech bubble
 const HOTKEY = config.chatHotkey || 'Control+Alt+H';
 const VOICE_HOTKEY = config.voiceHotkey || 'Control+Alt+Space';
 
@@ -314,7 +314,7 @@ ipcMain.on('drag', (_e, { dx, dy }) => {
 });
 // Walking: move sideways, stay inside the screen the pet is on. Returns -1/1 when an edge is hit.
 // ---------- roaming: walking, hopping onto window tops, mischief ----------
-const FEET = H * 0.9; // her feet are 10% above the window's bottom edge
+const FEET = H - 50; // her feet are 50 px above the window's bottom edge
 let perch = null;     // { minX, maxX } in DIP while standing on another window's title bar
 
 ipcMain.handle('walk', (_e, dx) => {

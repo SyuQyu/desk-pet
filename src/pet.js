@@ -55,11 +55,11 @@ function frameModel(obj, targetHeight = 1.6, anchor = null) {
     const p = anchor.getWorldPosition(new THREE.Vector3());
     obj.position.x -= p.x; obj.position.z -= p.z;
   }
-  // Character fills 68% of the window height, feet 10% up from the bottom,
-  // leaving the top ~22% clear for the speech bubble.
-  const h = targetHeight, visible = h / 0.68;
+  // Character is 340 px tall with feet 50 px above the window bottom; the rest above is room for the bubble.
+  const H = innerHeight || 580, m = 50 / H;
+  const h = targetHeight, visible = h / (340 / H);
   const dist = visible / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const cy = visible * 0.4;
+  const cy = visible * (0.5 - m);
   camera.position.set(0, cy + h * 0.05, dist);
   camera.lookAt(0, cy, 0);
 }
@@ -589,13 +589,15 @@ function say(text, { ms, typewriter = true, thinking = false, cps } = {}) {
   bubbleEl.classList.remove('dots', 'listening');
   bubbleEl.classList.add('show');
   const hold = ms ?? 2500 + text.length * (cps ? 1000 / cps : 55);
-  if (!typewriter) { textEl.textContent = text; S.talking = false; }
+  textEl.classList.remove('more');
+  if (!typewriter) { textEl.textContent = text; S.talking = false; requestAnimationFrame(() => { textEl.scrollTop = textEl.scrollHeight; textEl.classList.toggle('more', textEl.scrollTop > 0); }); }
   else {
     let i = 0; textEl.textContent = ''; S.talking = true;
     const step = Math.max(1, Math.round(((cps ?? 57) * 35) / 1000));
     typeTimer = setInterval(() => {
       i += step; textEl.textContent = text.slice(0, i);
       textEl.scrollTop = textEl.scrollHeight;
+      textEl.classList.toggle('more', textEl.scrollTop > 0);
       if (i >= text.length) { clearInterval(typeTimer); S.talking = false; }
     }, 35);
   }
