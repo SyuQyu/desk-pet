@@ -673,6 +673,13 @@ window.pet.onRemind(async (text) => {
   if (S.speak) await speak(`Hey! ${text}`); else say(`Hey! ${text}`, { ms: 12000 });
 });
 
+// Habit nudges (habits.js): a gentle line, no alarm-style hop.
+window.pet.onNudge(async (text) => {
+  if (S.mode === 'sleep') setMode('idle');
+  setEmotion('shy', 4);
+  if (S.speak) await speak(text).catch(() => say(text, { ms: 10000 })); else say(text, { ms: 10000 });
+});
+
 window.pet.onSelftestChat(async (t) => {
   if (!t.startsWith('!say ')) { openChat(); send(t); return; }
   let peak = 0; const iv = setInterval(() => (peak = Math.max(peak, S.mouthOpen)), 30);

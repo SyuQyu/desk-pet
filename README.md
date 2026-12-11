@@ -79,6 +79,28 @@ matter for what you just said go into her prompt. You can also say **"inget ya, 
 button, a *Forget everything* button and an on/off switch. Facts live only in `data/memory.json` on your
 computer, shared by both characters (they're about you, not about her).
 
+### Learning your habits (`habits.js`, opt-in, off by default)
+Turn it on in Settings → Learning. Every 30 seconds she looks at the window in front and appends one line to
+`data/habits/<day>.jsonl` (a day runs 04:00 to 04:00):
+
+```json
+{"t":"14:03:30","p":"code","c":"work"}
+```
+
+That is all that is stored: the clock time, the process name and a rough category (work, browsing, games, chat,
+media, other). Window titles are read only to skip ignored windows and to tell YouTube from other browsing; they
+are never written down. Nothing is recorded while you're away (5+ min without input), for her own window, or for
+anything matching `learning.ignoreWindowsMatching` in `config.json` (bank, password managers, Incognito/InPrivate
+by default; matched against process name and title). Files older than 30 days are deleted, nothing leaves your
+computer, and Settings has **See my data** (opens the folder) and **Delete my data**.
+
+From those files she builds a small profile: when you usually start and stop, your main apps in the morning,
+afternoon, evening and after midnight, long sessions without a break, and the work app you open first on
+weekday mornings. Ask **"kamu tau kebiasaan aku apa?"** to hear it. With *Let her nudge me* on she also says
+something, in character, after 3 hours of gaming, after 2 hours at the screen without a break, late at night
+(past 00:30, or later if you're usually up later), or when your usual work app isn't open yet in the morning
+(she offers to open it and waits for your yes). At most one nudge per 45 minutes and four a day.
+
 ### PC actions (`actions.js`)
 Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",
 "search lofi on youtube", "open github.com". With a key the AI also handles free-form requests
@@ -99,6 +121,9 @@ For an unrigged `.glb`, `tools/` has Blender scripts to auto-rig it with Mixamo 
 `PET_SELFTEST=snap.png npm start` saves a snapshot and quits. Add `PET_SELFTEST_CHAT="hi"` to send a message,
 `PET_CHARACTER=male`, `PET_NOWALK=1`, `PET_NOSLEEP=1` to pin things down. `PET_SELFTEST_SETTINGS=s.png`
 snapshots Settings; `PET_SELFTEST_JS="…"` runs a line in it first (scroll to a section, click a button).
+`node scripts/test-habits.js` checks habits on a fake clock (off = nothing stored, ignore list, no titles,
+30-day cleanup, every nudge, rate limits, the profile). `PET_SELFTEST_NUDGE=games|lateNight|stretch|morningApp`
+plays one of those fake-clock runs on the real pet.
 
 ## Roadmap
 1. ✅ 3D pet window (transparent, drag, look-at-cursor, blink, poke, tray)
@@ -108,7 +133,7 @@ snapshots Settings; `PET_SELFTEST_JS="…"` runs a line in it first (scroll to a
 5. ✅ PC actions with allowlisted tools and confirmations
 6. ✅ Settings window, wake word (answers only when called by name), roaming onto windows, mischief
 7. ✅ Long-term memory of facts about you (local, with a Settings list to delete them)
-8. Learning from your habits (local, opt-in)
+8. ✅ Learning from your habits (local, opt-in): profile, nudges, Settings to see or delete the data
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)

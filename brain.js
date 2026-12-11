@@ -104,7 +104,7 @@ async function narrate(userText, result, key) {
         { role: 'system', content: systemPrompt(userText) },
         ...history.slice(-6),
         { role: 'user', content: userText },
-        { role: 'system', content: `You just ran the action. Result: "${result}". Tell the user in one short in-character sentence.` },
+        { role: 'system', content: `You just ran the action. Result: "${result}". Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}.` },
       ], key);
       if (msg.content) return parse(msg.content);
     } catch (err) { console.error('[brain]', err.message); }
