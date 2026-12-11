@@ -160,7 +160,7 @@ How it behaves:
 - Anything that would ask Yes/No on the PC (close app, lock, power, WhatsApp send, …) asks with **Yes / No
   buttons in Discord** instead. No answer within 60 s = no.
 - **Let her control the PC from Discord** (on by default) turns apps, sites, media keys, close/lock/power on or
-  off for Discord in one go. **Let her look at my screen from Discord** is off by default.
+  off for Discord in one go. **Let her look at my screen from Discord** (also covers reading the PC clipboard) is off by default.
 - A timer you set from Discord ("ingetin aku 2 menit lagi minum") rings on the PC **and** comes as a DM. With
   **DM me reminders while I'm away** on, timers set on the PC and meeting reminders also come as a DM once
   nobody has touched the PC for N minutes (default 10).

@@ -132,3 +132,12 @@ test('away DMs only when idle long enough, and long text is split', async () => 
   assert.equal(discord.notifyAway('x'), false);
   assert.ok(t.split('a '.repeat(3000)).every((p) => p.length <= 1900));
 });
+
+test('from Discord, the clipboard helper is blocked with screen look, and Spotify counts as PC control', async () => {
+  reset({ ownerId: '1', allowPc: false, allowLook: false });
+  await t.handleMessage(dmFrom('1', 'x'));
+  const ctx = chats[0].ctx;
+  assert.match(ctx.blockTool('spotify_play'), /turned off/);
+  assert.equal(ctx.blockTool('spotify_now_playing'), null);
+  assert.match(ctx.blockTool('look_at_screen'), /turned off/);
+});

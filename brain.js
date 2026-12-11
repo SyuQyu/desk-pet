@@ -200,6 +200,13 @@ async function chatTurn(userText, ctx, stream) {
   // checked for secrets first, on the cheap tool model (clipboard.js).
   const clip = clipboard.parseRequest(userText);
   if (clip) {
+    // From Discord, reading the PC's clipboard counts as looking at the screen (off unless allowed, discord.js).
+    const blocked = ctx?.blockTool?.('look_at_screen') && 'Failed: reading the PC clipboard from Discord is turned off (Settings → Discord → look at my screen).';
+    if (blocked) {
+      const reply = { ...(await narrate(userText, blocked, key, ctx)), action: 'clipboard', result: blocked };
+      remember(userText, reply);
+      return reply;
+    }
     const reply = await clipboard.run({ ...clip, lang: clipboard.commandLang(userText) }, ctx, { cfg });
     if (!reply.error) remember(userText, reply);
     return reply;
