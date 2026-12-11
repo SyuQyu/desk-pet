@@ -672,6 +672,13 @@ window.pet.onRemind(async (text) => {
   setEmotion('surprised', 3); hopT = 1;
   if (S.speak) await speak(`Hey! ${text}`); else say(`Hey! ${text}`, { ms: 12000 });
 });
+// Morning briefing (briefing.js): wake up, wave, and say it.
+window.pet.onBriefing?.(async ({ emotion, text, lang }) => {
+  if (S.mode === 'sleep') setMode('idle');
+  hideBubble(); setMode('wave', 2); setEmotion(emotion || 'happy', 10); hopT = 1;
+  console.log('[briefing]', text);
+  if (S.speak) await speak(text, lang, { ms: 15000 }).catch(() => say(text, { ms: 15000 })); else say(text, { ms: 15000 });
+});
 
 // Habit nudges (habits.js): a gentle line, no alarm-style hop.
 window.pet.onNudge(async (text) => {

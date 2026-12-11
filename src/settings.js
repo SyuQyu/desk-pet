@@ -67,6 +67,9 @@ async function load() {
   $('waGroups').checked = w.ignoreGroups !== false;
   $('waAuto').value = (w.autoReply || []).join(', ');
   showWa(await window.settings.waState());
+  const br = { enabled: true, time: '05:00', city: '', language: 'auto', ...(cfg.briefing || {}) };
+  $('brEnabled').checked = br.enabled !== false;
+  $('brTime').value = br.time; $('brCity').value = br.city; $('brLang').value = br.language;
   $('mischief').value = cfg.mischief || 'sometimes';
   $('learnOn').checked = !!cfg.learning?.enabled;
   $('learnNudges').checked = cfg.learning?.nudges !== false;
@@ -108,6 +111,7 @@ $('save').addEventListener('click', async () => {
       autoReply: $('waAuto').value.split(',').map((s) => s.trim()).filter(Boolean) },
     mischief: $('mischief').value,
     learning: { ...(cfg.learning || {}), enabled: $('learnOn').checked, nudges: $('learnNudges').checked },
+    briefing: { enabled: $('brEnabled').checked, time: $('brTime').value || '05:00', city: $('brCity').value.trim(), language: $('brLang').value },
     sleepAfterSec: sleepMin * 60,
     ai: { ...(cfg.ai || {}), chatModel: $('chatModel').value.trim() || cfg.ai.chatModel, toolModel: $('toolModel').value.trim() || cfg.ai.toolModel },
   };
@@ -186,6 +190,14 @@ $('habitsDelete').addEventListener('click', async () => {
   const r = await window.settings.habitsDelete();
   b.textContent = 'Delete my data';
   $('habitsMsg').textContent = r.deleted ? `Deleted ${r.deleted} file${r.deleted === 1 ? '' : 's'}. She has forgotten your habits.` : 'Nothing to delete.';
+});
+
+// Runs the briefing with the settings already saved; the pet says it.
+$('brNow').addEventListener('click', async () => {
+  const btn = $('brNow'); btn.disabled = true; btn.textContent = 'Gathering…';
+  try { const r = await window.settings.briefingNow(); $('status').textContent = r.text ? 'She is telling you now.' : 'Nothing to say.'; }
+  catch (err) { $('status').textContent = `Briefing failed: ${err.message}`; }
+  finally { btn.disabled = false; btn.textContent = 'Brief me now'; }
 });
 
 load();

@@ -166,6 +166,7 @@ const TOOLS = {
       const m = Number(minutes);
       if (!(m >= 0.1 && m <= 600)) return 'Timer must be between 0.1 and 600 minutes.';
       setTimeout(() => ctx.remind(String(message || 'Time is up!')), m * 60000);
+      require('./briefing').noteReminder(Date.now() + m * 60000, message); // so the briefing can mention it
       return `Timer set for ${m} minutes: ${message}.`;
     },
   },
@@ -193,6 +194,11 @@ const TOOLS = {
     description: 'Summarize what you have learned about the user\'s PC habits (usual start/stop time, main apps by time of day, long sessions). Use when they ask what you know about their habits or routine.',
     params: {},
     async run() { return habits.summary(); },
+  },
+  daily_briefing: {
+    description: "Give the user their daily briefing: date, weather, today's reminders, calendar, unread WhatsApp. Use for \"what's my day\", \"briefing dong\".",
+    params: {},
+    async run() { const r = await require('./briefing').run(); return `Briefing (tell the user this): ${r.text}`; },
   },
   close_app: {
     description: 'Close (quit) a running application. Unsaved work may be lost, so the user is asked first.',

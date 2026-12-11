@@ -87,7 +87,7 @@ async function callModel(model, messages, key, tools, opts = {}) {
 }
 
 // Words that suggest the user wants the PC to do something → use the tool-capable model.
-const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me)\b/i;
+const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal)\b/i;
 
 const DONE_LINES = {
   ok: ['Hmph. Done. {r}', 'There. {r} Not that I did it for you.', 'Fine, fine. {r}'],

@@ -12,6 +12,7 @@ const wa = require('./whatsapp');
 const voice = require('./voice');
 const habits = require('./habits');
 const actions = require('./actions');
+const briefing = require('./briefing');
 
 // Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
 // (the install folder is read-only). From source: everything stays in the project folder.
@@ -344,7 +345,35 @@ ipcMain.on('confirm-reply', (_e, id, yes) => {
   const r = pendingConfirms.get(id);
   if (r) { pendingConfirms.delete(id); r(!!yes); }
 });
-ipcMain.handle('chat', (_e, text) => brain.chat(text, actionCtx));
+ipcMain.handle('chat', (_e, text) => (briefing.isRequest(text) ? briefingReply() : brain.chat(text, actionCtx)));
+
+// ---------- morning briefing (briefing.js) ----------
+// On demand ("Hana, briefing dong") it answers the chat; the daily one is pushed to the pet.
+async function briefingReply() { const r = await briefing.run(); return { emotion: r.emotion, text: r.text, model: r.model || 'briefing', action: 'briefing' }; }
+function startBriefing() {
+  if (process.env.PET_SELFTEST && !process.env.PET_SELFTEST_BRIEFING) return;
+  briefing.startScheduler({
+    idleSeconds: () => (process.env.PET_SELFTEST_BRIEFING ? 0 : powerMonitor.getSystemIdleTime()),
+    deliver: (r) => { if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('briefing', { emotion: r.emotion, text: r.text, lang: r.lang }); } },
+  });
+}
+// Optional section from habits.js (only when Learning is on and there are a few days of data).
+briefing.registerSection('habits', async () => {
+  if (!habits.enabled()) return null;
+  const pr = habits.buildProfile();
+  if (!pr || pr.days < 2) return null;
+  // habits counts minutes from 04:00 (its day boundary)
+  const hhmm = (m) => { if (!Number.isFinite(m)) return null; const a = (Math.round(m) + 240) % 1440; return `${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`; };
+  const bits = [];
+  if (hhmm(pr.usualStart)) bits.push(`usually starts the PC day around ${hhmm(pr.usualStart)}`);
+  if (pr.morningApp) bits.push(`usually opens ${pr.morningApp.replace(/\.exe$/i, '')} first on weekday mornings`);
+  return bits.length ? `Habits: the user ${bits.join(' and ')}.` : null;
+});
+ipcMain.handle('briefing-now', async () => {
+  const r = await briefing.run();
+  if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('briefing', { emotion: r.emotion, text: r.text, lang: r.lang }); }
+  return { text: r.text };
+});
 
 // ---------- habits (opt-in learning, see habits.js) ----------
 function startHabits() {
@@ -426,11 +455,13 @@ app.whenReady().then(() => {
   brain.init(active(), USER_DIR);
   voice.init(active());
   if (!process.env.PET_SELFTEST) startHabits();
+  briefing.init({ getConfig: active, userDir: USER_DIR, brain, whatsapp: wa });
   // Allow the microphone for our own page only.
   const { session } = require('electron');
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && wc === win?.webContents));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => perm === 'media' && wc === win?.webContents);
   createWindow(); createTray();
+  win.webContents.once('did-finish-load', () => setTimeout(startBriefing, 6000));
   // First run of the installed app: no keys yet, so show Settings where they can be pasted.
   if (app.isPackaged && !process.env.PET_SELFTEST && !process.env.OPENROUTER_API_KEY && !fs.existsSync(ENV_FILE)) openSettings();
   globalShortcut.register(HOTKEY, openChat);
