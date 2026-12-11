@@ -160,7 +160,7 @@ function remoteCtx(ch, c) {
     remind: (text) => { h.petRemind(text); dm(`⏰ ${text}`).catch((err) => console.error('[discord] remind', err.message)); },
     status() {},
     focus: h.focus,
-    blockTool: (name) => blockReason(name), // read live, so a Settings change counts at once
+    blockTool: (name) => h.blockTool?.(name) || blockReason(name), // read live, so a Settings change counts at once
   };
 }
 function blockReason(name, c = cfg()) {
@@ -210,6 +210,22 @@ async function dm(text) {
   return true;
 }
 
+// Yes/No in the owner's DM without a message to answer (server mode: WhatsApp reply drafts). False if not paired.
+async function askOwner(text, ms) {
+  const c = cfg();
+  if (!client || state.status !== 'ready' || !c.ownerId) return false;
+  const user = await client.users.fetch(c.ownerId);
+  return ask(await user.createDM(), text, ms);
+}
+// A file (the WhatsApp QR in server mode) to the owner.
+async function dmFile(text, buffer, name) {
+  const c = cfg();
+  if (!client || state.status !== 'ready' || !c.ownerId) return false;
+  const user = await client.users.fetch(c.ownerId);
+  await user.send({ content: text, files: [{ attachment: buffer, name }] });
+  return true;
+}
+
 // Reminders, timers and calendar reminders from the PC: also a DM when the user has been away a while.
 function notifyAway(text) {
   const c = cfg();
@@ -233,6 +249,6 @@ function split(text, max = 1900) {
 }
 
 module.exports = {
-  start, stop, restart, unpair, dm, notifyAway, getState: publicState, blockReason, PC_TOOLS, DEFAULTS,
+  start, stop, restart, unpair, dm, askOwner, dmFile, notifyAway, getState: publicState, blockReason, PC_TOOLS, DEFAULTS,
   _test: { handleMessage, handleInteraction, ask, split, setHooks: (x) => { h = { ...h, ...x }; }, setReady: (c) => { client = c; state.status = 'ready'; }, pairing: () => pairing },
 };

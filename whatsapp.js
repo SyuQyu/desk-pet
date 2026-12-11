@@ -6,6 +6,8 @@ const path = require('path');
 const QRCode = require('qrcode');
 
 const BROWSERS = [
+  process.env.CHROME_PATH || '',
+  '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
   path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe'),
@@ -24,12 +26,12 @@ async function start(userDir, on) {
   handlers = { ...handlers, ...on };
   if (client) return state;
   readyAt = Infinity;
-  const exe = BROWSERS.find((p) => fs.existsSync(p));
+  const exe = BROWSERS.find((p) => p && fs.existsSync(p));
   if (!exe) { setState({ status: 'error', error: 'Chrome or Edge is needed for WhatsApp.' }); return state; }
   const { Client, LocalAuth } = require('whatsapp-web.js');
   client = new Client({
     authStrategy: new LocalAuth({ dataPath: path.join(userDir, 'wa-session') }),
-    puppeteer: { executablePath: exe, headless: true, args: ['--no-sandbox', '--disable-gpu'] },
+    puppeteer: { executablePath: exe, headless: true, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'] },
   });
   setState({ status: 'starting', qr: null, error: null });
   client.on('qr', async (qr) => setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 260 }) }));
