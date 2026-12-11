@@ -93,7 +93,12 @@ instead of sitting, hops procedurally, and so on); without any clips she uses si
 - She climbs onto the window you're using, and now and then pulls a prank: switches your browser tab,
   tugs a window toward her, or borrows the mouse pointer. Never in fullscreen; turn it down in Settings.
 - **Tray → Settings…** for character, personality, voice (with a sample button), wake word, roaming,
-  mischief, sleep time, morning briefing, AI models and keys.
+  mischief, sleep time, performance, morning briefing, AI models and keys.
+- **Light on your PC.** She is drawn at full speed (30 fps) only while she moves: walking, talking, a gesture,
+  being dragged, turning to the cursor. Standing still she drops to 15 fps, asleep to 5, and nothing is drawn
+  while she's hidden from the tray or a fullscreen game/video is in front (unless she's talking). Settings →
+  **Performance**: *Smooth* (always 30 fps, full resolution), *Balanced* (default), *Battery saver* (24/10/4 fps,
+  no anti-aliasing). On a laptop running on battery, Balanced switches to Battery saver by itself.
 - **Every morning** she tells you the weather, reminders and unread WhatsApp ("briefing dong" for it any time).
 
 ### Wake word
@@ -290,6 +295,9 @@ incoming WhatsApp messages.
 (for testing the screen look: focus a window with an error, then `PET_SELFTEST_CHAT="ini error apa?"`).
 `PET_SELFTEST_WAKE="a.wav;b.wav"` plays 16 kHz mono WAVs through the wake word instead of the microphone
 (make them with Edge TTS and `ffmpeg -i x.mp3 -ar 16000 -ac 1 x.wav`) and logs what was heard and what went to Groq.
+`PET_PERF_LOG=1` logs the frames drawn per second every 5 s; `PET_METRICS=cpu.csv` writes every process's CPU %
+(`app.getAppMetrics()`, a share of all cores) each second, and `PET_METRICS_HIDE=4000` hides her after 4 s.
+`PET_SELFTEST_MODE=talk` pins her talking.
 `PET_SELFTEST_BRIEFING=1` lets the daily briefing fire during a self-test as if you were at the PC: write
 `{"lastDate":"2000-01-01"}` to `data/briefing.json` first, and give it `PET_SELFTEST_MS=30000` to finish speaking.
 

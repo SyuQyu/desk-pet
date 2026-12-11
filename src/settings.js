@@ -85,6 +85,7 @@ async function load() {
   $('gHide').value = (cfg.google?.mailHide || []).join(', ');
   showGoogle(await window.settings.googleState());
   $('mischief').value = cfg.mischief || 'sometimes';
+  $('perf').value = cfg.performance || 'balanced';
   $('learnOn').checked = !!cfg.learning?.enabled;
   $('learnNudges').checked = cfg.learning?.nudges !== false;
   const f = { ...FOCUS_DEFAULTS, ...(cfg.focus || {}) };
@@ -132,6 +133,7 @@ $('save').addEventListener('click', async () => {
     google: { mailPrivacy: $('gPrivacy').checked, mailHide: $('gHide').value.split(',').map((x) => x.trim()).filter(Boolean),
       reminders: $('gRemind').checked, remindMinutes: Math.min(60, Math.max(1, Number($('gRemindMin').value) || 10)) },
     mischief: $('mischief').value,
+    performance: $('perf').value,
     learning: { ...(cfg.learning || {}), enabled: $('learnOn').checked, nudges: $('learnNudges').checked },
     briefing: { enabled: $('brEnabled').checked, time: $('brTime').value || '05:00', city: $('brCity').value.trim(), language: $('brLang').value },
     focus: { minutes: num('focusMin', 1, 180, 25), shortBreak: num('focusShort', 1, 60, 5), longBreak: num('focusLong', 1, 90, 15),

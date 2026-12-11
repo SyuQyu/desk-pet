@@ -160,6 +160,15 @@
     </select>
     <span class="hint">Switches your browser tab, tugs a window toward her, or borrows the mouse pointer while
       you're not moving it. Never in fullscreen, never types, clicks or closes anything.</span></label>
+  <label><span class="lab">Performance</span>
+    <select id="perf">
+      <option value="smooth">Smooth (always full frame rate, sharpest)</option>
+      <option value="balanced">Balanced (slows down while she stands still)</option>
+      <option value="battery">Battery saver (lowest CPU/GPU)</option>
+    </select>
+    <span class="hint">Balanced draws her at full speed only while she moves, slower while she stands or sleeps,
+      and not at all while she's hidden or a fullscreen app is in front. On a laptop running on battery,
+      Balanced switches to Battery saver by itself.</span></label>
   <label class="check"><input type="checkbox" id="autoStart" /><span><span class="lab">Start with Windows</span></span></label>
   <label><span class="lab">Fall asleep after (minutes of no input)</span><input type="number" id="sleepMin" min="1" max="120" step="1" /></label>
 
