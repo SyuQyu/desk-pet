@@ -108,6 +108,9 @@ async function load() {
   $('gPrivacy').checked = cfg.google?.mailPrivacy !== false;
   $('gHide').value = (cfg.google?.mailHide || []).join(', ');
   showGoogle(await window.settings.googleState());
+  $('spFocus').checked = !!cfg.spotify?.focusMusic;
+  $('spFocusList').value = cfg.spotify?.focusPlaylist || '';
+  showSpotify(await window.settings.spotifyState());
   $('mischief').value = cfg.mischief || 'sometimes';
   $('perf').value = cfg.performance || 'balanced';
   $('learnOn').checked = !!cfg.learning?.enabled;
@@ -156,6 +159,7 @@ $('save').addEventListener('click', async () => {
       autoReply: $('waAuto').value.split(',').map((s) => s.trim()).filter(Boolean) },
     google: { mailPrivacy: $('gPrivacy').checked, mailHide: $('gHide').value.split(',').map((x) => x.trim()).filter(Boolean),
       reminders: $('gRemind').checked, remindMinutes: Math.min(60, Math.max(1, Number($('gRemindMin').value) || 10)) },
+    spotify: { focusMusic: $('spFocus').checked, focusPlaylist: $('spFocusList').value.trim() },
     mischief: $('mischief').value,
     performance: $('perf').value,
     learning: { ...(cfg.learning || {}), enabled: $('learnOn').checked, nudges: $('learnNudges').checked },
@@ -274,6 +278,30 @@ $('gConnect').addEventListener('click', async () => {
   }
 });
 $('gDisconnect').addEventListener('click', async () => showGoogle(await window.settings.googleDisconnect()));
+const SP_LABEL = { off: 'not connected', 'no-client': 'paste a client ID first', waiting: 'finish in your browser…',
+  connected: 'connected', expired: 'login expired, connect again', error: 'error' };
+function showSpotify(s) {
+  const plan = s.product ? ` (${s.product === 'premium' ? 'Premium' : 'Free: media keys for playback'})` : '';
+  $('spStatus').textContent = `· ${SP_LABEL[s.status] || s.status}${s.status === 'connected' && s.name ? ` as ${s.name}` : ''}${s.status === 'connected' ? plan : ''}${s.error ? ` — ${s.error}` : ''}`;
+  $('spStatus').classList.toggle('on', s.status === 'connected');
+  $('spConnect').hidden = s.status === 'connected';
+  $('spConnect').disabled = s.status === 'waiting';
+  $('spDisconnect').hidden = s.status !== 'connected';
+  if (s.redirect) $('spRedirect').textContent = s.redirect;
+}
+window.settings.onSpotifyState(showSpotify);
+$('spConnect').addEventListener('click', async () => {
+  const k = {};
+  document.querySelectorAll('[data-env^="SPOTIFY_"]').forEach((el) => { if (el.value.trim()) k[el.dataset.env] = el.value.trim(); });
+  showSpotify({ status: 'waiting' });
+  const s = await window.settings.spotifyConnect(k);
+  showSpotify(s);
+  if (Object.keys(k).length) {
+    document.querySelectorAll('[data-env^="SPOTIFY_"]').forEach((el) => { el.value = ''; });
+    ({ keys } = await window.settings.load()); showKeys();
+  }
+});
+$('spDisconnect').addEventListener('click', async () => showSpotify(await window.settings.spotifyDisconnect()));
 let version = '';
 function showUpdate(s, info) {
   if (info) version = info.packaged ? info.version : `${info.version} (from source, no updates)`;

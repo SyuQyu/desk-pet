@@ -25,7 +25,7 @@ the two default VRM samples into `%APPDATA%\Desk Pet\models`, and without clips 
 (Settings shows how to add Mixamo clips to `%APPDATA%\Desk Pet\animations`). Wake-word models
 (`models/kws`, Apache 2.0) are in both.
 
-The installed app keeps settings, keys, chat history, memory, habits, Google token and the WhatsApp session in
+The installed app keeps settings, keys, chat history, memory, habits, Google and Spotify tokens and the WhatsApp session in
 `%APPDATA%\Desk Pet`, opens Settings on first run so you can paste your keys, and can start with Windows
 (Settings or tray → Start with Windows). Your own models can go in `%APPDATA%\Desk Pet\models\female|male`.
 A personal build copies its bundled models and clips there on first run, so later updates keep them.
@@ -50,6 +50,7 @@ Copy `.env.example` to `.env` and fill in what you want to use. Keys stay on you
 | `OPENROUTER_API_KEY` | The brain: chat (Hermes 4), PC commands (DeepSeek) and reading your screen when asked (Gemini 2.5 Flash Lite) | Pay per use, cents per day |
 | `GROQ_API_KEY` | The ears: speech-to-text (Whisper) | Free tier |
 | `FISH_API_KEY` | Optional nicer voice (Fish Audio) — otherwise free Edge TTS is used | Free tier (`s3-pro-free`) |
+| `SPOTIFY_CLIENT_ID` | Optional Spotify control, from your own Spotify developer app (see [Spotify](#spotify-spotifyjs-optional)); no secret needed | Free (playback control needs Premium) |
 | `MONID_API_KEY` | Optional TikTok search, summaries, comments and profiles ([Monid](https://app.monid.ai/access/api-keys)) | Free tier (50 lookups/hour, 200/day) |
 
 Without any key she still runs, reacts, and handles simple commands like "open chrome".
@@ -286,6 +287,35 @@ The login is kept in `data/google-token.json` (in `%APPDATA%\Desk Pet` when inst
 by itself. While the app is in "Testing", Google ends the login after 7 days and she asks you to reconnect;
 Audience → **Publish app** stops that. **Disconnect** revokes the login at Google and deletes the file.
 
+### Spotify (`spotify.js`, optional)
+"Puterin lagu yang santai", "play some lofi", "puterin playlist gym", "lagu apa ini?", "skip", "ulang yang tadi",
+"kecilin volume", "volume 30", "simpan lagu ini". Mood words (santai, lofi, semangat, galau, fokus/kerja, tidur,
+romantis, happy, jazz, anime) look for one of **your** playlists with a matching name first, then a Spotify
+playlist; a song or artist name plays that song plus a few close matches. Short commands ("skip", "lagu apa ini",
+"kecilin volume", "simpan lagu ini", "pause musiknya") work without the AI. If nothing is playing anywhere she
+starts the desktop app (`spotify:`) and plays there; she prefers the device named after this PC.
+
+**Without connecting, or on Spotify Free** (Spotify only lets apps control playback for Premium): skip, pause and
+volume use the Windows media keys, "lagu apa ini?" is read from the Spotify window title, and a request to play
+something opens it (or a `spotify:search:` for it) in the app for you to press play. She says so once per run.
+
+Connect it once (about 3 minutes):
+1. [Spotify developer dashboard](https://developer.spotify.com/dashboard) → log in (verify your email if it asks)
+   → **Create app**: name "Desk Pet", any description, Redirect URI exactly `http://127.0.0.1:8974/callback`
+   → **Add**, tick Web API if it asks, accept the terms → **Save**.
+2. Copy the **Client ID** (the secret isn't used: login is PKCE).
+3. Desk Pet: Settings → Spotify → paste it → **Connect Spotify** → **Agree** in the browser.
+
+Permissions asked: read what's playing and your devices, control playback, read your private playlists, save
+songs to Liked Songs. The login is kept in `data/spotify-token.json` (never commit it)
+and refreshed by itself; Spotify's refresh tokens for personal apps last 180 days, then she asks you to
+reconnect. **Disconnect** deletes the file (also remove the app at
+[spotify.com/account/apps](https://www.spotify.com/account/apps/) if you like). Port 8974 busy? Set
+`SPOTIFY_REDIRECT_PORT` in `.env` and register that redirect URI instead.
+
+Settings → Spotify → **Offer music when a focus session starts**: when a Pomodoro starts she asks, then plays your
+**Focus playlist** (one of yours, by name) or a focus playlist.
+
 ### TikTok (optional)
 With a Monid key (Settings → Keys → Monid, or `MONID_API_KEY` in `.env`) she can look things up on TikTok:
 "Hana, cariin video TikTok resep mie viral" (she names the top 3 by title, creator and views), then
@@ -382,6 +412,7 @@ or `PET_SELFTEST_CLIP_MENU=2500` (or press Ctrl+Alt+C) with `PET_SELFTEST_CLIP_P
 11. ✅ Looking at your screen when asked (vision model, private windows refused, keys blacked out by on-device OCR, nothing stored)
 12. ✅ Google Calendar & Gmail, read-only: "besok ada meeting apa?", "ada email penting?", spoken reminders before meetings
 13. ✅ AI cost: every call logged with its cost, a daily cap with a cheaper fallback model, "habis berapa hari ini?"
+14. ✅ Spotify: "puterin lagu yang santai", "lagu apa ini?", skip, volume, save songs; media keys without Premium
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
