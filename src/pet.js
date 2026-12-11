@@ -140,12 +140,19 @@ const MORPH_PATTERNS = {
 
 // Which clip to play: walking/waving/sleeping win; otherwise talk while speaking,
 // then the current emotion's body language, then idle.
-function chooseClip(s, actions) {
+// Emotion clips play a couple of times, then she settles back to idle (no endless head-shaking).
+function chooseClip(s, actions, spent) {
   if (actions[s.mode] && s.mode !== 'listen' && s.mode !== 'idle') return s.mode;
-  if (s.mouthOpen > 0.05 && actions.talk) return 'talk';
-  if (actions[s.emotion]) return s.emotion;
+  if (s.speaking && actions.talk) return 'talk';
+  if (actions[s.emotion] && !spent.has(s.emotion)) return s.emotion;
   return 'idle';
 }
+const WAVE_FIX = Number(cfg.waveFix ?? 0.6);
+const EMOTION_CLIPS = new Set(['happy', 'annoyed', 'sad', 'shy', 'thinking', 'surprised']);
+
+// Small per-clip corrections after retargeting, e.g. Mixamo's wave brings the hand across
+// a slim anime face: swing the upper arm outward. Euler radians in the bone's parent space.
+const CLIP_FIX = { wave: { rightUpperArm: [0, 0, WAVE_FIX] } };
 
 // ---------- rig: VRM ----------
 function makeVrmRig(vrm, clips = []) {
@@ -165,19 +172,36 @@ function makeVrmRig(vrm, clips = []) {
     for (const c of clips) actions[c.name] = mixer.clipAction(c);
     current = actions.idle ? 'idle' : clips[0].name;
     actions[current].play();
+    for (const n of Object.keys(actions)) {
+      if (EMOTION_CLIPS.has(n)) { actions[n].setLoop(THREE.LoopRepeat, 2); actions[n].clampWhenFinished = true; }
+    }
+    mixer.addEventListener('finished', (e) => { if (EMOTION_CLIPS.has(e.action.getClip().name)) spent.add(e.action.getClip().name); });
   }
+  const spent = new Set(); let lastEmotion = 'neutral';
+  const hips = B('hips'), hipsRest = hips?.position.clone();
+  const fixQ = new THREE.Quaternion(), fixE = new THREE.Euler();
   const lookQ = new THREE.Quaternion(), e = new THREE.Euler();
   return {
     hasClip: (m) => !!actions[m],
     pose(s, t, dt) {
       if (mixer) {
-        const want = chooseClip(s, actions);
+        if (s.emotion !== lastEmotion) { spent.delete(s.emotion); lastEmotion = s.emotion; }
+        const want = chooseClip(s, actions, spent);
         if (want !== current && actions[want]) {
           actions[want].reset().fadeIn(0.35).play();
           actions[current]?.fadeOut(0.35);
           current = want;
         }
         mixer.update(dt);
+        // Keep her standing on the same spot: cancel the clip's sideways hip drift.
+        if (hips && hipsRest) { hips.position.x = hipsRest.x; hips.position.z = hipsRest.z; }
+        for (const [clip, fix] of Object.entries(CLIP_FIX)) {
+          const w = actions[clip]?.getEffectiveWeight() || 0;
+          if (w < 0.01) continue;
+          for (const [bone, [x, y, z]] of Object.entries(fix)) {
+            B(bone)?.quaternion.premultiply(fixQ.setFromEuler(fixE.set(x * w, y * w, z * w)));
+          }
+        }
         // Turn the head toward the cursor on top of the clip.
         if (bones.head && s.mode !== 'sleep') {
           bones.head.quaternion.multiply(lookQ.setFromEuler(e.set(s.lookPitch * 0.4, s.lookYaw * 0.6, 0)));
@@ -754,6 +778,12 @@ let nextDecision = now() + 3, walkDir = 1, walkPending = false, zzzShown = false
 const SLEEP_AFTER = cfg.sleepAfterSec ?? 120;
 
 function think(t) {
+  // PET_SELFTEST_MODE=walk | wave | sleep | emotion:annoyed — pin a state for snapshots.
+  if (cfg.selftestMode) {
+    const [k, v] = cfg.selftestMode.split(':');
+    if (k === 'emotion') setEmotion(v, 99); else if (S.mode !== k) setMode(k);
+    return;
+  }
   // Sleep when the user has been away; wake when they come back.
   if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep') {
     setMode('sleep'); S.facing = 0; say('Zzz...', { ms: 0, typewriter: false }); zzzShown = true;
@@ -835,6 +865,7 @@ function tick() {
   const amp = voiceAmplitude();
   S.mouthOpen = currentAudio ? lerp(S.mouthOpen, amp, Math.min(1, dt * 18))
     : S.talking ? Math.abs(Math.sin(t * 16)) * 0.7 : lerp(S.mouthOpen, 0, Math.min(1, dt * 12));
+  S.speaking = !!currentAudio || S.talking;
   rig.pose(S, t, dt);
   renderer.render(scene, camera);
 }

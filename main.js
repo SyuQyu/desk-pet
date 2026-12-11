@@ -127,7 +127,7 @@ function findAnimations() {
   return Object.fromEntries(fs.readdirSync(dir).filter((f) => /\.fbx$/i.test(f))
     .map((f) => [path.basename(f, path.extname(f)).toLowerCase(), pathToFileURL(path.join(dir, f)).href]));
 }
-ipcMain.handle('get-config', () => ({ ...active(), modelUrl: findModel(), animations: findAnimations(), hotkey: HOTKEY }));
+ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), hotkey: HOTKEY }));
 ipcMain.on('set-ignore-mouse', (_e, ignore) => {
   if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(ignore, { forward: true });
 });
@@ -199,10 +199,16 @@ app.whenReady().then(() => {
         else setTimeout(() => win.webContents.send('selftest-chat', t), 1500);
       }
     });
+    // PET_SELFTEST_FRAMES=n : n snapshots, PET_SELFTEST_EVERY ms apart (out-0.png, out-1.png ...).
+    const frames = Number(process.env.PET_SELFTEST_FRAMES || 1), every = Number(process.env.PET_SELFTEST_EVERY || 400);
     setTimeout(async () => {
-      const img = await win.webContents.capturePage();
-      fs.writeFileSync(process.env.PET_SELFTEST, img.toPNG());
-      console.log('snapshot saved', img.getSize());
+      for (let i = 0; i < frames; i++) {
+        const img = await win.webContents.capturePage();
+        const out = frames > 1 ? process.env.PET_SELFTEST.replace(/\.png$/i, `-${i}.png`) : process.env.PET_SELFTEST;
+        fs.writeFileSync(out, img.toPNG());
+        if (i < frames - 1) await new Promise((r) => setTimeout(r, every));
+      }
+      console.log('snapshot saved', frames);
       app.quit();
     }, Number(process.env.PET_SELFTEST_MS || 4000));
   }
