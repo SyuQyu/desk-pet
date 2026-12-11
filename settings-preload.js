@@ -12,4 +12,6 @@ contextBridge.exposeInMainWorld('settings', {
   memoryList: () => ipcRenderer.invoke('memory-list'),
   memoryDelete: (id) => ipcRenderer.invoke('memory-delete', id),
   memoryClear: () => ipcRenderer.invoke('memory-clear'),
+  habitsOpen: () => ipcRenderer.invoke('habits-open'),
+  habitsDelete: () => ipcRenderer.invoke('habits-delete'),
 });

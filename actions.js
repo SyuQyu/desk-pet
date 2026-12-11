@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const wa = require('./whatsapp');
+const habits = require('./habits');
 
 // Apps launched by name: either a Windows "start" target (App Paths / URI) or an exe name for closing.
 const APPS = {
@@ -188,6 +189,11 @@ const TOOLS = {
       return `Sent to ${c.name}.`;
     },
   },
+  habits_summary: {
+    description: 'Summarize what you have learned about the user\'s PC habits (usual start/stop time, main apps by time of day, long sessions). Use when they ask what you know about their habits or routine.',
+    params: {},
+    async run() { return habits.summary(); },
+  },
   close_app: {
     description: 'Close (quit) a running application. Unsaved work may be lost, so the user is asked first.',
     params: { name: { type: 'string' } },
@@ -261,6 +267,7 @@ function quickCommand(text) {
     if (FOLDERS.includes(what) || FOLDER_ALIASES[what]) return { name: 'open_folder', args: { folder: FOLDER_ALIASES[what] || what } };
     return { name: 'open_app', args: { name: what } };
   }
+  if (/\b(kebiasaan|kebiasaanku|habits?|routine|rutinitas)\b/.test(t) && /\b(aku|ku|my|me|i|gue|gw)\b|kebiasaanku/.test(t)) return { name: 'habits_summary', args: {} };
   if ((m = t.match(/^(?:search|cari|cariin|carikan|google)\s+(.+?)\s+(?:on|di)\s+youtube$/)) ||
       (m = t.match(/^youtube\s+(.+)$/))) return { name: 'web_search', args: { query: m[1], site: 'youtube' } };
   if ((m = t.match(/^(?:search|cari|cariin|carikan|google)\s+(.+)$/))) return { name: 'web_search', args: { query: m[1] } };

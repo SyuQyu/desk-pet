@@ -10,6 +10,8 @@ const brain = require('./brain');
 const win32 = require('./win32');
 const wa = require('./whatsapp');
 const voice = require('./voice');
+const habits = require('./habits');
+const actions = require('./actions');
 
 // Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
 // (the install folder is read-only). From source: everything stays in the project folder.
@@ -344,6 +346,22 @@ ipcMain.on('confirm-reply', (_e, id, yes) => {
 });
 ipcMain.handle('chat', (_e, text) => brain.chat(text, actionCtx));
 
+// ---------- habits (opt-in learning, see habits.js) ----------
+function startHabits() {
+  habits.start({
+    dir: path.join(USER_DIR, 'data', 'habits'),
+    getConfig: () => config.learning,
+    foreground: () => win32.foreground(),
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    character: () => config.character,
+    say: (text) => { if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('nudge', text); } },
+    confirm: (text, ms) => actionCtx.confirm(text, ms),
+    openApp: (name) => actions.execute('open_app', { name }, actionCtx),
+  });
+}
+ipcMain.handle('habits-open', () => { const d = habits.folder(); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); });
+ipcMain.handle('habits-delete', () => ({ deleted: habits.deleteAll() }));
+
 // ---------- WhatsApp ----------
 const waCfg = () => ({ enabled: false, notify: true, ignoreGroups: true, autoReply: [], ...(config.whatsapp || {}) });
 const waPending = new Map(); // chatId -> { name, texts[], timer }
@@ -407,6 +425,7 @@ app.whenReady().then(() => {
   if (waCfg().enabled && !process.env.PET_SELFTEST) waStart();
   brain.init(active(), USER_DIR);
   voice.init(active());
+  if (!process.env.PET_SELFTEST) startHabits();
   // Allow the microphone for our own page only.
   const { session } = require('electron');
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && wc === win?.webContents));
@@ -442,6 +461,10 @@ app.whenReady().then(() => {
         if (t.startsWith('!confirm ')) setTimeout(() => actionCtx.confirm(t.slice(9)).then((y) => console.log('[selftest] confirm ->', y)), 1500);
         else setTimeout(() => win.webContents.send('selftest-chat', t), 1500);
       }
+      // PET_SELFTEST_NUDGE=games|lateNight|stretch : run one habits sample on a faked clock/foreground (habits.js).
+      if (process.env.PET_SELFTEST_NUDGE) setTimeout(() => require('./scripts/habits-demo').run(process.env.PET_SELFTEST_NUDGE, {
+        say: (text) => win.webContents.send('nudge', text), character: () => config.character,
+      }).then((r) => console.log('[selftest] nudge ->', JSON.stringify(r))), 1500);
     });
     // PET_SELFTEST_FRAMES=n : n snapshots, PET_SELFTEST_EVERY ms apart (out-0.png, out-1.png ...).
     const frames = Number(process.env.PET_SELFTEST_FRAMES || 1), every = Number(process.env.PET_SELFTEST_EVERY || 400);

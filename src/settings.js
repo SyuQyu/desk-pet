@@ -68,6 +68,8 @@ async function load() {
   $('waAuto').value = (w.autoReply || []).join(', ');
   showWa(await window.settings.waState());
   $('mischief').value = cfg.mischief || 'sometimes';
+  $('learnOn').checked = !!cfg.learning?.enabled;
+  $('learnNudges').checked = cfg.learning?.nudges !== false;
   $('sleepMin').value = Math.round((cfg.sleepAfterSec ?? 120) / 60);
   $('chatModel').value = cfg.ai?.chatModel || '';
   $('toolModel').value = cfg.ai?.toolModel || '';
@@ -105,6 +107,7 @@ $('save').addEventListener('click', async () => {
     whatsapp: { notify: $('waNotify').checked, ignoreGroups: $('waGroups').checked,
       autoReply: $('waAuto').value.split(',').map((s) => s.trim()).filter(Boolean) },
     mischief: $('mischief').value,
+    learning: { ...(cfg.learning || {}), enabled: $('learnOn').checked, nudges: $('learnNudges').checked },
     sleepAfterSec: sleepMin * 60,
     ai: { ...(cfg.ai || {}), chatModel: $('chatModel').value.trim() || cfg.ai.chatModel, toolModel: $('toolModel').value.trim() || cfg.ai.toolModel },
   };
@@ -167,6 +170,22 @@ $('memClear').addEventListener('click', async () => {
   delete b.dataset.armed; b.textContent = 'Forget everything';
   showMemory(await window.settings.memoryClear());
   $('status').textContent = 'Forgot everything.';
+});
+
+// Learning: open the habits folder; delete asks for a second click within 4 s.
+$('habitsOpen').addEventListener('click', () => window.settings.habitsOpen());
+let delArmed = null;
+$('habitsDelete').addEventListener('click', async () => {
+  const b = $('habitsDelete');
+  if (!delArmed) {
+    b.textContent = 'Click again to delete';
+    delArmed = setTimeout(() => { delArmed = null; b.textContent = 'Delete my data'; }, 4000);
+    return;
+  }
+  clearTimeout(delArmed); delArmed = null;
+  const r = await window.settings.habitsDelete();
+  b.textContent = 'Delete my data';
+  $('habitsMsg').textContent = r.deleted ? `Deleted ${r.deleted} file${r.deleted === 1 ? '' : 's'}. She has forgotten your habits.` : 'Nothing to delete.';
 });
 
 load();
