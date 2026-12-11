@@ -35,7 +35,8 @@ const SERVER_TOOLS = new Set(['set_timer', 'whatsapp_unread', 'whatsapp_send', '
   'get_ai_cost', 'calendar_upcoming', 'gmail_unread_summary']);
 const PC_TOOLS = new Set([...discord.PC_TOOLS, 'look_at_screen', 'pc_screenshot', 'focus_mode', 'habits_summary']
   .filter((n) => !/^spotify_/.test(n))); // Spotify works from here (Web API), music still plays on the PC
-const serverOk = (name) => SERVER_TOOLS.has(name) || /^(tiktok|spotify)_/.test(name);
+// Everything that isn't a PC thing runs here (memory, timers, WhatsApp, calendar, mail, TikTok, Spotify...).
+const serverOk = (name) => SERVER_TOOLS.has(name) || !PC_TOOLS.has(name);
 const blockTool = (name) => {
   if (serverOk(name)) return null;
   if (PC_TOOLS.has(name)) {
