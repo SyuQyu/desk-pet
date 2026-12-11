@@ -339,6 +339,50 @@
     <span class="hint">She asks first. Plays the playlist below, or a focus playlist if you leave it empty.</span></span></label>
   <label><span class="lab">Focus playlist</span><input type="text" id="spFocusList" placeholder="One of your playlists, e.g. Kerja" /></label>
 
+  <h2>Discord</h2>
+  <span class="hint" style="margin:-4px 0 14px">Chat with her from your phone: DM your own private Discord bot. Same personality, memory
+    and tools as typing here. She only answers you; anyone else who writes to the bot gets no reply. The bot runs inside this app,
+    so it's offline while Desk Pet is closed.</span>
+  <div class="row">
+    <span class="lab">Status <span class="state" id="dStatus">· off</span></span>
+    <div class="note" id="dPair" hidden style="margin:8px 0 10px">
+      <span class="lab">DM the bot this code: <code id="dCode" style="font-size:16px;letter-spacing:2px"></code></span>
+      <span class="hint">Open the bot in Discord (its profile → Message) and send the code. Good for 30 minutes; the first
+        account that sends it becomes the only one she talks to.</span>
+    </div>
+    <span class="inline">
+      <button class="ghost" type="button" id="dConnect">Connect bot</button>
+      <button class="ghost" type="button" id="dInvite" hidden>Add bot to my server</button>
+      <button class="ghost" type="button" id="dUnpair" hidden>Unpair</button>
+      <button class="ghost" type="button" id="dDisconnect" hidden>Turn off</button>
+    </span>
+  </div>
+  <label><span class="lab">Bot token <span class="state" data-key="DISCORD_BOT_TOKEN"></span></span>
+    <input type="password" data-env="DISCORD_BOT_TOKEN" autocomplete="off" placeholder="Leave empty to keep the saved token" /></label>
+  <details class="steps">
+    <summary>How to make a bot (once, about 3 minutes)</summary>
+    <ol>
+      <li>Open the <a data-href="https://discord.com/developers/applications">Discord Developer Portal</a> → <b>New Application</b>,
+        name it after her (e.g. "Hana"), accept the terms → Create.</li>
+      <li><b>Installation</b> → Install Link <b>None</b> → Save. Then <b>Bot</b> → turn <b>Public Bot</b> off, so only you can add it.
+        Leave the Privileged Gateway Intents off; she doesn't need them.</li>
+      <li>Still on <b>Bot</b>: <b>Reset Token</b> → Copy, paste it in the field above, click <b>Connect bot</b>.</li>
+      <li>Click <b>Add bot to my server</b> and pick a server you own (make an empty one if you have none).
+        That's only so Discord lets you DM it; she ignores servers.</li>
+      <li>In Discord, click the bot in that server's member list → Message, and send the code shown above.</li>
+    </ol>
+    <span class="hint">Keep the token secret: anyone with it can be your bot. If it leaks, Reset Token and paste the new one.</span>
+  </details>
+  <label class="check"><input type="checkbox" id="dPc" /><span><span class="lab">Let her control the PC from Discord</span>
+    <span class="hint">Opening apps and sites, media keys, closing apps, lock and power. Anything that would ask "Yes?" on the PC
+      asks with Yes/No buttons in Discord instead; no answer within 60 seconds counts as no.</span></span></label>
+  <label class="check"><input type="checkbox" id="dLook" /><span><span class="lab">Let her look at my screen from Discord</span>
+    <span class="hint">Also reading what's copied on the PC (the clipboard helper). Off by default: whoever is at your PC could have something private open.</span></span></label>
+  <label class="check"><input type="checkbox" id="dAway" /><span><span class="lab">DM me reminders while I'm away</span>
+    <span class="hint">Timers and meeting reminders also come as a DM when nobody has touched the PC for a while.
+      Timers you set from Discord always come as a DM.</span></span></label>
+  <label><span class="lab">Away after (minutes without mouse or keyboard)</span><input type="number" id="dAwayMin" min="1" max="240" step="1" /></label>
+
   <h2>AI</h2>
   <div class="two">
     <label><span class="lab">Chat model</span><input type="text" id="chatModel" /></label>

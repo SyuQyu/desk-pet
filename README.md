@@ -52,6 +52,7 @@ Copy `.env.example` to `.env` and fill in what you want to use. Keys stay on you
 | `FISH_API_KEY` | Optional nicer voice (Fish Audio) — otherwise free Edge TTS is used | Free tier (`s3-pro-free`) |
 | `SPOTIFY_CLIENT_ID` | Optional Spotify control, from your own Spotify developer app (see [Spotify](#spotify-spotifyjs-optional)); no secret needed | Free (playback control needs Premium) |
 | `MONID_API_KEY` | Optional TikTok search, summaries, comments and profiles ([Monid](https://app.monid.ai/access/api-keys)) | Free tier (50 lookups/hour, 200/day) |
+| `DISCORD_BOT_TOKEN` | Optional: chat with her from your phone through your own private Discord bot (see Discord below) | Free |
 
 Without any key she still runs, reacts, and handles simple commands like "open chrome".
 
@@ -135,6 +136,36 @@ a number that behaves like a bot. When a message comes in she tells you who wrot
 written as you; it's sent only if you click Yes (90 s, else skipped). You can also say "ada WA masuk?" or
 "WA mama bilang aku pulang jam 7" (asks first). Contacts you list under auto-reply get answered without asking.
 The login session is stored in `wa-session/` (never commit it).
+
+### Discord: chat from your phone (`discord.js`, optional)
+Talk to her from anywhere through your own private Discord bot: same personality, memory and tools as typing
+on the PC. She answers **only you**; anyone else who DMs the bot gets no reply at all.
+**The bot runs inside Desk Pet, so it's offline while the app is closed** (or the PC is asleep/off).
+
+Setup (once, about 3 minutes):
+1. [Discord Developer Portal](https://discord.com/developers/applications) → **New Application** (e.g. "Hana").
+2. **Installation** → Install Link **None** → Save. **Bot** → turn **Public Bot** off. Leave the Privileged
+   Gateway Intents off; she only reads DMs, which need none.
+3. **Bot → Reset Token**, paste it in Settings → Discord → Bot token, click **Connect bot**
+   (or put `DISCORD_BOT_TOKEN=` in `.env`). Keep the token secret; if it leaks, reset it.
+4. **Add bot to my server** (in Settings) and pick a server you own: Discord only lets you DM a bot you share a
+   server with. Make an empty server if you like; she ignores servers.
+5. Click the bot in that server → **Message**, and send the pairing code Settings shows ("DM the bot this
+   code", good for 30 minutes, 5 wrong tries and it's replaced). Settings then says *paired with @you*.
+   **Unpair** in Settings to hand it to another account.
+
+How it behaves:
+- Your DM goes through `brain.chat` like typed chat; the reply comes back as a DM. On the PC she shows a small
+  line ("Pandu chatted from Discord"), except during focus mode.
+- Anything that would ask Yes/No on the PC (close app, lock, power, WhatsApp send, …) asks with **Yes / No
+  buttons in Discord** instead. No answer within 60 s = no.
+- **Let her control the PC from Discord** (on by default) turns apps, sites, media keys, close/lock/power on or
+  off for Discord in one go. **Let her look at my screen from Discord** (also covers reading the PC clipboard) is off by default.
+- A timer you set from Discord ("ingetin aku 2 menit lagi minum") rings on the PC **and** comes as a DM. With
+  **DM me reminders while I'm away** on, timers set on the PC and meeting reminders also come as a DM once
+  nobody has touched the PC for N minutes (default 10).
+- The bot reconnects by itself after a drop (and retries with back-off when there's no internet at start).
+  Only the `DirectMessages` intent is used. The owner's Discord user ID is saved in `config.json` → `discord`.
 
 ### Memory (`memory.js`)
 She remembers short facts about you across restarts: your name, likes and dislikes, allergies, people in your
@@ -347,7 +378,7 @@ Works without an AI key: "open chrome", "buka youtube", "buka folder downloads",
 "search lofi on youtube", "open github.com". With a key the AI also handles free-form requests
 ("putar lagu berikutnya", "ingetin aku 10 menit lagi minum", "kunci PC").
 The AI can only use the tools defined in `actions.js` — never a shell. Closing apps, locking and
-shutdown/restart show Yes/No in her speech bubble first (no answer in 30 s = no).
+shutdown/restart show Yes/No in her speech bubble first (no answer in 30 s = no); from Discord, as buttons in the DM.
 
 ## Your own character
 Put a `.vrm` in `models/female/` or `models/male/` ([VRoid Studio](https://vroid.com/en/studio) makes them for free).

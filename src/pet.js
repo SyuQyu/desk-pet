@@ -990,6 +990,8 @@ moreEl.addEventListener('click', () => {
   bubbleEl.classList.add('long'); // taller, scrollable
 });
 window.pet.onWaSay((text) => { setEmotion('happy', 4); if (S.speak) speak(text).catch(() => {}); else say(text); });
+// Discord (discord.js): a quiet line so the user at the PC knows why she's busy. Never over a reply or the chat.
+window.pet.onRemoteNote?.((text) => { if (!S.busy && !S.chatOpen && S.mode !== 'sleep') say(text, { ms: 5000 }); });
 window.pet.onRemind(async (text) => {
   if (S.mode === 'sleep') setMode('idle');
   setEmotion('surprised', 3); hopT = 1;
