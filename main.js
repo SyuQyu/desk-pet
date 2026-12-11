@@ -74,9 +74,10 @@ app.whenReady().then(() => {
   spotify.init(USER_DIR, { stateChanged: (s) => toSettings('spotify-state', s), open: (url) => shell.openExternal(url) });
   googleReminders();
   if (discordCfg().enabled && (!process.env.PET_SELFTEST || process.env.PET_SELFTEST_DISCORD)) discordStart();
-  // Allow the microphone for our own page only.
-  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && wc === ui.win?.webContents));
-  session.defaultSession.setPermissionCheckHandler((wc, perm) => perm === 'media' && wc === ui.win?.webContents);
+  // Allow the microphone for our own pages only (Settings needs it just to list the mics by name).
+  const ours = (wc) => wc === ui.win?.webContents || wc === ui.settingsWin?.webContents;
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && ours(wc)));
+  session.defaultSession.setPermissionCheckHandler((wc, perm) => perm === 'media' && ours(wc));
   try { seedFromInstall(); } catch (e) { console.error('[models] copy from install folder failed', e.message); }
   createWindow(); createTray();
   const { win } = ui;

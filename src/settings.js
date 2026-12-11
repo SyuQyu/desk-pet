@@ -84,6 +84,7 @@ async function load() {
   $('speak').checked = cfg.speak !== false;
   $('wake').checked = cfg.wake?.enabled !== false;
   $('wakeEngine').value = cfg.wake?.engine === 'cloud' ? 'cloud' : 'local';
+  listMics(cfg.mic || '');
   $('walk').checked = cfg.walk !== false;
   $('roam').checked = cfg.roam !== false;
   $('autoStart').checked = !!cfg.autoStart;
@@ -152,6 +153,17 @@ $('testVoice').addEventListener('click', async () => {
   p.play();
 });
 
+// Mic names only show once the page may use the mic, so open it for a moment, then list them.
+async function listMics(current) {
+  const sel = $('mic');
+  try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); } catch {}
+  const mics = (await navigator.mediaDevices.enumerateDevices())
+    .filter((d) => d.kind === 'audioinput' && d.label && !/^(default|communications)$/i.test(d.deviceId));
+  for (const m of mics) sel.add(new Option(m.label, m.label));
+  if (current && !mics.some((m) => m.label === current)) sel.add(new Option(`${current} (not plugged in)`, current));
+  sel.value = current;
+}
+
 $('save').addEventListener('click', async () => {
   stash();
   const sleepMin = Math.min(120, Math.max(1, Number($('sleepMin').value) || 2));
@@ -160,6 +172,7 @@ $('save').addEventListener('click', async () => {
     characters: cfg.characters,
     speak: $('speak').checked,
     wake: { ...(cfg.wake || {}), enabled: $('wake').checked, engine: $('wakeEngine').value },
+    mic: $('mic').value,
     walk: $('walk').checked,
     roam: $('roam').checked,
     autoStart: $('autoStart').checked,

@@ -18,6 +18,17 @@ const micEl = $('chat-mic'), meterBars = [...$('meter').children];
 // Speech segments are cut out locally (level detector with a short pre-roll). Only segments with her
 // name in them are transcribed (see WAKE_LOCAL below); everything else is dropped.
 const WAKE = cfg.wake || {};
+// The mic picked in Settings (saved by name, since device ids change), or the Windows default.
+async function micStream(extra) {
+  const audio = { echoCancellation: true, noiseSuppression: true, ...extra };
+  if (cfg.mic) {
+    const dev = (await navigator.mediaDevices.enumerateDevices())
+      .find((d) => d.kind === 'audioinput' && d.label === cfg.mic);
+    if (dev) audio.deviceId = { exact: dev.deviceId };
+    else console.error('[mic] not found, using the default:', cfg.mic);
+  }
+  return navigator.mediaDevices.getUserMedia({ audio });
+}
 /** No unprompted greetings while she waits to be called. */
 export const QUIET = WAKE.enabled !== false;
 const WAKE_NAMES = (cfg.wakeNames?.length ? cfg.wakeNames : [cfg.name]).map((n) => n.toLowerCase());
@@ -57,7 +68,7 @@ export async function startWake() {
   const test = cfg.selftestWake ? await window.pet.selftestWakeAudio() : null;
   let stream = null;
   if (!test) {
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    try { stream = await micStream({ autoGainControl: true }); }
     catch { console.error('[wake] no microphone'); wakeOn = false; return; }
   }
   const RATE = 16000, PRE = Math.round(RATE * 0.5), MAX = RATE * 8;
@@ -156,7 +167,7 @@ async function toggleListen() {
   if (S.busy) return;
   if (!S.chatOpen) openChat();
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  try { stream = await micStream(); }
   catch { setEmotion('sad', 4); say('I can\'t hear you... the microphone is blocked.'); return; }
   stopSpeech();
   const src = ensureAudio().createMediaStreamSource(stream);
