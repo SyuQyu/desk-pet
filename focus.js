@@ -5,6 +5,7 @@
 // Today's completed sessions are kept in <USER_DIR>/data/focus.json.
 const fs = require('fs');
 const path = require('path');
+const { pick, sleep, dateKey: dayKey } = require('./util');
 
 // PET_FOCUS_SECS_PER_MIN=2 makes a "25 minute" session last 50 s (testing only).
 const MIN_MS = Number(process.env.PET_FOCUS_SECS_PER_MIN || 60) * 1000;
@@ -23,8 +24,6 @@ let phaseTimer = null, nudgeTimer = null, lastNudge = 0;
 let held = [];
 
 const cfg = () => ({ ...DEFAULTS, ...(ctx.config().focus || {}) });
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const statsFile = () => path.join(ctx.userDir, 'data', 'focus.json');
 
 function readStats() {
@@ -135,7 +134,7 @@ async function breakDone() {
   const c = cfg();
   st.long = false;
   setPhase('off');
-  if (held.length) { release(); await new Promise((r) => setTimeout(r, 12000)); } // let her finish the WA summary first
+  if (held.length) { release(); await sleep(12000); } // let her finish the WA summary first
   if (c.autoStart) { say(one(L.breakOver()), 'happy', { cheer: true }); setTimeout(() => { if (st.phase === 'off') start(); }, 3500); return; }
   const yes = await ctx.confirm(L.askAgain(), 120000);
   if (yes && st.phase === 'off') start();

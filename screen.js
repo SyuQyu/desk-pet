@@ -10,6 +10,7 @@ const win32 = require('./win32');
 const { isIgnored } = require('./habits');
 const guard = require('./secretguard');
 const usage = require('./usage');
+const { sleep } = require('./util');
 
 const EMOTIONS = ['happy', 'annoyed', 'shy', 'sad', 'surprised', 'thinking', 'neutral'];
 const DEFAULT_MODEL = 'google/gemini-2.5-flash-lite';
@@ -102,7 +103,7 @@ async function capture(scope, w) {
   own.forEach((b) => b.setContentProtection(true));
   let src;
   try {
-    await new Promise((r) => setTimeout(r, 120)); // let DWM apply it
+    await sleep(120); // let DWM apply it
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: phys.width, height: phys.height } });
     src = sources.find((s) => String(s.display_id) === String(d.id)) || (sources.length === 1 ? sources[0] : null);
   } finally {

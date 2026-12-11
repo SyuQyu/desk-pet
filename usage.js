@@ -9,6 +9,7 @@
 // look) pause until local midnight.
 const fs = require('fs');
 const path = require('path');
+const { dateKey } = require('./util');
 
 const API = 'https://openrouter.ai/api/v1';
 const FEATURES = ['chat', 'tools', 'memory', 'whatsapp', 'briefing', 'screen', 'tiktok', 'clipboard'];
@@ -25,8 +26,6 @@ function init(opts) {
   getConfig = opts.getConfig || getConfig;
 }
 
-const pad = (n) => String(n).padStart(2, '0');
-const dateKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const dayFile = (key) => path.join(dir, `${key}.json`);
 const blank = (key) => ({ date: key, cost: 0, calls: 0, prompt: 0, completion: 0, features: {}, models: {}, log: [], notice: {} });
 

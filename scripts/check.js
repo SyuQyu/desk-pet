@@ -12,10 +12,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-check-'));
 let failed = 0;
 const fail = (m) => { failed++; console.error('FAIL', m); };
 
-const mainFiles = fs.readdirSync(root).filter((f) => f.endsWith('.js') && f !== 'electron-builder.personal.js');
-const scriptFiles = fs.readdirSync(path.join(root, 'scripts')).filter((f) => f.endsWith('.js')).map((f) => 'scripts/' + f);
+const jsIn = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.js')).map((f) => `${dir}/${f}`);
+const mainFiles = [...fs.readdirSync(root).filter((f) => f.endsWith('.js') && f !== 'electron-builder.personal.js'), ...jsIn('main')];
+const scriptFiles = jsIn('scripts');
 const classic = [...mainFiles, ...scriptFiles, 'src/settings.js', 'src/settings-tabs.js'];
-const modules = ['src/pet.js', 'src/mixamo-vrm.js', 'src/wake.js'];
+const modules = ['src/pet.js', 'src/mixamo-vrm.js', 'src/wake.js', ...jsIn('src/pet')];
 
 const syntax = (file, abs) => {
   const r = spawnSync(process.execPath, ['--check', abs], { encoding: 'utf8' });
@@ -28,8 +29,8 @@ modules.forEach((f, i) => {
   syntax(f, copy);
 });
 // Any other renderer script someone adds must be listed above.
-const known = new Set([...classic, ...modules].map((f) => path.basename(f)));
-for (const f of fs.readdirSync(path.join(root, 'src')).filter((f) => f.endsWith('.js') && !known.has(f))) fail(`src/${f} is not covered by scripts/check.js`);
+const known = new Set([...classic, ...modules]);
+for (const f of jsIn('src').filter((f) => !known.has(f))) fail(`${f} is not covered by scripts/check.js`);
 
 // CSP hash vs importmap
 const html = fs.readFileSync(path.join(root, 'src', 'index.html'), 'utf8');
