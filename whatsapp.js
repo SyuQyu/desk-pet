@@ -39,7 +39,7 @@ async function start(userDir, on) {
   client.on('ready', () => { readyAt = Date.now(); }); // listeners run in order: this one first
   client.on('ready', () => setState({ status: 'ready', qr: null, me: client.info?.pushname || client.info?.wid?.user || null }));
   client.on('auth_failure', (m) => setState({ status: 'error', error: `Login failed: ${m}` }));
-  client.on('disconnected', (r) => { setState({ status: 'off', error: r === 'LOGOUT' ? null : `Disconnected: ${r}` }); client = null; });
+  client.on('disconnected', (r) => { console.log('[wa] disconnected:', r); setState({ status: 'off', error: r === 'LOGOUT' ? null : `Disconnected: ${r}` }); client = null; });
   client.on('message', async (msg) => {
     try {
       if (msg.fromMe || msg.isStatus || msg.from === 'status@broadcast') return;

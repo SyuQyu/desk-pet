@@ -238,8 +238,8 @@ async function dmFile(text, buffer, name) {
   const c = cfg();
   if (!client || state.status !== 'ready' || !c.ownerId) return false;
   const user = await client.users.fetch(c.ownerId);
-  await user.send({ content: text, files: [{ attachment: buffer, name }] });
-  return true;
+  return user.send({ content: text, files: [{ attachment: buffer, name }] }); // the message (truthy), so it can be edited
+
 }
 
 // Reminders, timers and calendar reminders from the PC: also a DM when the user has been away a while.

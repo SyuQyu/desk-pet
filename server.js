@@ -76,6 +76,11 @@ discord.start({
     if (s.status === 'ready') waNotifyQr();
   },
   chat: async (text, ctx) => {
+    if (/^\W*(qr|login|scan)\s*(wa|whatsapp)?\W*$/i.test(text)) { // a fresh WhatsApp login QR
+      if (wa.getState().status === 'ready') return { emotion: 'happy', text: 'WhatsApp-nya udah nyambung kok, gak perlu scan lagi.' };
+      await wa.stop().catch(() => {}); waQrSent = null; waQrMsg = null; waQrSince = 0; waRun();
+      return { emotion: 'neutral', text: 'Oke, QR baru aku kirim sebentar lagi di sini.' };
+    }
     if (briefing.isRequest(text)) { const r = await briefing.run(); return { emotion: r.emotion, text: r.text }; }
     return brain.chat(text, { ...ctx, server: true, delegate });
   },
@@ -88,13 +93,44 @@ discord.start({
 // ---------- WhatsApp ----------
 const waCfg = () => ({ enabled: false, notify: true, ignoreGroups: true, autoReply: [], ...(config.whatsapp || {}) });
 const waPending = new Map();
-let waQueue = Promise.resolve(), waQr = null, waQrSent = null, waQrAt = 0, waQrCount = 0;
+let waQueue = Promise.resolve(), waQr = null, waQrSent = null;
+// The WhatsApp login QR changes every ~20 s, so one DM is kept up to date with the newest QR (an old one fails
+// to scan). After 10 minutes without a scan WhatsApp is put to sleep until the user types "qr wa".
+const QR_TEXT = 'WhatsApp di server minta login: buka WhatsApp di HP → Perangkat tertaut → Tautkan perangkat, terus scan QR ini. QR-nya ganti sendiri tiap ~20 detik, scan yang paling baru.';
+let waQrMsg = null, waQrSince = 0;
 async function waNotifyQr() {
-  // The QR changes every ~20 s: one DM a minute at most, five in all, then wait for a restart.
-  if (!waQr || waQr === waQrSent || Date.now() - waQrAt < 60000 || waQrCount >= 5) return;
+  if (!waQr || waQr === waQrSent) return;
   const qr = waQr, png = Buffer.from(qr.split(',')[1], 'base64');
-  const sent = await discord.dmFile('WhatsApp di server minta login: buka WhatsApp di HP → Perangkat tertaut → Tautkan perangkat, terus scan QR ini (cepet ya, QR-nya cuma bentar).', png, 'whatsapp-qr.png').catch(() => false);
-  if (sent) { waQrSent = qr; waQrAt = Date.now(); waQrCount++; }
+  if (!waQrSince) waQrSince = Date.now();
+  if (Date.now() - waQrSince > 10 * 60000) {
+    waQrSince = 0; waQr = null;
+    await wa.stop().catch(() => {});
+    if (waQrMsg) await waQrMsg.edit({ content: 'QR WhatsApp-nya udah lewat 10 menit, aku matiin dulu. Ketik **qr wa** kalau mau login lagi.', files: [] }).catch(() => {});
+    waQrMsg = null;
+    return;
+  }
+  waQrSent = qr;
+  try {
+    if (waQrMsg) await waQrMsg.edit({ content: `${QR_TEXT}\n-# diperbarui ${new Date().toLocaleTimeString('id-ID')}`, files: [{ attachment: png, name: 'whatsapp-qr.png' }] });
+    else waQrMsg = await discord.dmFile(QR_TEXT, png, 'whatsapp-qr.png') || null;
+    if (!waQrMsg) waQrSent = null; // not paired yet: try again on the next QR
+  } catch (err) { waQrSent = null; waQrMsg = null; log('[wa] qr dm', err.message); }
+}
+function waLinked() {
+  waQrSince = 0; waQr = null;
+  if (waQrMsg) waQrMsg.edit({ content: '✅ WhatsApp di server udah nyambung.', files: [] }).catch(() => {});
+  waQrMsg = null;
+}
+function waRun() {
+  return wa.start(DIR, {
+    status: (s) => {
+      log('[wa]', s.status, s.me ? `as ${s.me}` : '', s.error || '');
+      waQr = s.qr || null;
+      if (s.status === 'ready') waLinked();
+      if (waQr) waNotifyQr();
+    },
+    message: waIncoming,
+  });
 }
 function waIncoming(m) {
   const c = waCfg();
@@ -127,17 +163,7 @@ async function waHandle(chatId, p) {
   try { await wa.send(chatId, draft); await discord.dm('Udah aku kirim.'); }
   catch (e) { await discord.dm(`Gagal kirim: ${e.message}`); }
 }
-if (waCfg().enabled) {
-  wa.start(DIR, {
-    status: (s) => {
-      log('[wa]', s.status, s.me ? `as ${s.me}` : '', s.error || '');
-      waQr = s.qr || null;
-      if (s.status === 'ready') waQrCount = 0;
-      if (waQr) waNotifyQr();
-    },
-    message: waIncoming,
-  });
-}
+if (waCfg().enabled) waRun();
 
 // ---------- Google Calendar reminders ----------
 const gc = { reminders: true, remindMinutes: 10, mailPrivacy: true, mailHide: [], ...(config.google || {}) };
