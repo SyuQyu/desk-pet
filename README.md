@@ -31,6 +31,7 @@ Copy `.env.example` to `.env` and fill in what you want to use. Keys stay on you
 | `OPENROUTER_API_KEY` | The brain: chat (Hermes 4), PC commands (DeepSeek) and reading your screen when asked (Gemini 2.5 Flash Lite) | Pay per use, cents per day |
 | `GROQ_API_KEY` | The ears: speech-to-text (Whisper) | Free tier |
 | `FISH_API_KEY` | Optional nicer voice (Fish Audio) — otherwise free Edge TTS is used | Free tier (`s3-pro-free`) |
+| `MONID_API_KEY` | Optional TikTok search, summaries, comments and profiles ([Monid](https://app.monid.ai/access/api-keys)) | Free tier (50 lookups/hour, 200/day) |
 
 Without any key she still runs, reacts, and handles simple commands like "open chrome".
 
@@ -164,6 +165,15 @@ What is sent where, and what isn't:
   see what's *inside* a page: a whole-screen look sends everything visible, including anything secret you have
   open (an `.env` file, a token in a terminal). Chrome's Incognito windows don't say so in their title; close or
   minimize them before asking about the whole screen.
+
+### TikTok (optional)
+With a Monid key (Settings → Keys → Monid, or `MONID_API_KEY` in `.env`) she can look things up on TikTok:
+"Hana, cariin video TikTok resep mie viral" (she names the top 3 by title, creator and views), then
+"buka yang nomor 2", "rangkumin yang nomor 2" (summary of what's said in it), "komennya pada bilang apa?",
+or "cek profil tiktok nasa". You can also paste a TikTok link. Code in `tiktok.js`.
+This goes through [Monid](https://monid.ai)'s free TikTok endpoints (provider `sft`, `/free/tiktok/*`), **not an
+official TikTok API**, so results are best effort. Only free calls are made (`maxCost: 0`); the free tier
+allows 50 lookups an hour and 200 a day, and she tells you when it's used up.
 
 ### PC actions (`actions.js`)
 Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",

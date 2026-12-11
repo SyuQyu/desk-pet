@@ -56,6 +56,7 @@ function applyAutoStart() {
 // ---------- settings window ----------
 const ENV_FILE = path.join(USER_DIR, '.env');
 const KEY_NAMES = ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'FISH_API_KEY'];
+KEY_NAMES.push('MONID_API_KEY'); // TikTok lookups (tiktok.js)
 
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); return; }
@@ -123,7 +124,7 @@ ipcMain.handle('memory-list', () => memory.list());
 ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('settings-open-link', (_e, url) => {
-  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com)\//.test(url)) shell.openExternal(url);
+  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai)\//.test(url)) shell.openExternal(url);
 });
 
 function createWindow() {

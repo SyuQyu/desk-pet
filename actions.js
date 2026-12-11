@@ -262,6 +262,7 @@ const TOOLS = {
 
 // Long-term memory tools (memory.js): "inget ya…", "lupain itu", "kamu inget apa tentang aku?".
 Object.assign(TOOLS, require('./memory').tools);
+Object.assign(TOOLS, require('./tiktok').tools); // TikTok via Monid
 
 // OpenAI-style tool schema for the model.
 const schema = Object.entries(TOOLS).map(([name, t]) => ({
@@ -269,6 +270,7 @@ const schema = Object.entries(TOOLS).map(([name, t]) => ({
   function: {
     name, description: t.description,
     parameters: { type: 'object', properties: t.params, required: Object.keys(t.params).filter((k) => k !== 'times' && k !== 'site' && !(t.optional || []).includes(k)) },
+    parameters: { type: 'object', properties: t.params, required: t.required || Object.keys(t.params).filter((k) => k !== 'times' && k !== 'site') },
   },
 }));
 
@@ -294,6 +296,8 @@ function quickCommand(text) {
   let m;
   const fq = focusCommand(text);
   if (fq) return fq;
+  // TikTok requests go to the AI's TikTok tools (when there's a Monid key); plain "buka tiktok" stays quick.
+  if (process.env.MONID_API_KEY && /\btiktok\b/.test(t) && !/^(?:open|buka|bukain|launch) tiktok$/.test(t)) return null;
   // Domains first, before punctuation is stripped: "buka github.com", "open web.whatsapp.com/x".
   const dm = String(text).toLowerCase().trim().match(/^(?:open|buka|bukain)\s+((?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?)$/);
   if (dm) return { name: 'open_url', args: { url: dm[1] } };
