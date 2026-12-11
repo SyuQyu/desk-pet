@@ -53,7 +53,7 @@ function showKeys() {
 }
 
 // AI cost (usage.js): today / week / month and a per-feature table.
-const FEATURE_NAMES = { chat: 'Chat', tools: 'PC control', memory: 'Memory notes', whatsapp: 'WhatsApp drafts', briefing: 'Briefing', screen: 'Screen look', tiktok: 'TikTok' };
+const FEATURE_NAMES = { chat: 'Chat', tools: 'PC control', memory: 'Memory notes', whatsapp: 'WhatsApp drafts', briefing: 'Briefing', screen: 'Screen look', tiktok: 'TikTok', clipboard: 'Clipboard' };
 const usd = (v) => (v > 0 && v < 0.01 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`);
 function showCost(s) {
   const box = (id, p, extra) => {

@@ -15,6 +15,7 @@ const actions = require('./actions');
 const briefing = require('./briefing');
 const focus = require('./focus');
 const screenLook = require('./screen');
+const clipboardHelper = require('./clipboard');
 const google = require('./google');
 const spotify = require('./spotify');
 const updater = require('./updater');
@@ -75,6 +76,7 @@ async function fetchMissingModels() {
 }
 const HOTKEY = config.chatHotkey || 'Control+Alt+H';
 const VOICE_HOTKEY = config.voiceHotkey || 'Control+Alt+Space';
+const CLIP_HOTKEY = config.clipboardHotkey || 'Control+Alt+C';
 
 let win, tray, cursorTimer, settingsWin;
 
@@ -276,6 +278,7 @@ function buildTrayMenu() {
     { label: 'Show / Hide', click: () => (win.isVisible() ? win.hide() : win.show()) },
     { label: 'Always on top', type: 'checkbox', checked: true,
       click: (i) => win.setAlwaysOnTop(i.checked, 'screen-saver') },
+    { label: `Clipboard helper (${CLIP_HOTKEY})`, click: clipMenu },
     { label: `Talk by voice (${VOICE_HOTKEY})`, click: () => { win.show(); win.webContents.send('voice-toggle'); } },
     { label: 'Speak replies out loud', type: 'checkbox', checked: config.speak !== false,
       click: (i) => { config.speak = i.checked; win.webContents.send('set-speak', i.checked); } },
@@ -450,6 +453,11 @@ const actionCtx = {
     if (!win || win.isDestroyed()) return Promise.resolve(false);
     const id = ++confirmSeq;
     win.webContents.send('confirm', { id, text });
+    // PET_SELFTEST_CONFIRM=yes|no : answer the Yes/No bubble by clicking it, 2 s later.
+    if (process.env.PET_SELFTEST && process.env.PET_SELFTEST_CONFIRM) {
+      console.log('[selftest] asked:', text);
+      setTimeout(() => win.webContents.executeJavaScript(`document.getElementById('ask-${process.env.PET_SELFTEST_CONFIRM === 'yes' ? 'yes' : 'no'}').click()`), 2000);
+    }
     return new Promise((resolve) => {
       pendingConfirms.set(id, resolve);
       setTimeout(() => { if (pendingConfirms.delete(id)) resolve(false); }, ms); // no answer = no
@@ -476,6 +484,18 @@ ipcMain.handle('chat-stream', async (e, id, text) => {
   finally { chatStreams.delete(id); }
 });
 ipcMain.on('chat-cancel', (_e, id) => chatStreams.get(id)?.abort());
+
+// ---------- clipboard helper (clipboard.js) ----------
+// The hotkey shows Translate / Summarize / Explain / Fix in her bubble; the pick runs on the copied text.
+// The clipboard is only read here, on the hotkey, to guess the language of the menu line.
+async function clipMenu() {
+  if (!win || win.isDestroyed()) return;
+  if (!win.isVisible()) win.showInactive();
+  const { clipboard } = require('electron');
+  const text = await clipboard.readText().catch(() => '');
+  win.webContents.send('clip-menu', { lang: clipboardHelper.detectLang(text.slice(0, 2000)) || (config.languages || ['en']).slice(-1)[0] });
+}
+ipcMain.handle('clip-run', (_e, action) => clipboardHelper.run({ action }, actionCtx, { cfg: active() }));
 
 // ---------- morning briefing (briefing.js) ----------
 // On demand ("Hana, briefing dong") it answers the chat; the daily one is pushed to the pet.
@@ -736,6 +756,7 @@ app.whenReady().then(() => {
   if (app.isPackaged && !process.env.PET_SELFTEST && !process.env.OPENROUTER_API_KEY && !fs.existsSync(ENV_FILE)) openSettings();
   globalShortcut.register(HOTKEY, openChat);
   globalShortcut.register(VOICE_HOTKEY, () => { if (!win.isVisible()) win.show(); win.webContents.send('voice-toggle'); });
+  if (!globalShortcut.register(CLIP_HOTKEY, clipMenu)) console.error('[clipboard] hotkey taken:', CLIP_HOTKEY);
 
   // PET_SELFTEST_SETTINGS=out.png : snapshot the settings window and quit.
   if (process.env.PET_SELFTEST_SETTINGS) {
@@ -761,6 +782,45 @@ app.whenReady().then(() => {
       for (const m of app.getAppMetrics()) out.write(`${((Date.now() - t0) / 1000).toFixed(1)},${m.type}${m.serviceName ? `:${m.serviceName}` : ''},${m.pid},${m.cpu.percentCPUUsage.toFixed(2)}\n`);
     }, 1000);
     if (process.env.PET_METRICS_HIDE) setTimeout(() => win.hide(), Number(process.env.PET_METRICS_HIDE));
+  }
+  // PET_SELFTEST_CLIP="text" : put this text on the clipboard for the test (what was there is put back at
+  // quit); PET_SELFTEST_CLIP_MENU=ms opens the hotkey menu after that long (or press the real hotkey);
+  // PET_SELFTEST_CLIP_PICK=translate|summarize|explain|fix clicks that button 1.5 s after the menu shows.
+  if (process.env.PET_SELFTEST && process.env.PET_SELFTEST_CLIP !== undefined) {
+    const { clipboard, ClipboardItem } = require('electron');
+    // What the user had (text, html, rtf, picture) is kept in memory and written back before quitting.
+    const KEEP = ['text/plain', 'text/html', 'text/rtf', 'image/png'];
+    const saved = clipboard.read().then(async (items) => {
+      const out = {};
+      for (const it of items) for (const t of it.types) if (KEEP.includes(t) && !out[t]) out[t] = await it.getType(t).catch(() => null);
+      return out;
+    }).catch(() => ({}));
+    saved.then(() => clipboard.writeText(process.env.PET_SELFTEST_CLIP.replace(/\\n/g, '\n')));
+    let restored = false;
+    app.on('will-quit', (ev) => {
+      if (restored) return;
+      ev.preventDefault();
+      (async () => {
+        // The clipboard is shared with every other app: if something else copied meanwhile, it is
+        // neither printed nor touched.
+        const now = await clipboard.readText().catch(() => '');
+        const test = process.env.PET_SELFTEST_CLIP.replace(/\\n/g, '\n');
+        if (now === clipboardHelper.lastWritten()) console.log('[selftest] clipboard at the end (hers):', JSON.stringify(now.slice(0, 400)), `(${now.length} chars)`);
+        else if (now === test) console.log('[selftest] clipboard at the end: the test text, unchanged');
+        else { console.log('[selftest] clipboard changed by another app meanwhile: not shown, not put back'); return; }
+        const back = Object.fromEntries(Object.entries(await saved).filter(([, v]) => v));
+        clipboard.clear();
+        if (Object.keys(back).length) await clipboard.write([new ClipboardItem(back)]).catch((e) => console.error('[selftest] restore', e.message));
+        console.log('[selftest] clipboard put back:', Object.keys(back).join(', ') || 'empty');
+      })().finally(() => { restored = true; app.quit(); });
+    });
+    const pick = process.env.PET_SELFTEST_CLIP_PICK;
+    const open = () => {
+      clipMenu(); console.log('[selftest] clip menu opened');
+      if (pick) setTimeout(() => win.webContents.executeJavaScript(`document.querySelector('#pick [data-act="${pick}"]').click()`), 1500);
+    };
+    if (pick) { globalShortcut.unregister(CLIP_HOTKEY); globalShortcut.register(CLIP_HOTKEY, open); }
+    if (process.env.PET_SELFTEST_CLIP_MENU) win.webContents.once('did-finish-load', () => setTimeout(open, Number(process.env.PET_SELFTEST_CLIP_MENU)));
   }
   // PET_SELFTEST=out.png : snapshot the window, print renderer logs, quit.
   // PET_SELFTEST_CHAT="hi" : also send one chat message first.
