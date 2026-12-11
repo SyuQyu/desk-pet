@@ -158,4 +158,4 @@ async function deleteChat(chatId, { clear = false } = {}) {
   return true;
 }
 
-module.exports = { start, stop, logout, send, findChat, unread, recent, mine, deleteMine, deleteChat, getState: () => state };
+module.exports = { start, stop, logout, send, findChat, unread, recent, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };

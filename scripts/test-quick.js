@@ -19,7 +19,8 @@ test('domains and URLs', () => {
   assert.deepStrictEqual(q('open web.whatsapp.com/x'), { name: 'open_url', args: { url: 'web.whatsapp.com/x' } });
 });
 test('web and youtube search', () => {
-  assert.deepStrictEqual(q('cari resep nasi goreng'), { name: 'web_search', args: { query: 'resep nasi goreng' } });
+  assert.deepStrictEqual(q('google resep nasi goreng'), { name: 'web_search', args: { query: 'resep nasi goreng' } });
+  assert.strictEqual(q('cari resep nasi goreng'), null); // finding out is browse_web, through the tool model
   assert.deepStrictEqual(q('search cats on youtube'), { name: 'web_search', args: { query: 'cats', site: 'youtube' } });
   assert.deepStrictEqual(q('cari lagu santai di youtube'), { name: 'web_search', args: { query: 'lagu santai', site: 'youtube' } });
 });

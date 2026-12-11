@@ -1,0 +1,25 @@
+#!/bin/bash
+# Runs one script from Hana in a throwaway container (image hana-box). Installed root-owned at
+# /usr/local/bin/hana-box; the deskpet user may run only this through sudo, never docker itself.
+# Usage: hana-box bash|python|node [seconds<=300]   (the script comes on stdin, at most 200 KB)
+set -u
+case "${1:-}" in
+  bash) cmd=(bash -s) ;;
+  python) cmd=(python3 -) ;;
+  node) cmd=(node -) ;;
+  *) echo "hana-box: language must be bash, python or node" >&2; exit 2 ;;
+esac
+SECS="${2:-60}"; [[ "$SECS" =~ ^[0-9]+$ ]] && (( SECS <= 300 )) || SECS=60
+name="hanabox-$$-$RANDOM"
+install -d -o 1000 -g 1000 -m 755 /srv/hana-box/work
+# The time limit is enforced inside the box (exit 124); the outer one is only a backstop.
+head -c 200000 | timeout --kill-after=5 "$((SECS + 20))" docker run --rm -i --name "$name" \
+  --network hanabox --memory 512m --memory-swap 512m --cpus 1 --pids-limit 128 \
+  --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 \
+  --read-only --tmpfs /tmp:size=128m,exec --tmpfs /home/box:size=256m,uid=1000,gid=1000,exec \
+  -v /srv/hana-box/work:/work -w /work -e HOME=/home/box \
+  hana-box timeout --kill-after=3 "$SECS" "${cmd[@]}"
+rc=$?
+docker rm -f "$name" >/dev/null 2>&1
+[ $rc -eq 124 ] || [ $rc -eq 137 ] && echo "hana-box: stopped after ${SECS}s" >&2
+exit $rc
