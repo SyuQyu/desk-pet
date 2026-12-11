@@ -39,6 +39,14 @@ jobs:
           found=$(find dist/win-unpacked -type f \( -iname '*.fbx' -o -iname '*.vrm' -o -iname '*.glb' -o -iname '*.gltf' \))
           if [ -n "$found" ]; then echo "Refusing to publish, found:"; echo "$found"; exit 1; fi
 
+      # electron-builder uploads the installer and blockmap in parallel; with no release yet, each upload
+      # creates its own draft and the files end up split across two. Make the one draft up front.
+      - name: Create the draft release once
+        shell: bash
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes ""
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Upload to a draft release
         run: npm run release
         env:
