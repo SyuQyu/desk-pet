@@ -29,6 +29,7 @@
     "@pixiv/three-vrm": "^3.6.1",
     "msedge-tts": "^2.1.1",
     "qrcode": "^1.5.4",
+    "sherpa-onnx-node": "^2.0.4",
     "three": "^0.187.0",
     "whatsapp-web.js": "^1.34.8"
   },
@@ -50,19 +51,26 @@
       "voice.js",
       "actions.js",
       "win32.js",
+      "kws.js",
+      "kws-worker.js",
       "config.json",
       "src/**/*",
       "build-res/tray*.png",
       "build-res/icon.png",
       "models/**/*.vrm",
       "models/**/*.glb",
+      "models/kws/*",
       "animations/*.fbx",
       "package.json",
       "node_modules/**/*",
       "!node_modules/three/src/**",
       "!node_modules/@fontsource/zen-maru-gothic/files/**",
       "node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-500-normal.woff2",
-      "node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-700-normal.woff2"
+      "node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-700-normal.woff2",
+      "!node_modules/sherpa-onnx-win-ia32/**",
+      "!node_modules/sherpa-onnx-win-arm64/**",
+      "!node_modules/sherpa-onnx-linux-*/**",
+      "!node_modules/sherpa-onnx-darwin-*/**"
     ],
     "win": {
       "target": [

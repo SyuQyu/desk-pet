@@ -118,8 +118,16 @@
 
   <h2>Listening</h2>
   <label class="check"><input type="checkbox" id="wake" /><span><span class="lab">Only answer when called by name</span>
-    <span class="hint">The mic stays on. Short bits of speech are sent to Groq to check for her name;
-      everything else is thrown away. She stays quiet until then. Needs the Groq key.</span></span></label>
+    <span class="hint">The mic stays on and she stays quiet until you call her. Needs the Groq key, which reads
+      what you ask after her name.</span></span></label>
+  <label><span class="lab">Hearing her name</span>
+    <select id="wakeEngine">
+      <option value="local">Private (on this PC)</option>
+      <option value="cloud">Accurate (cloud)</option>
+    </select>
+    <span class="hint">Private: a small speech model on this PC listens for her name, and only what you say
+      with it goes to Groq. Accurate: every bit of speech goes to Groq to look for her name, which
+      catches more ways of saying it but uses your Groq quota all day.</span></label>
 
   <h2>Behavior</h2>
   <label class="check"><input type="checkbox" id="walk" /><span><span class="lab">Walk along the taskbar</span></span></label>

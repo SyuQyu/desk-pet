@@ -61,11 +61,37 @@ or emotion (`sad.fbx`, `shy.fbx`, `thinking.fbx` ...) is picked up too. Without 
 - **Ctrl+Alt+Space** (or the mic button) to talk; she stops listening when you go quiet.
 - Empty space around her is click-through.
 - **Call her by name** ("Hana, buka YouTube") — with the Groq key she listens for her name and stays quiet otherwise.
+  Her name is spotted on this PC; only what you say with it goes to Groq (see [Wake word](#wake-word)).
 - She climbs onto the window you're using, and now and then pulls a prank: switches your browser tab,
   tugs a window toward her, or borrows the mouse pointer. Never in fullscreen; turn it down in Settings.
 - **Tray → Settings…** for character, personality, voice (with a sample button), wake word, roaming,
   mischief, sleep time, morning briefing, AI models and keys.
 - **Every morning** she tells you the weather, reminders and unread WhatsApp ("briefing dong" for it any time).
+
+### Wake word
+Settings → Listening → **Hearing her name** picks how she notices you calling her:
+
+- **Private (on this PC)**, the default: a small keyword-spotting model
+  ([sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), streaming zipformer trained on GigaSpeech, 3.3M
+  parameters, `models/kws/`) runs in its own background process and only ever sees speech (a level
+  detector in the pet window passes it each bit of speech with half a second before it). When it hears a
+  wake name, that one bit of speech goes to Groq to read the command; everything else stays on your PC and is
+  thrown away. Just the name ("Hana?") isn't sent at all: she asks "Hm? Apa?" and listens for the command. In
+  silence it uses no CPU; while someone talks it takes about 2% of one core (~150 MB of memory).
+- **Accurate (cloud)**: every bit of speech goes to Groq and the transcript is searched for her name, as
+  before. Catches more ways of saying the name, but uses Groq calls all day. Also used if the local model fails to load.
+
+The log counts it: `[wake] speech segments 9, name heard on this PC 1, sent to Groq 1`.
+
+**Adding names.** Put them in Settings → **Answers to** (or `wakeNames` in `config.json`), as plain text:
+`hana, hanna, hannah`. The model is English and spells names into its own sound pieces (`kws.js`), so any
+name in Latin letters works, and adding how it's commonly spelled helps (Hannah, Hanna). Names that only the
+local model should listen for (a sound-alike you wouldn't want matched in a transcript) go in the
+character's `wakeSounds`, e.g. `["ran"]` for Ren. Two-syllable names work much better than one: on test
+audio it caught "Hana" 9 times out of 10 with no false alarms in ordinary Indonesian and English, but "Ren"
+only about half the time; for a short name, use Accurate (cloud). `wake.kwsThreshold` (default 0.2, lower =
+hears more) and `wake.kwsBoost` (1.5) tune it. Sound-alikes ("Hanukkah") can wake the model; the transcript
+then has to contain the name, so they cost one Groq call and nothing happens.
 
 ### WhatsApp (optional)
 Settings → WhatsApp → **Connect WhatsApp**, then scan the QR from your phone (Linked devices). Uses
@@ -207,6 +233,8 @@ minute last 2 s, `PET_SELFTEST_FOCUS=6` starts a session on load and `PET_SELFTE
 incoming WhatsApp messages.
 `PET_SELFTEST_CHAT_MS=15000` waits that long before sending the chat, so you can click another window first
 (for testing the screen look: focus a window with an error, then `PET_SELFTEST_CHAT="ini error apa?"`).
+`PET_SELFTEST_WAKE="a.wav;b.wav"` plays 16 kHz mono WAVs through the wake word instead of the microphone
+(make them with Edge TTS and `ffmpeg -i x.mp3 -ar 16000 -ac 1 x.wav`) and logs what was heard and what went to Groq.
 `PET_SELFTEST_BRIEFING=1` lets the daily briefing fire during a self-test as if you were at the PC: write
 `{"lastDate":"2000-01-01"}` to `data/briefing.json` first, and give it `PET_SELFTEST_MS=30000` to finish speaking.
 
@@ -216,7 +244,7 @@ incoming WhatsApp messages.
 3. ✅ Chat via OpenRouter (Hermes 4, DeepSeek fallback), female/male characters
 4. ✅ Voice: Groq Whisper in, Edge TTS / Fish Audio out, lip-sync; Mixamo clips on VRM; streamed replies spoken sentence by sentence
 5. ✅ PC actions with allowlisted tools and confirmations
-6. ✅ Settings window, wake word (answers only when called by name), roaming onto windows, mischief
+6. ✅ Settings window, wake word (answers only when called by name, spotted offline on the PC), roaming onto windows, mischief
 7. ✅ Long-term memory of facts about you (local, with a Settings list to delete them)
 8. ✅ Learning from your habits (local, opt-in): profile, nudges, Settings to see or delete the data
 9. ✅ Morning briefing: date, weather, reminders, WhatsApp, habits, pluggable sections (calendar next)
@@ -227,4 +255,5 @@ incoming WhatsApp messages.
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
 - Ren: `Seed-san` by VirtualCast, Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
 - Font: Zen Maru Gothic (SIL Open Font License)
+- Wake word model: [sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) by the k2-fsa project, Apache 2.0
 - Code: MIT, see `LICENSE`

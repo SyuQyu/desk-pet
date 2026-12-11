@@ -308,7 +308,7 @@ ipcMain.handle('mischief', async (_e, kind) => {
   return false;
 });
 
-ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE,
+ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, selftestWake: !!process.env.PET_SELFTEST_WAKE,
   hasKeys: { openrouter: !!process.env.OPENROUTER_API_KEY, groq: !!process.env.GROQ_API_KEY, fish: !!process.env.FISH_API_KEY }, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), hotkey: HOTKEY }));
 ipcMain.on('set-ignore-mouse', (_e, ignore) => {
   if (!ignore) screenLook.remember().catch(() => {}); // cursor reached her: note the window before a click focuses her
@@ -470,6 +470,49 @@ ipcMain.handle('stt', async (_e, buf, mime, hint) => {
   try { return await voice.stt(Buffer.from(buf), mime, hint); }
   catch (err) { return { error: err.code || err.message }; }
 });
+// ---------- offline wake word: sherpa-onnx keyword spotter in a utility process (kws-worker.js) ----------
+let kwsProc = null, kwsReady = null, kwsEnds = new Map(), kwsEndId = 0;
+function kwsStop() {
+  if (kwsProc) kwsProc.kill();
+  kwsProc = null; kwsReady = null;
+  for (const res of kwsEnds.values()) res([]);
+  kwsEnds.clear();
+}
+ipcMain.handle('kws-start', (_e, names, opts = {}) => {
+  if (!kwsProc) {
+    const { utilityProcess } = require('electron');
+    kwsProc = utilityProcess.fork(path.join(__dirname, 'kws-worker.js'), [], { serviceName: 'Desk Pet wake word', stdio: 'inherit' });
+    kwsProc.on('message', (m) => {
+      if (m.type === 'hit' && win && !win.isDestroyed()) win.webContents.send('kws-hit', m.name);
+      else if (m.type === 'end') { kwsEnds.get(m.id)?.(m.hits); kwsEnds.delete(m.id); }
+      else if (m.type === 'ready' || m.type === 'error') { kwsReady?.(m); kwsReady = null; }
+    });
+    kwsProc.on('exit', (code) => { if (kwsProc) console.error('[kws] worker exited', code); kwsProc = null; });
+  }
+  return new Promise((resolve) => {
+    kwsReady = resolve;
+    kwsProc.postMessage({ type: 'init', names, threshold: opts.threshold, boost: opts.boost });
+    setTimeout(() => { if (kwsReady === resolve) { kwsReady = null; resolve({ type: 'error', message: 'timeout' }); } }, 15000);
+  });
+});
+ipcMain.on('kws-audio', (_e, samples) => kwsProc?.postMessage({ type: 'audio', samples }));
+ipcMain.handle('kws-end', () => new Promise((resolve) => {
+  if (!kwsProc) return resolve([]);
+  const id = ++kwsEndId;
+  kwsEnds.set(id, resolve);
+  kwsProc.postMessage({ type: 'end', id });
+}));
+ipcMain.on('kws-stop', kwsStop);
+app.on('will-quit', kwsStop);
+// PET_SELFTEST_WAKE="a.wav;b.wav": play 16 kHz mono WAVs into the wake word instead of the microphone.
+ipcMain.handle('selftest-wake-audio', () => (process.env.PET_SELFTEST_WAKE || '').split(';').filter(Boolean).map((f) => {
+  const b = fs.readFileSync(f);
+  let p = 12;
+  while (p < b.length && b.toString('ascii', p, p + 4) !== 'data') p += 8 + b.readUInt32LE(p + 4);
+  const pcm = new Int16Array(b.buffer.slice(b.byteOffset + p + 8, b.byteOffset + p + 8 + (b.readUInt32LE(p + 4) & ~1)));
+  return { file: path.basename(f), samples: Float32Array.from(pcm, (v) => v / 32768) };
+}));
+
 ipcMain.on('chat-focus', (_e, on) => {
   if (on) { win.setIgnoreMouseEvents(false); win.focus(); }
 });

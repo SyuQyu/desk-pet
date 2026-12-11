@@ -60,6 +60,7 @@ async function load() {
   }
   $('speak').checked = cfg.speak !== false;
   $('wake').checked = cfg.wake?.enabled !== false;
+  $('wakeEngine').value = cfg.wake?.engine === 'cloud' ? 'cloud' : 'local';
   $('walk').checked = cfg.walk !== false;
   $('roam').checked = cfg.roam !== false;
   $('autoStart').checked = !!cfg.autoStart;
@@ -110,7 +111,7 @@ $('save').addEventListener('click', async () => {
     character: editing,
     characters: cfg.characters,
     speak: $('speak').checked,
-    wake: { ...(cfg.wake || {}), enabled: $('wake').checked },
+    wake: { ...(cfg.wake || {}), enabled: $('wake').checked, engine: $('wakeEngine').value },
     walk: $('walk').checked,
     roam: $('roam').checked,
     autoStart: $('autoStart').checked,
