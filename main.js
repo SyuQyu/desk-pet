@@ -164,7 +164,9 @@ ipcMain.handle('settings-test-voice', async (_e, character, voiceCfg) => {
 });
 // Long-term memory (memory.js): Settings lists what she remembers and can delete it.
 const memory = require('./memory');
+const usage = require('./usage');
 ipcMain.handle('memory-list', () => memory.list());
+ipcMain.handle('usage-summary', () => usage.summary());
 ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('settings-open-link', (_e, url) => {
@@ -543,7 +545,11 @@ async function waHandle(chatId, p) {
   const conversation = await wa.recent(chatId, 10).catch(() => []);
   const draft = await brain.draftReply({ name: p.name, conversation });
   const auto = c.autoReply.some((n) => n && p.name.toLowerCase().includes(String(n).toLowerCase()));
-  if (!draft) { win?.webContents.send('wa-say', `WA dari ${p.name}: "${said}"`); return; }
+  if (!draft) {
+    const paused = !usage.allows('whatsapp') ? ' (Draft balasan lagi dijeda sampai tengah malam, budget AI hari ini udah habis.)' : '';
+    win?.webContents.send('wa-say', `WA dari ${p.name}: "${said}"${paused}`);
+    return;
+  }
   if (auto) {
     await wa.send(chatId, draft).catch((e) => console.error('[wa] send', e.message));
     win?.webContents.send('wa-say', `Aku udah bales ${p.name}: "${draft}"`);

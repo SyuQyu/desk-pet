@@ -10,6 +10,7 @@ const wa = require('./whatsapp');
 const habits = require('./habits');
 const screenLook = require('./screen');
 const google = require('./google');
+const usage = require('./usage');
 
 // Apps launched by name: either a Windows "start" target (App Paths / URI) or an exe name for closing.
 const APPS = {
@@ -228,6 +229,12 @@ const TOOLS = {
       ctx.lastLook = r;
       return r.text;
     },
+  },
+  get_ai_cost: {
+    description: 'How much the AI behind you (OpenRouter calls) has cost, from the usage logs, with a per-feature breakdown and the daily cap. Use for "habis berapa hari ini?", "how much did you cost this week?", "budget AI-nya gimana?".',
+    params: { period: { type: 'string', enum: ['today', 'yesterday', 'week', 'last7', 'month'], description: 'today (default), yesterday, week = since Monday, last7 = the last 7 days, month = this month' } },
+    optional: ['period'],
+    async run({ period }, ctx) { return usage.report(period || usage.periodFor(ctx?.userText)); },
   },
   // ---------- Google (read-only; see google.js) ----------
   calendar_upcoming: {
