@@ -46,7 +46,11 @@ or emotion (`sad.fbx`, `shy.fbx`, `thinking.fbx` ...) is picked up too. Without 
 - Drag to move. Click to poke. **Double-click or Ctrl+Alt+H to chat**, Esc closes.
 - **Ctrl+Alt+Space** (or the mic button) to talk; she stops listening when you go quiet.
 - Empty space around her is click-through.
-- Tray icon: switch character (Hana / Ren), voice on/off, walking, always-on-top, forget conversation, quit.
+- **Call her by name** ("Hana, buka YouTube") — with the Groq key she listens for her name and stays quiet otherwise.
+- She climbs onto the window you're using, and now and then pulls a prank: switches your browser tab,
+  tugs a window toward her, or borrows the mouse pointer. Never in fullscreen; turn it down in Settings.
+- **Tray → Settings…** for character, personality, voice (with a sample button), wake word, roaming,
+  mischief, sleep time, AI models and keys.
 
 ### PC actions (`actions.js`)
 Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",
@@ -74,7 +78,7 @@ For an unrigged `.glb`, `tools/` has Blender scripts to auto-rig it with Mixamo 
 3. ✅ Chat via OpenRouter (Hermes 4, DeepSeek fallback), female/male characters
 4. ✅ Voice: Groq Whisper in, Edge TTS / Fish Audio out, lip-sync; Mixamo clips on VRM
 5. ✅ PC actions with allowlisted tools and confirmations
-6. Settings window, wake word (answers only when called by name), roaming and mischief
+6. ✅ Settings window, wake word (answers only when called by name), roaming onto windows, mischief
 7. Memory and learning from your habits (local, opt-in)
 
 ## Credits

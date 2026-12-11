@@ -31,7 +31,13 @@
           "model": "s3-pro-free",
           "speed": 1.0
         }
-      }
+      },
+      "wakeNames": [
+        "hana",
+        "hanna",
+        "hannah",
+        "hanah"
+      ]
     },
     "male": {
       "name": "Ren",
@@ -63,7 +69,11 @@
           "model": "s3-pro-free",
           "speed": 1.0
         }
-      }
+      },
+      "wakeNames": [
+        "ren",
+        "wren"
+      ]
     }
   },
   "languages": [
@@ -100,5 +110,11 @@
       "incognito",
       "inprivate"
     ]
-  }
+  },
+  "wake": {
+    "enabled": true,
+    "threshold": 0.03
+  },
+  "roam": true,
+  "mischief": "sometimes"
 }

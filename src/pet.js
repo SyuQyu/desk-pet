@@ -708,6 +708,7 @@ async function speak(text, lang, opts = {}) {
   await new Promise((res) => { el.onended = res; el.onpause = res; });
   URL.revokeObjectURL(url);
   if (currentAudio === el) currentAudio = null;
+  mutedUntil = performance.now() + 700; // let her own voice fade before listening again
 }
 function voiceAmplitude() {
   if (!currentAudio || currentAudio.paused) return 0;
@@ -719,6 +720,99 @@ function voiceAmplitude() {
 
 // ---------- voice: listen (mic → Groq Whisper) with auto-stop on silence ----------
 let rec = null;
+// ---------- wake word: always listening for her name, quiet otherwise ----------
+// Speech segments are cut out locally (level detector with a short pre-roll) and only those are
+// transcribed. If the transcript contains her name she answers; everything else is dropped.
+const WAKE = cfg.wake || {};
+const QUIET = WAKE.enabled !== false; // no unprompted greetings while she waits to be called
+const WAKE_NAMES = (cfg.wakeNames?.length ? cfg.wakeNames : [cfg.name]).map((n) => n.toLowerCase());
+const lev = (a, b) => {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+};
+// Returns the words after her name ("" if just the name), or null if she wasn't called.
+function afterName(text) {
+  const words = text.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f ]/g, ' ').split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const hit = WAKE_NAMES.some((n) => w === n || (n.length >= 4 && Math.abs(w.length - n.length) <= 1 && lev(w, n) <= 1));
+    if (hit) {
+      const orig = text.split(/\s+/).filter(Boolean);
+      return orig.slice(i + 1).join(' ').replace(/^[,.!?\s]+/, '').trim();
+    }
+  }
+  return null;
+}
+function wavFromFloat(samples, rate) {
+  const out = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const str = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); out.setUint32(4, 36 + samples.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+  str(36, 'data'); out.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
+  return out.buffer;
+}
+let wakeOn = false, mutedUntil = 0;
+async function startWake() {
+  if (wakeOn || WAKE.enabled === false || !cfg.hasKeys?.groq) return;
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { console.error('[wake] no microphone'); return; }
+  wakeOn = true;
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(2048, 1, 1);
+  const RATE = ctx.sampleRate, PRE = Math.round(RATE * 0.5), MAX = RATE * 8;
+  const threshold = WAKE.threshold ?? 0.03;
+  let ring = [], ringLen = 0, seg = null, segLen = 0, loudFor = 0, quietFor = 0, sending = false;
+  proc.onaudioprocess = (e) => {
+    const x = new Float32Array(e.inputBuffer.getChannelData(0));
+    const blockSec = x.length / RATE;
+    // Don't listen to herself, or while the normal mic button is recording.
+    if (S.speaking || S.listening || performance.now() < mutedUntil || sending) { seg = null; ring = []; ringLen = 0; return; }
+    let sum = 0; for (const v of x) sum += v * v;
+    const level = Math.sqrt(sum / x.length);
+    if (!seg) {
+      ring.push(x); ringLen += x.length;
+      while (ringLen - ring[0].length > PRE) ringLen -= ring.shift().length;
+      loudFor = level > threshold ? loudFor + blockSec : 0;
+      if (loudFor >= 0.12) { seg = [...ring]; segLen = ringLen; ring = []; ringLen = 0; quietFor = 0; }
+      return;
+    }
+    seg.push(x); segLen += x.length;
+    quietFor = level > threshold * 0.7 ? 0 : quietFor + blockSec;
+    if (quietFor > 0.7 || segLen > MAX) {
+      const pcm = new Float32Array(segLen); let o = 0;
+      for (const c of seg) { pcm.set(c, o); o += c.length; }
+      seg = null;
+      if (segLen / RATE >= 0.6) handleWake(pcm, RATE);
+    }
+  };
+  async function handleWake(pcm, rate) {
+    sending = true;
+    try {
+      const r = await window.pet.stt(wavFromFloat(pcm, rate), 'audio/wav', cfg.name);
+      if (r.error || !r.text) return;
+      const rest = afterName(r.text);
+      console.log('[wake] heard:', r.text, rest === null ? '' : '-> called');
+      if (rest === null) return;
+      if (S.mode === 'sleep') setMode('idle');
+      setEmotion('surprised', 2); hopT = 1;
+      if (rest.split(/\s+/).filter(Boolean).length >= 2) send(rest, r.lang);
+      else {
+        const line = r.lang === 'id' ? 'Hm? Apa?' : 'Hm? What?';
+        if (S.speak) await speak(line, r.lang); else say(line);
+        toggleListen();
+      }
+    } finally { sending = false; }
+  }
+  src.connect(proc); proc.connect(ctx.destination);
+}
+
 async function toggleListen() {
   if (rec) { rec.stop(); return; }
   if (S.busy) return;
@@ -781,18 +875,19 @@ function think(t) {
   // PET_SELFTEST_MODE=walk | wave | sleep | emotion:annoyed — pin a state for snapshots.
   if (cfg.selftestMode) {
     const [k, v] = cfg.selftestMode.split(':');
+    if (k === 'fg') { if (!S.fgLogged) { S.fgLogged = true; window.pet.foreground().then((f) => console.log('[selftest] fg', JSON.stringify(f))); } return; }
     if (k === 'emotion') setEmotion(v, 99); else if (S.mode !== k) setMode(k);
     return;
   }
   // Sleep when the user has been away; wake when they come back.
   if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep') {
-    setMode('sleep'); S.facing = 0; say('Zzz...', { ms: 0, typewriter: false }); zzzShown = true;
+    setMode('sleep'); S.facing = 0; if (!QUIET) say('Zzz...', { ms: 0, typewriter: false }); zzzShown = true;
   }
   if (S.mode === 'sleep') {
     if (cursor.idle < 2) {
-      setMode('wave', 2); setEmotion('shy', 4);
+      setMode('wave', 2); setEmotion('shy', 4); hideBubble();
       const id = (cfg.languages || [])[1] === 'id' && Math.random() < 0.5;
-      say(id ? 'Oh, kamu balik! B-bukan berarti aku kangen ya.' : 'Oh, you\'re back! N-not that I missed you.');
+      if (!QUIET) say(id ? 'Oh, kamu balik! B-bukan berarti aku kangen ya.' : 'Oh, you\'re back! N-not that I missed you.');
       zzzShown = false;
     }
     return;
@@ -801,8 +896,11 @@ function think(t) {
   if (S.modeUntil && t > S.modeUntil) setMode('idle');
   if (S.chatOpen || dragging || S.busy) return;
 
-  if (S.mode === 'idle' && t > nextDecision) {
+  if (S.mode === 'idle' && t > nextDecision && !roamBusy) {
+    if (t > nextMischief && cursor.idle < 90) { mischief(t); nextDecision = t + 6; return; }
+    if (perch) { if (t > perch.until) roamDown(); else { checkPerch(); } }
     const r = Math.random();
+    if (cfg.roam !== false && !perch && r < 0.18) { roamUp(t); nextDecision = t + 8; return; }
     if (S.walkEnabled && r < 0.55) {
       walkDir = Math.random() < 0.5 ? -1 : 1;
       setMode('walk', 3 + Math.random() * 4);
@@ -811,6 +909,62 @@ function think(t) {
     }
     nextDecision = t + 5 + Math.random() * 8;
   }
+}
+
+// ---------- roaming: hop onto the window you're using, sit on its title bar, hop back down ----------
+let roamBusy = false, perch = null;
+async function roamUp(t) {
+  roamBusy = true;
+  try {
+    const f = await window.pet.foreground();
+    // Only real, floating windows with room above them (not maximized/fullscreen, not ourselves).
+    if (!f || f.own || f.maximized || f.fullscreen || f.w < 360 || f.y < 380) return;
+    const fx = f.x + 80 + Math.random() * (f.w - 160);
+    S.facing = 0; hopT = 1; setEmotion('happy', 3);
+    await window.pet.hopTo(fx, f.y + 4, { minX: f.x + 40, maxX: f.x + f.w - 40 });
+    perch = { hwnd: f.hwnd, y: f.y, x: f.x, until: t + 25 + Math.random() * 45 };
+  } finally { roamBusy = false; }
+}
+async function roamDown() {
+  roamBusy = true; perch = null;
+  try { hopT = 1; await window.pet.hopDown(); } finally { roamBusy = false; }
+}
+// Window moved, closed or covered by another → get off it.
+async function checkPerch() {
+  const f = await window.pet.foreground();
+  if (!perch) return;
+  if (!f || f.own) return;
+  if (f.hwnd !== perch.hwnd || Math.abs(f.y - perch.y) > 4 || Math.abs(f.x - perch.x) > 4) roamDown();
+}
+
+// ---------- mischief: small, harmless pranks every few minutes ----------
+const MISCHIEF_GAP = { off: null, rare: [600, 1200], sometimes: [240, 600], often: [60, 180] };
+function mischiefGap() {
+  const g = MISCHIEF_GAP[cfg.mischief ?? 'sometimes'];
+  return g ? g[0] + Math.random() * (g[1] - g[0]) : Infinity;
+}
+let nextMischief = now() + mischiefGap();
+const MISCHIEF_LINES = {
+  tab: { en: 'Oops, I switched your tab. Totally an accident.', id: 'Hehe, tab-nya aku pindahin~ Gak sengaja kok.' },
+  nudge: { en: 'Your window was too far away. I pulled it closer.', id: 'Hmph, jendelanya kejauhan. Aku tarik dikit ya.' },
+  cursor: { en: "Mine now! ...Fine, you can have it back.", id: 'Kursornya aku pinjem bentar! ...Nih, balikin.' },
+};
+async function mischief(t) {
+  nextMischief = t + mischiefGap();
+  if (S.chatOpen || S.busy || S.listening || S.mode === 'sleep') return;
+  const f = await window.pet.foreground();
+  if (!f || f.fullscreen || f.own) return; // never during games/videos in fullscreen
+  const kinds = [];
+  if (f.browser) kinds.push('tab');
+  if (!f.maximized) kinds.push('nudge');
+  if (cursor.idle > 3) kinds.push('cursor'); // only grab the pointer when you're not moving it
+  if (!kinds.length) return;
+  const k = kinds[Math.floor(Math.random() * kinds.length)];
+  setEmotion('happy', 5); hopT = 1;
+  if (!(await window.pet.mischief(k))) return;
+  const langs = cfg.languages || ['en'];
+  const line = MISCHIEF_LINES[k][langs[Math.floor(Math.random() * langs.length)]] || MISCHIEF_LINES[k].en;
+  if (S.speak) speak(line).catch(() => {}); else say(line);
 }
 
 async function walkStep(dt) {
@@ -870,6 +1024,7 @@ function tick() {
   renderer.render(scene, camera);
 }
 tick();
+startWake();
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;

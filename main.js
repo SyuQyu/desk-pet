@@ -7,6 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const brain = require('./brain');
+const win32 = require('./win32');
 const voice = require('./voice');
 
 const CONFIG_FILE = path.join(__dirname, 'config.json');
@@ -22,7 +23,74 @@ const W = 320, H = 500;
 const HOTKEY = config.chatHotkey || 'Control+Alt+H';
 const VOICE_HOTKEY = config.voiceHotkey || 'Control+Alt+Space';
 
-let win, tray, cursorTimer;
+let win, tray, cursorTimer, settingsWin;
+
+// ---------- settings window ----------
+const ENV_FILE = path.join(__dirname, '.env');
+const KEY_NAMES = ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'FISH_API_KEY'];
+
+function openSettings() {
+  if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); return; }
+  settingsWin = new BrowserWindow({
+    width: 560, height: 760, minWidth: 460, minHeight: 520, title: 'Desk Pet settings',
+    backgroundColor: '#fbf5ec', autoHideMenuBar: true, show: false,
+    webPreferences: { preload: path.join(__dirname, 'settings-preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  settingsWin.loadFile(path.join(__dirname, 'src', 'settings.html'));
+  settingsWin.once('ready-to-show', () => settingsWin.show());
+}
+
+// Writes KEY=value lines into .env, keeping every other line as it was.
+function writeEnvKeys(keys) {
+  let lines = fs.existsSync(ENV_FILE) ? fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/) : [];
+  for (const [k, v] of Object.entries(keys)) {
+    if (!KEY_NAMES.includes(k) || typeof v !== 'string' || !v.trim()) continue;
+    const val = v.trim().replace(/[\r\n]/g, '');
+    const i = lines.findIndex((l) => l.startsWith(`${k}=`));
+    if (i >= 0) lines[i] = `${k}=${val}`; else lines.push(`${k}=${val}`);
+    process.env[k] = val;
+  }
+  fs.writeFileSync(ENV_FILE, lines.join('\n').replace(/\n*$/, '\n'));
+}
+
+ipcMain.handle('settings-load', () => ({
+  config: JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')),
+  keys: Object.fromEntries(KEY_NAMES.map((k) => [k, !!process.env[k]])),
+}));
+
+ipcMain.handle('settings-save', (_e, patch, keys) => {
+  // Start from the file (not the in-memory config, which carries test overrides).
+  const saved = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+  const merge = (a, b) => {
+    for (const [k, v] of Object.entries(b || {})) {
+      if (v && typeof v === 'object' && !Array.isArray(v)) a[k] = merge(a[k] && typeof a[k] === 'object' ? a[k] : {}, v);
+      else a[k] = v;
+    }
+    return a;
+  };
+  merge(saved, patch);
+  fs.writeFileSync(CONFIG_FILE, `${JSON.stringify(saved, null, 2)}\n`);
+  if (keys) writeEnvKeys(keys);
+  Object.keys(config).forEach((k) => delete config[k]);
+  Object.assign(config, saved);
+  brain.init(active(), __dirname);
+  voice.init(active());
+  buildTrayMenu();
+  if (win && !win.isDestroyed()) win.webContents.reload();
+  return { ok: true, keys: Object.fromEntries(KEY_NAMES.map((k) => [k, !!process.env[k]])) };
+});
+
+ipcMain.handle('settings-test-voice', async (_e, character, voiceCfg) => {
+  const c = { ...config, ...config.characters[character], voice: voiceCfg };
+  const line = character === 'male' ? 'Tch. Ini suaraku. Puas? ...Not bad, right?' : 'Hmph. Ini suaraku. B-bagus kan? ...Say it sounds nice.';
+  voice.init(c);
+  try { const r = await voice.tts(line); return { audio: r.audio.buffer.slice(r.audio.byteOffset, r.audio.byteOffset + r.audio.byteLength), voice: r.voice }; }
+  catch (err) { return { error: err.message }; }
+  finally { voice.init(active()); }
+});
+ipcMain.handle('settings-open-link', (_e, url) => {
+  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com)\//.test(url)) shell.openExternal(url);
+});
 
 function createWindow() {
   const { workArea } = screen.getPrimaryDisplay();
@@ -82,6 +150,7 @@ function buildTrayMenu() {
       label: `${c.name} (${key})`, type: 'radio', checked: key === config.character,
       click: () => switchCharacter(key),
     })) },
+    { label: 'Settings…', click: openSettings },
     { label: `Chat (${HOTKEY})`, click: openChat },
     { label: 'Show / Hide', click: () => (win.isVisible() ? win.hide() : win.show()) },
     { label: 'Always on top', type: 'checkbox', checked: true,
@@ -127,7 +196,72 @@ function findAnimations() {
   return Object.fromEntries(fs.readdirSync(dir).filter((f) => /\.fbx$/i.test(f))
     .map((f) => [path.basename(f, path.extname(f)).toLowerCase(), pathToFileURL(path.join(dir, f)).href]));
 }
-ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), hotkey: HOTKEY }));
+const BROWSERS = /^(chrome|msedge|firefox|brave|opera|vivaldi|arc)$/i;
+// The window the user is in, in DIP, with what she's allowed to do to it.
+ipcMain.handle('foreground', async () => {
+  const f = await win32.foreground();
+  if (!f.ok || f.minimized || !f.w || !f.h) return null;
+  const r = screen.screenToDipRect(null, { x: f.x, y: f.y, width: f.w, height: f.h });
+  const d = screen.getDisplayMatching(r);
+  const own = f.proc && /^(electron|desk-pet)$/i.test(f.proc);
+  const fullscreen = r.x <= d.bounds.x && r.y <= d.bounds.y && r.width >= d.bounds.width && r.height >= d.bounds.height;
+  return { hwnd: f.hwnd, x: r.x, y: r.y, w: r.width, h: r.height, maximized: !!f.zoomed, fullscreen, own,
+    browser: BROWSERS.test(f.proc || ''), proc: f.proc };
+});
+
+// Hop so her feet land on (fx, fy) in DIP, along an arc. perchRange keeps later walking on that ledge.
+function hopTo(fx, fy, ms = 700, perchRange = null) {
+  const b = win.getBounds();
+  const from = { x: b.x, y: b.y }, to = { x: Math.round(fx - W / 2), y: Math.round(fy - FEET) };
+  const lift = Math.min(160, 60 + Math.abs(to.y - from.y) * 0.3);
+  const t0 = Date.now();
+  return new Promise((resolve) => {
+    const iv = setInterval(() => {
+      const k = Math.min(1, (Date.now() - t0) / ms), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      win.setPosition(Math.round(from.x + (to.x - from.x) * e), Math.round(from.y + (to.y - from.y) * e - Math.sin(k * Math.PI) * lift));
+      if (k >= 1) { clearInterval(iv); perch = perchRange; resolve(true); }
+    }, 16);
+  });
+}
+ipcMain.handle('hop-to', (_e, fx, fy, perchRange) => hopTo(fx, fy, 700, perchRange));
+ipcMain.handle('hop-down', () => {
+  const b = win.getBounds();
+  const { workArea } = screen.getDisplayMatching(b);
+  return hopTo(b.x + W / 2, workArea.y + workArea.height - (H - FEET), 650, null);
+});
+ipcMain.handle('perched', () => !!perch);
+
+// Harmless pranks. Each checks what's in front first; none types, clicks or closes anything.
+ipcMain.handle('mischief', async (_e, kind) => {
+  const f = await win32.foreground();
+  if (!f.ok) return false;
+  const b = win.getBounds();
+  if (kind === 'tab') {
+    if (!BROWSERS.test(f.proc || '')) return false;
+    await win32.ctrlTab();
+    return true;
+  }
+  if (kind === 'nudge') { // tug the window a little toward her
+    if (f.zoomed || f.minimized || /^(electron|desk-pet|explorer)$/i.test(f.proc || '')) return false;
+    const petPx = screen.dipToScreenPoint({ x: b.x + W / 2, y: b.y + FEET });
+    const dir = Math.sign(petPx.x - (f.x + f.w / 2)) || 1;
+    for (let i = 1; i <= 12; i++) { await win32.moveWindow(f.hwnd, f.x + dir * i * 6, f.y); await new Promise((r) => setTimeout(r, 30)); }
+    return true;
+  }
+  if (kind === 'cursor') { // drag the mouse pointer over to her hand
+    const c = screen.getCursorScreenPoint();
+    const target = { x: b.x + W / 2 + (Math.random() < 0.5 ? -40 : 40), y: b.y + H * 0.55 };
+    for (let i = 1; i <= 20; i++) {
+      const p = screen.dipToScreenPoint({ x: c.x + (target.x - c.x) * (i / 20), y: c.y + (target.y - c.y) * (i / 20) });
+      await win32.setCursor(p.x, p.y); await new Promise((r) => setTimeout(r, 25));
+    }
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE,
+  hasKeys: { openrouter: !!process.env.OPENROUTER_API_KEY, groq: !!process.env.GROQ_API_KEY, fish: !!process.env.FISH_API_KEY }, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), hotkey: HOTKEY }));
 ipcMain.on('set-ignore-mouse', (_e, ignore) => {
   if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(ignore, { forward: true });
 });
@@ -136,10 +270,15 @@ ipcMain.on('drag', (_e, { dx, dy }) => {
   win.setPosition(Math.round(x + dx), Math.round(y + dy));
 });
 // Walking: move sideways, stay inside the screen the pet is on. Returns -1/1 when an edge is hit.
+// ---------- roaming: walking, hopping onto window tops, mischief ----------
+const FEET = H * 0.9; // her feet are 10% above the window's bottom edge
+let perch = null;     // { minX, maxX } in DIP while standing on another window's title bar
+
 ipcMain.handle('walk', (_e, dx) => {
   const b = win.getBounds();
   const { workArea } = screen.getDisplayMatching(b);
-  const minX = workArea.x - W * 0.25, maxX = workArea.x + workArea.width - W * 0.75;
+  let minX = workArea.x - W * 0.25, maxX = workArea.x + workArea.width - W * 0.75;
+  if (perch) { minX = Math.max(minX, perch.minX - W / 2); maxX = Math.min(maxX, perch.maxX - W / 2); }
   const nx = Math.max(minX, Math.min(maxX, b.x + dx));
   win.setPosition(Math.round(nx), b.y);
   return nx <= minX ? -1 : nx >= maxX ? 1 : 0;
@@ -168,8 +307,8 @@ ipcMain.handle('tts', async (_e, text, lang) => {
   const r = await voice.tts(text, lang);
   return { audio: r.audio.buffer.slice(r.audio.byteOffset, r.audio.byteOffset + r.audio.length), lang: r.lang };
 });
-ipcMain.handle('stt', async (_e, buf, mime) => {
-  try { return await voice.stt(Buffer.from(buf), mime); }
+ipcMain.handle('stt', async (_e, buf, mime, hint) => {
+  try { return await voice.stt(Buffer.from(buf), mime, hint); }
   catch (err) { return { error: err.code || err.message }; }
 });
 ipcMain.on('chat-focus', (_e, on) => {
@@ -177,6 +316,7 @@ ipcMain.on('chat-focus', (_e, on) => {
 });
 
 app.whenReady().then(() => {
+  win32.warmup();
   brain.init(active(), __dirname);
   voice.init(active());
   // Allow the microphone for our own page only.
@@ -187,6 +327,16 @@ app.whenReady().then(() => {
   globalShortcut.register(HOTKEY, openChat);
   globalShortcut.register(VOICE_HOTKEY, () => { if (!win.isVisible()) win.show(); win.webContents.send('voice-toggle'); });
 
+  // PET_SELFTEST_SETTINGS=out.png : snapshot the settings window and quit.
+  if (process.env.PET_SELFTEST_SETTINGS) {
+    openSettings();
+    settingsWin.webContents.on('console-message', (e) => console.log('[settings]', e.level, e.message));
+    setTimeout(async () => {
+      const img = await settingsWin.webContents.capturePage();
+      fs.writeFileSync(process.env.PET_SELFTEST_SETTINGS, img.toPNG());
+      console.log('settings snapshot saved'); app.quit();
+    }, 3000);
+  }
   // PET_SELFTEST=out.png : snapshot the window, print renderer logs, quit.
   // PET_SELFTEST_CHAT="hi" : also send one chat message first.
   if (process.env.PET_SELFTEST) {
@@ -213,5 +363,5 @@ app.whenReady().then(() => {
     }, Number(process.env.PET_SELFTEST_MS || 4000));
   }
 });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); win32.stop(); });
 app.on('window-all-closed', () => { clearInterval(cursorTimer); app.quit(); });

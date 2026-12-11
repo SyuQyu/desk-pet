@@ -1,0 +1,110 @@
+// Settings page: loads config.json through the main process, edits one character at a time, saves.
+const $ = (id) => document.getElementById(id);
+const EDGE = {
+  en: ['en-US-AvaMultilingualNeural', 'en-US-EmmaMultilingualNeural', 'en-US-AvaNeural', 'en-US-AnaNeural', 'en-US-JennyNeural',
+    'en-US-AndrewMultilingualNeural', 'en-US-BrianMultilingualNeural', 'en-US-ChristopherNeural', 'en-US-GuyNeural'],
+  id: ['id-ID-GadisNeural', 'id-ID-ArdiNeural', 'en-US-AvaMultilingualNeural', 'en-US-EmmaMultilingualNeural',
+    'en-US-AndrewMultilingualNeural', 'en-US-BrianMultilingualNeural'],
+};
+let cfg, keys, editing;
+
+const fillSelect = (el, list, value) => {
+  const all = value && !list.includes(value) ? [value, ...list] : list;
+  el.innerHTML = all.map((v) => `<option value="${v}">${v.replace(/Neural$/, '')}</option>`).join('');
+  el.value = value || list[0];
+};
+// Accepts a full fish.audio link or a bare 32-char ID.
+const fishId = (v) => (String(v).match(/[0-9a-f]{32}/i) || [''])[0].toLowerCase();
+
+function showCharacter(key) {
+  if (editing) stash();
+  editing = key;
+  document.querySelectorAll('.who button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.char === key)));
+  const c = cfg.characters[key];
+  $('name').value = c.name || '';
+  $('personality').value = c.personality || '';
+  $('wakeNames').value = (c.wakeNames || [c.name]).join(', ');
+  $('fishId').value = c.voice?.fish?.referenceId || '';
+  fillSelect($('edgeEn'), EDGE.en, c.voice?.voices?.en);
+  fillSelect($('edgeId'), EDGE.id, c.voice?.voices?.id);
+}
+
+// Keep edits of the character on screen before switching to the other one.
+function stash() {
+  const c = cfg.characters[editing];
+  c.name = $('name').value.trim() || c.name;
+  c.personality = $('personality').value.trim();
+  c.wakeNames = $('wakeNames').value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  c.voice = c.voice || {};
+  c.voice.fish = { ...(c.voice.fish || {}), referenceId: fishId($('fishId').value) };
+  c.voice.voices = { en: $('edgeEn').value, id: $('edgeId').value };
+  document.querySelector(`[data-name="${editing}"]`).textContent = c.name;
+}
+
+function showKeys() {
+  document.querySelectorAll('[data-key]').forEach((el) => {
+    const on = keys[el.dataset.key];
+    el.textContent = on ? '· saved' : '· not set';
+    el.classList.toggle('on', on);
+  });
+}
+
+async function load() {
+  ({ config: cfg, keys } = await window.settings.load());
+  for (const [k, c] of Object.entries(cfg.characters)) {
+    const el = document.querySelector(`[data-name="${k}"]`);
+    if (el) el.textContent = c.name;
+  }
+  $('speak').checked = cfg.speak !== false;
+  $('wake').checked = cfg.wake?.enabled !== false;
+  $('walk').checked = cfg.walk !== false;
+  $('roam').checked = cfg.roam !== false;
+  $('mischief').value = cfg.mischief || 'sometimes';
+  $('sleepMin').value = Math.round((cfg.sleepAfterSec ?? 120) / 60);
+  $('chatModel').value = cfg.ai?.chatModel || '';
+  $('toolModel').value = cfg.ai?.toolModel || '';
+  showKeys();
+  showCharacter(cfg.character || 'female');
+}
+
+document.querySelectorAll('.who button').forEach((b) => b.addEventListener('click', () => showCharacter(b.dataset.char)));
+document.querySelectorAll('a[data-href]').forEach((a) => a.addEventListener('click', () => window.settings.openLink(a.dataset.href)));
+
+$('testVoice').addEventListener('click', async () => {
+  stash();
+  const btn = $('testVoice'); btn.disabled = true; btn.textContent = 'Loading…';
+  const r = await window.settings.testVoice(editing, cfg.characters[editing].voice);
+  btn.disabled = false; btn.textContent = 'Play sample';
+  if (r.error) { $('status').textContent = `Voice failed: ${r.error}`; return; }
+  $('status').textContent = r.voice.startsWith('fish:') ? 'Playing the Fish Audio voice.' : `Playing ${r.voice} (Edge).`;
+  const p = $('player');
+  p.src = URL.createObjectURL(new Blob([r.audio], { type: 'audio/mpeg' }));
+  p.play();
+});
+
+$('save').addEventListener('click', async () => {
+  stash();
+  const sleepMin = Math.min(120, Math.max(1, Number($('sleepMin').value) || 2));
+  const patch = {
+    character: editing,
+    characters: cfg.characters,
+    speak: $('speak').checked,
+    wake: { ...(cfg.wake || {}), enabled: $('wake').checked },
+    walk: $('walk').checked,
+    roam: $('roam').checked,
+    mischief: $('mischief').value,
+    sleepAfterSec: sleepMin * 60,
+    ai: { ...(cfg.ai || {}), chatModel: $('chatModel').value.trim() || cfg.ai.chatModel, toolModel: $('toolModel').value.trim() || cfg.ai.toolModel },
+  };
+  const newKeys = {};
+  document.querySelectorAll('[data-env]').forEach((el) => { if (el.value.trim()) newKeys[el.dataset.env] = el.value.trim(); });
+  $('save').disabled = true;
+  const r = await window.settings.save(patch, newKeys);
+  $('save').disabled = false;
+  if (!r.ok) { $('status').textContent = 'Could not save.'; return; }
+  keys = r.keys; showKeys();
+  document.querySelectorAll('[data-env]').forEach((el) => { el.value = ''; });
+  $('status').textContent = `Saved. ${cfg.characters[editing].name} is restarting.`;
+});
+
+load();

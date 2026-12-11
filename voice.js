@@ -67,15 +67,15 @@ async function edgeTts(text, lang, v) {
 }
 
 /** audio Buffer (webm/opus from the mic) → { text, lang } */
-async function stt(buf, mime = 'audio/webm') {
+async function stt(buf, mime = 'audio/webm', hint = '') {
   const key = process.env[cfg.stt?.keyEnv || 'GROQ_API_KEY'];
   if (!key) throw Object.assign(new Error('no-stt-key'), { code: 'no-stt-key' });
   const form = new FormData();
-  form.append('file', new Blob([buf], { type: mime }), 'speech.webm');
+  form.append('file', new Blob([buf], { type: mime }), mime.includes('wav') ? 'speech.wav' : 'speech.webm');
   form.append('model', cfg.stt?.model || 'whisper-large-v3-turbo');
   form.append('response_format', 'verbose_json');
   // Bias toward the two languages we speak; Whisper detects which one.
-  form.append('prompt', 'Halo, hello. Bahasa Indonesia atau English.');
+  form.append('prompt', `${hint ? `${hint}, ` : ''}halo, hello. Bahasa Indonesia atau English.`);
   const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form,
     signal: AbortSignal.timeout(30000),

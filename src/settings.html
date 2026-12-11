@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' file:; script-src 'self' file:; style-src 'self' 'unsafe-inline'; font-src 'self' file:; media-src 'self' blob:;" />
+  <title>Desk Pet settings</title>
+  <style>
+    /* Same design language as the pet bubble: library entry "kamui" (cream paper, plum ink, lavender, blossom). */
+    @font-face { font-family: "Zen Maru Gothic"; font-weight: 500;
+      src: url("../node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-500-normal.woff2") format("woff2"); }
+    @font-face { font-family: "Zen Maru Gothic"; font-weight: 700;
+      src: url("../node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-700-normal.woff2") format("woff2"); }
+    :root {
+      --cream: #f6ecdf; --paper: #fbf5ec; --ink: #3b2a46; --ink-soft: #6a5677; --line: #e3d3e6;
+      --lavender: #c9a8d6; --blossom: #e8a0b8; --blossom-deep: #9c4467;
+      --ease: cubic-bezier(.2, .8, .2, 1);
+      font-family: "Zen Maru Gothic", "Segoe UI", system-ui, sans-serif;
+      color: var(--ink); background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 560px; margin: 0 auto; padding: 28px 28px 110px; }
+    h1 { font-size: 26px; line-height: 1.2; margin: 0 0 4px; font-weight: 700; }
+    .lede { margin: 0 0 26px; color: var(--ink-soft); font-size: 14px; line-height: 1.55; }
+    h2 { font-size: 15px; font-weight: 700; margin: 34px 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
+    label, .row { display: block; margin: 0 0 14px; }
+    .lab { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+    .hint { display: block; font-size: 12.5px; color: var(--ink-soft); margin-top: 5px; line-height: 1.5; }
+    input[type=text], input[type=password], input[type=number], textarea, select {
+      width: 100%; font: inherit; font-size: 14px; color: var(--ink); background: #fffaf3;
+      border: 2px solid var(--line); border-radius: 12px; padding: 9px 12px; transition: border-color .15s var(--ease);
+    }
+    textarea { min-height: 84px; resize: vertical; line-height: 1.5; }
+    input:focus, textarea:focus, select:focus { outline: none; border-color: var(--lavender); }
+    :focus-visible { outline: 2px solid var(--blossom-deep); outline-offset: 2px; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+    /* Character switch: the one big choice */
+    .who { display: flex; gap: 10px; margin-bottom: 8px; }
+    .who button {
+      flex: 1; font: inherit; font-size: 16px; font-weight: 700; color: var(--ink); cursor: pointer;
+      padding: 14px 12px; border-radius: 16px; border: 2px solid var(--line); background: #fffaf3; text-align: left;
+    }
+    .who button small { display: block; font-size: 12px; font-weight: 500; color: var(--ink-soft); margin-top: 2px; }
+    .who button[aria-pressed=true] { border-color: var(--blossom); background: var(--cream); box-shadow: 0 0 0 3px rgba(232, 160, 184, .25); }
+
+    .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+    .check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--blossom-deep); flex: none; }
+    .check .lab { margin: 0; }
+
+    .inline { display: flex; gap: 8px; align-items: center; }
+    .inline input { flex: 1; }
+    .ghost {
+      font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); background: transparent; cursor: pointer;
+      border: 2px solid var(--lavender); border-radius: 999px; padding: 7px 14px; white-space: nowrap;
+    }
+    a { color: var(--blossom-deep); font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+    .state { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+    .state.on { color: #3f7a5a; }
+
+    footer {
+      position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 28px;
+      background: rgba(251, 245, 236, .96); border-top: 2px solid var(--line);
+      display: flex; align-items: center; justify-content: flex-end; gap: 14px;
+    }
+    #status { font-size: 13px; color: var(--ink-soft); margin-right: auto; }
+    #save {
+      font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; color: var(--paper);
+      background: var(--blossom-deep); border: none; border-radius: 999px; padding: 11px 26px;
+    }
+    #save:disabled { opacity: .6; cursor: default; }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Settings</h1>
+  <p class="lede">Who lives on your desktop, how she sounds, and how much trouble she's allowed to cause.
+    Saving restarts her so everything takes effect.</p>
+
+  <div class="who" role="group" aria-label="Character">
+    <button type="button" data-char="female" aria-pressed="false"><span data-name="female">Hana</span><small>Female</small></button>
+    <button type="button" data-char="male" aria-pressed="false"><span data-name="male">Ren</span><small>Male</small></button>
+  </div>
+  <span class="hint">The one you pick is the one on your desktop. The fields below edit that character.</span>
+
+  <h2>Character</h2>
+  <label><span class="lab">Name</span><input type="text" id="name" maxlength="30" /></label>
+  <label><span class="lab">Personality</span><textarea id="personality" maxlength="800"></textarea>
+    <span class="hint">Plain words. This is what the AI is told about who she is.</span></label>
+  <label><span class="lab">Answers to</span><input type="text" id="wakeNames" />
+    <span class="hint">Names she reacts to when you call her, separated by commas. Add how the speech
+      recognizer tends to spell it, e.g. hana, hanna, hannah.</span></label>
+
+  <h2>Voice</h2>
+  <label class="check"><input type="checkbox" id="speak" /><span><span class="lab">Speak replies out loud</span></span></label>
+  <label><span class="lab">Fish Audio voice ID</span>
+    <span class="inline"><input type="text" id="fishId" placeholder="e.g. fb4598c9ac0d4c54ba75f6eb0759439d" /><button class="ghost" type="button" id="testVoice">Play sample</button></span>
+    <span class="hint">Paste a voice link or ID from the <a data-href="https://fish.audio/discovery/">Fish Audio library</a>.
+      Empty, or no Fish key, uses the free Edge voices below.</span></label>
+  <div class="two">
+    <label><span class="lab">Edge voice, English</span><select id="edgeEn"></select></label>
+    <label><span class="lab">Edge voice, Indonesian</span><select id="edgeId"></select></label>
+  </div>
+  <audio id="player"></audio>
+
+  <h2>Listening</h2>
+  <label class="check"><input type="checkbox" id="wake" /><span><span class="lab">Only answer when called by name</span>
+    <span class="hint">The mic stays on. Short bits of speech are sent to Groq to check for her name;
+      everything else is thrown away. She stays quiet until then. Needs the Groq key.</span></span></label>
+
+  <h2>Behavior</h2>
+  <label class="check"><input type="checkbox" id="walk" /><span><span class="lab">Walk along the taskbar</span></span></label>
+  <label class="check"><input type="checkbox" id="roam" /><span><span class="lab">Climb onto the window you're using</span>
+    <span class="hint">She hops onto its title bar for a while, and jumps off when you move it.</span></span></label>
+  <label><span class="lab">Mischief</span>
+    <select id="mischief">
+      <option value="off">Off</option>
+      <option value="rare">Rarely (every 10–20 min)</option>
+      <option value="sometimes">Sometimes (every 4–10 min)</option>
+      <option value="often">Often (every 1–3 min)</option>
+    </select>
+    <span class="hint">Switches your browser tab, tugs a window toward her, or borrows the mouse pointer while
+      you're not moving it. Never in fullscreen, never types, clicks or closes anything.</span></label>
+  <label><span class="lab">Fall asleep after (minutes of no input)</span><input type="number" id="sleepMin" min="1" max="120" step="1" /></label>
+
+  <h2>AI</h2>
+  <div class="two">
+    <label><span class="lab">Chat model</span><input type="text" id="chatModel" /></label>
+    <label><span class="lab">PC-control model</span><input type="text" id="toolModel" /></label>
+  </div>
+  <span class="hint">OpenRouter model IDs. The chat model gives her personality; the PC-control model needs tool support.</span>
+
+  <h2>Keys</h2>
+  <label><span class="lab">OpenRouter <span class="state" data-key="OPENROUTER_API_KEY"></span></span>
+    <input type="password" data-env="OPENROUTER_API_KEY" autocomplete="off" placeholder="Leave empty to keep the saved key" />
+    <span class="hint">Chat and PC control. <a data-href="https://openrouter.ai/settings/keys">Get a key</a></span></label>
+  <label><span class="lab">Groq <span class="state" data-key="GROQ_API_KEY"></span></span>
+    <input type="password" data-env="GROQ_API_KEY" autocomplete="off" placeholder="Leave empty to keep the saved key" />
+    <span class="hint">Hearing your voice. Free. <a data-href="https://console.groq.com/keys">Get a key</a></span></label>
+  <label><span class="lab">Fish Audio <span class="state" data-key="FISH_API_KEY"></span></span>
+    <input type="password" data-env="FISH_API_KEY" autocomplete="off" placeholder="Leave empty to keep the saved key" />
+    <span class="hint">Nicer voice. <a data-href="https://fish.audio/app/api-keys/">Get a key</a></span></label>
+  <span class="hint">Keys are saved only in the .env file on this computer.</span>
+</main>
+<footer><span id="status" role="status"></span><button id="save" type="button">Save</button></footer>
+<script src="./settings.js"></script>
+</body>
+</html>
