@@ -19,4 +19,8 @@ contextBridge.exposeInMainWorld('settings', {
   memoryClear: () => ipcRenderer.invoke('memory-clear'),
   habitsOpen: () => ipcRenderer.invoke('habits-open'),
   habitsDelete: () => ipcRenderer.invoke('habits-delete'),
+  info: () => ipcRenderer.invoke('settings-info'),
+  checkUpdate: () => ipcRenderer.invoke('settings-check-update'),
+  openAnimFolder: () => ipcRenderer.invoke('settings-open-anim-folder'),
+  onUpdateState: (fn) => ipcRenderer.on('update-state', (_e, s) => fn(s)),
 });

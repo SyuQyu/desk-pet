@@ -16,6 +16,8 @@ const briefing = require('./briefing');
 const focus = require('./focus');
 const screenLook = require('./screen');
 const google = require('./google');
+const updater = require('./updater');
+const defaultModels = require('./scripts/get-models');
 
 // Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
 // (the install folder is read-only). From source: everything stays in the project folder.
@@ -38,6 +40,38 @@ const MODELS_DIR = path.join(USER_DIR, 'models');
 const active = () => ({ ...config, ...config.characters[config.character], characterKey: config.character });
 const modelsDir = () => path.join(MODELS_DIR, config.character);
 const W = 320, H = 580; // the top 190 px are clear air for the speech bubble
+const ANIM_DIR = path.join(USER_DIR, 'animations');
+
+// Installed app: models and clips that came with the installer (personal build) are copied to USER_DIR once,
+// because an update replaces the install folder with the public build, which has none.
+// A character is only seeded when the user has no model of their own for it.
+function seedFromInstall() {
+  if (APP_DIR === USER_DIR) return;
+  for (const key of Object.keys(config.characters || {})) {
+    const from = path.join(APP_DIR, 'models', key), to = path.join(MODELS_DIR, key);
+    if (fs.existsSync(from) && findModelIn(from) && !findModelIn(to)) fs.cpSync(from, to, { recursive: true });
+  }
+  const anims = path.join(APP_DIR, 'animations');
+  if (!fs.existsSync(anims)) return;
+  for (const f of fs.readdirSync(anims).filter((x) => /\.fbx$/i.test(x))) {
+    const to = path.join(ANIM_DIR, f);
+    if (!fs.existsSync(to)) { fs.mkdirSync(ANIM_DIR, { recursive: true }); fs.copyFileSync(path.join(anims, f), to); }
+  }
+}
+
+// Public build ships no models: fetch the default VRM for any character that has none, then reload.
+async function fetchMissingModels() {
+  for (const m of defaultModels.MODELS) {
+    if (!config.characters?.[m.character]) continue;
+    const dirs = [path.join(MODELS_DIR, m.character), path.join(APP_DIR, 'models', m.character)];
+    if (dirs.some((d) => findModelIn(d))) continue;
+    try {
+      console.log('[models] downloading', m.to);
+      await defaultModels.download(m, USER_DIR);
+      if (m.character === config.character && win && !win.isDestroyed()) win.webContents.reload();
+    } catch (e) { console.error('[models] download failed', m.to, e.message); }
+  }
+}
 const HOTKEY = config.chatHotkey || 'Control+Alt+H';
 const VOICE_HOTKEY = config.voiceHotkey || 'Control+Alt+Space';
 
@@ -51,6 +85,7 @@ function saveConfigKey(k, v) {
 }
 function applyAutoStart() {
   if (!app.isPackaged) return; // from source there is no stable exe to start
+  if (process.env.PET_SELFTEST || process.env.PET_SELFTEST_SETTINGS) return; // test runs never touch login items
   app.setLoginItemSettings({ openAtLogin: !!config.autoStart });
 }
 
@@ -112,6 +147,12 @@ ipcMain.handle('settings-save', (_e, patch, keys) => {
   if (win && !win.isDestroyed()) win.webContents.reload();
   return { ok: true, keys: Object.fromEntries(KEY_NAMES.map((k) => [k, !!process.env[k]])) };
 });
+ipcMain.handle('settings-info', () => ({
+  version: app.getVersion(), packaged: app.isPackaged, update: updater.getState(),
+  animations: Object.keys(findAnimations()).length, animDir: ANIM_DIR,
+}));
+ipcMain.handle('settings-check-update', () => updater.check(true));
+ipcMain.handle('settings-open-anim-folder', () => { fs.mkdirSync(ANIM_DIR, { recursive: true }); shell.openPath(ANIM_DIR); });
 
 ipcMain.handle('settings-test-voice', async (_e, character, voiceCfg) => {
   const c = { ...config, ...config.characters[character], voice: voiceCfg };
@@ -127,7 +168,7 @@ ipcMain.handle('memory-list', () => memory.list());
 ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('settings-open-link', (_e, url) => {
-  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com)\//.test(url)) shell.openExternal(url);
+  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|www\.mixamo\.com)\//.test(url)) shell.openExternal(url);
 });
 
 function createWindow() {
@@ -190,6 +231,7 @@ function buildTrayMenu() {
     })) },
     focus.trayItem(),
     { label: 'Settings…', click: openSettings },
+    { label: 'Check for updates', click: () => updater.check(true) },
     { label: `Chat (${HOTKEY})`, click: openChat },
     { label: 'Show / Hide', click: () => (win.isVisible() ? win.hide() : win.show()) },
     { label: 'Always on top', type: 'checkbox', checked: true,
@@ -239,7 +281,7 @@ function findModelIn(MODELS_DIR) {
 // Shared Mixamo clips (animations/<name>.fbx) — retargeted at runtime onto VRM models.
 function findAnimations() {
   const out = {};
-  for (const dir of [path.join(APP_DIR, 'animations'), path.join(USER_DIR, 'animations')]) {
+  for (const dir of [path.join(APP_DIR, 'animations'), ANIM_DIR]) {
     if (!fs.existsSync(dir)) continue;
     for (const f of fs.readdirSync(dir).filter((x) => /\.fbx$/i.test(x))) {
       out[path.basename(f, path.extname(f)).toLowerCase()] = pathToFileURL(path.join(dir, f)).href;
@@ -597,8 +639,18 @@ app.whenReady().then(() => {
   const { session } = require('electron');
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && wc === win?.webContents));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => perm === 'media' && wc === win?.webContents);
+  try { seedFromInstall(); } catch (e) { console.error('[models] copy from install folder failed', e.message); }
   createWindow(); createTray();
   win.webContents.once('did-finish-load', () => setTimeout(startBriefing, 6000));
+  if (!process.env.PET_SELFTEST || process.env.PET_SELFTEST_FETCH) fetchMissingModels();
+  if (!process.env.PET_SELFTEST || process.env.PET_UPDATE_URL) {
+    updater.init({
+      enabled: () => config.autoUpdate !== false,
+      confirm: (text) => { win?.showInactive(); return actionCtx.confirm(text, 120000); },
+      say: (text) => { win?.showInactive(); win?.webContents.send('wa-say', text); },
+      onState: (s) => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('update-state', s); },
+    });
+  }
   // First run of the installed app: no keys yet, so show Settings where they can be pasted.
   if (app.isPackaged && !process.env.PET_SELFTEST && !process.env.OPENROUTER_API_KEY && !fs.existsSync(ENV_FILE)) openSettings();
   globalShortcut.register(HOTKEY, openChat);

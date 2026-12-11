@@ -16,12 +16,31 @@ npm start
 
 ### Windows installer
 ```
-npm run dist           # → dist/Desk Pet Setup <version>.exe
+npm run dist           # personal: bundles your local models/ and animations/ → dist/Desk-Pet-Setup-<version>.exe
+npm run dist:public    # public: no VRM, no FBX (what GitHub Releases ships)
 ```
-Bundles whatever is in `models/` and `animations/` on your machine, so keep the installer to yourself
-(Mixamo clips can't be redistributed). The installed app keeps settings, keys and chat history in
+The **personal** build bundles whatever is in `models/` and `animations/` on your machine, so keep it to
+yourself (Mixamo clips can't be redistributed). The **public** build ships neither: on first run it downloads
+the two default VRM samples into `%APPDATA%\Desk Pet\models`, and without clips she uses procedural motion
+(Settings shows how to add Mixamo clips to `%APPDATA%\Desk Pet\animations`). Wake-word models
+(`models/kws`, Apache 2.0) are in both.
+
+The installed app keeps settings, keys, chat history, memory, habits, Google token and the WhatsApp session in
 `%APPDATA%\Desk Pet`, opens Settings on first run so you can paste your keys, and can start with Windows
 (Settings or tray → Start with Windows). Your own models can go in `%APPDATA%\Desk Pet\models\female|male`.
+A personal build copies its bundled models and clips there on first run, so later updates keep them.
+
+### Updates
+The installed app checks [GitHub Releases](https://github.com/SyuQyu/desk-pet/releases) at start and every
+6 hours (Settings → Updates, or tray → Check for updates), downloads in the background, and then she asks
+whether to restart now. Say no and it installs the next time you quit. Personal builds update from the same
+public releases and keep their models and clips, since those live in `%APPDATA%\Desk Pet`.
+
+Releasing: bump `version` in package.json, commit, then push a tag `v<version>`. The `Release` workflow builds
+`dist:public`, fails if any `.vrm`/`.fbx`/`.glb` got in, and uploads the installer, blockmap and `latest.yml`
+to a **draft** release. Publishing the draft is what makes installed apps see it. The app isn't code-signed,
+so Windows SmartScreen warns on first install. To test an update locally, serve a folder with
+`latest.yml` + installer and start the installed app with `PET_UPDATE_URL=http://127.0.0.1:8765/`.
 
 ### Keys (`.env`)
 Copy `.env.example` to `.env` and fill in what you want to use. Keys stay on your machine.

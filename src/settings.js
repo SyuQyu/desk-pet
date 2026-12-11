@@ -66,6 +66,11 @@ async function load() {
   $('autoStart').checked = !!cfg.autoStart;
   $('memOn').checked = cfg.memory?.enabled !== false;
   showMemory(await window.settings.memoryList());
+  $('autoUpdate').checked = cfg.autoUpdate !== false;
+  const info = await window.settings.info();
+  $('animHint').hidden = info.animations > 0;
+  $('animDir').textContent = info.animDir;
+  showUpdate(info.update, info);
   const w = cfg.whatsapp || {};
   $('waNotify').checked = w.notify !== false;
   $('waGroups').checked = w.ignoreGroups !== false;
@@ -121,6 +126,7 @@ $('save').addEventListener('click', async () => {
     roam: $('roam').checked,
     autoStart: $('autoStart').checked,
     memory: { ...(cfg.memory || {}), enabled: $('memOn').checked },
+    autoUpdate: $('autoUpdate').checked,
     whatsapp: { notify: $('waNotify').checked, ignoreGroups: $('waGroups').checked,
       autoReply: $('waAuto').value.split(',').map((s) => s.trim()).filter(Boolean) },
     google: { mailPrivacy: $('gPrivacy').checked, mailHide: $('gHide').value.split(',').map((x) => x.trim()).filter(Boolean),
@@ -241,5 +247,18 @@ $('gConnect').addEventListener('click', async () => {
   }
 });
 $('gDisconnect').addEventListener('click', async () => showGoogle(await window.settings.googleDisconnect()));
+let version = '';
+function showUpdate(s, info) {
+  if (info) version = info.packaged ? info.version : `${info.version} (from source, no updates)`;
+  const t = {
+    checking: 'checking…', latest: 'up to date', error: `couldn't check${s.error ? ` — ${s.error}` : ''}`,
+    downloading: `downloading ${s.available || ''}${s.percent ? ` (${s.percent}%)` : ''}`, ready: `${s.available} ready — she'll ask to restart`,
+  }[s.status];
+  $('updState').textContent = `· version ${version}${t ? `, ${t}` : ''}`;
+  $('updState').classList.toggle('on', s.status === 'latest' || s.status === 'ready');
+}
+window.settings.onUpdateState((s) => showUpdate(s));
+$('checkUpdate').addEventListener('click', async () => showUpdate(await window.settings.checkUpdate()));
+$('openAnim').addEventListener('click', () => window.settings.openAnimFolder());
 
 load();

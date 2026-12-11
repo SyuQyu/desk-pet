@@ -85,6 +85,9 @@
     #memList .del:hover { color: var(--blossom-deep); background: var(--cream); }
     #memList .empty { color: var(--ink-soft); }
     #memClear[data-armed] { border-color: var(--blossom-deep); color: var(--blossom-deep); }
+    .note { margin: 18px 0 0; padding: 14px 16px; border-radius: 16px; background: var(--cream); border: 2px solid var(--line); }
+    .note .lab { margin: 0; }
+    code { font-size: 12px; background: #fffaf3; border-radius: 6px; padding: 1px 5px; }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
@@ -99,6 +102,17 @@
     <button type="button" data-char="male" aria-pressed="false"><span data-name="male">Ren</span><small>Male</small></button>
   </div>
   <span class="hint">The one you pick is the one on your desktop. The fields below edit that character.</span>
+
+  <div class="note" id="animHint" hidden>
+    <span class="lab">She's moving with built-in motion for now</span>
+    <span class="hint">For smoother idle, walk and wave, add free motion clips from
+      <a data-href="https://www.mixamo.com/">Mixamo</a> (Adobe account). Pick any character, download as
+      <b>FBX Binary, 30 fps, Without Skin</b>, and save them in <code id="animDir">%APPDATA%\Desk Pet\animations</code> as
+      <code>idle.fbx</code>, <code>walk.fbx</code> (tick In Place), <code>wave.fbx</code>, <code>talk.fbx</code>,
+      <code>sleep.fbx</code>, <code>happy.fbx</code>, <code>annoyed.fbx</code>. Mixamo doesn't allow sharing the clips,
+      so they can't come with the app.</span>
+    <span class="inline" style="margin-top:8px"><button class="ghost" type="button" id="openAnim">Open animations folder</button></span>
+  </div>
 
   <h2>Character</h2>
   <label><span class="lab">Name</span><input type="text" id="name" maxlength="30" /></label>
@@ -208,6 +222,13 @@
   <label><span class="lab">Distractions</span><input type="text" id="focusApps" />
     <span class="hint">App names or words in a window title, separated by commas, e.g. steam, discord, youtube.</span></label>
   <label><span class="lab">WhatsApp contacts that always get through</span><input type="text" id="focusLet" placeholder="e.g. Mama, Boss (empty: hold everyone)" /></label>
+  <h2>Updates</h2>
+  <label class="check"><input type="checkbox" id="autoUpdate" /><span><span class="lab">Keep her up to date</span>
+    <span class="hint">Checks GitHub for a new version at start and every 6 hours, downloads it quietly, then asks
+      before restarting. Your settings, keys, models and animations stay where they are.</span></span></label>
+  <div class="row"><span class="inline">
+    <button class="ghost" type="button" id="checkUpdate">Check now</button>
+    <span class="state" id="updState"></span></span></div>
 
   <h2>WhatsApp</h2>
   <div class="row">

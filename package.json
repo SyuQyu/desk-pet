@@ -1,12 +1,14 @@
 {
   "name": "desk-pet",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A 3D anime desktop companion that chats, talks, listens and controls your PC (Electron + three.js + VRM)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "get-models": "node scripts/get-models.js",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis --publish never --config electron-builder.personal.js",
+    "dist:public": "electron-builder --win nsis --publish never",
+    "release": "electron-builder --win nsis --publish always"
   },
   "keywords": [
     "desktop-pet",
@@ -27,6 +29,7 @@
   "dependencies": {
     "@fontsource/zen-maru-gothic": "^5.3.2",
     "@pixiv/three-vrm": "^3.6.1",
+    "electron-updater": "^6.8.11",
     "msedge-tts": "^2.1.1",
     "qrcode": "^1.5.4",
     "sherpa-onnx-node": "^2.0.4",
@@ -44,23 +47,14 @@
     },
     "asar": false,
     "files": [
-      "main.js",
-      "preload.js",
-      "settings-preload.js",
-      "brain.js",
-      "voice.js",
-      "actions.js",
-      "win32.js",
-      "kws.js",
-      "kws-worker.js",
+      "*.js",
+      "!electron-builder.personal.js",
+      "scripts/get-models.js",
       "config.json",
       "src/**/*",
       "build-res/tray*.png",
       "build-res/icon.png",
-      "models/**/*.vrm",
-      "models/**/*.glb",
       "models/kws/*",
-      "animations/*.fbx",
       "package.json",
       "node_modules/**/*",
       "!node_modules/three/src/**",
@@ -92,7 +86,8 @@
       "shortcutName": "Desk Pet",
       "runAfterFinish": true,
       "installerIcon": "build-res/icon.ico",
-      "uninstallerIcon": "build-res/icon.ico"
+      "uninstallerIcon": "build-res/icon.ico",
+      "artifactName": "Desk-Pet-Setup-${version}.${ext}"
     },
     "extraResources": [
       {
@@ -104,6 +99,14 @@
           "libs/fflate.module.js",
           "utils/**"
         ]
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "SyuQyu",
+        "repo": "desk-pet",
+        "releaseType": "draft"
       }
     ]
   }
