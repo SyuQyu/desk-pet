@@ -13,6 +13,7 @@ const voice = require('./voice');
 const habits = require('./habits');
 const actions = require('./actions');
 const briefing = require('./briefing');
+const focus = require('./focus');
 
 // Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
 // (the install folder is read-only). From source: everything stays in the project folder.
@@ -174,7 +175,7 @@ function createTray() {
 
 function buildTrayMenu() {
   const a = active();
-  tray.setToolTip(`${a.name} — ${HOTKEY} to chat`);
+  tray.setToolTip(`${a.name} — ${HOTKEY} to chat${focus.tooltip()}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `${a.name}`, enabled: false },
     { type: 'separator' },
@@ -182,6 +183,7 @@ function buildTrayMenu() {
       label: `${c.name} (${key})`, type: 'radio', checked: key === config.character,
       click: () => switchCharacter(key),
     })) },
+    focus.trayItem(),
     { label: 'Settings…', click: openSettings },
     { label: `Chat (${HOTKEY})`, click: openChat },
     { label: 'Show / Hide', click: () => (win.isVisible() ? win.hide() : win.show()) },
@@ -340,6 +342,7 @@ const actionCtx = {
     });
   },
   remind(text) { if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('remind', text); } },
+  focus: { start: (m) => focus.start(m, true), stop: () => focus.stop(true), status: () => focus.status() },
 };
 ipcMain.on('confirm-reply', (_e, id, yes) => {
   const r = pendingConfirms.get(id);
@@ -365,7 +368,8 @@ async function briefingReply() { const r = await briefing.run(); return { emotio
 function startBriefing() {
   if (process.env.PET_SELFTEST && !process.env.PET_SELFTEST_BRIEFING) return;
   briefing.startScheduler({
-    idleSeconds: () => (process.env.PET_SELFTEST_BRIEFING ? 0 : powerMonitor.getSystemIdleTime()),
+    // While focusing it waits: an "away" reading keeps the daily briefing until focus ends.
+    idleSeconds: () => (focus.isFocusing() ? 1e9 : process.env.PET_SELFTEST_BRIEFING ? 0 : powerMonitor.getSystemIdleTime()),
     deliver: (r) => { if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('briefing', { emotion: r.emotion, text: r.text, lang: r.lang }); } },
   });
 }
@@ -391,7 +395,7 @@ ipcMain.handle('briefing-now', async () => {
 function startHabits() {
   habits.start({
     dir: path.join(USER_DIR, 'data', 'habits'),
-    getConfig: () => config.learning,
+    getConfig: () => (focus.isFocusing() ? { ...config.learning, nudges: false } : config.learning), // no nudges while focusing
     foreground: () => win32.foreground(),
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     character: () => config.character,
@@ -415,6 +419,7 @@ function waStatus(s) {
 function waIncoming(m) {
   const c = waCfg();
   if (!c.notify || (c.ignoreGroups && m.isGroup)) return;
+  if (focus.shouldHold(m.name)) { focus.hold(m); return; } // summarized at the break
   const p = waPending.get(m.chatId) || { name: m.isGroup ? `${m.name} (${m.groupName})` : m.name, texts: [] };
   p.texts.push(m.text);
   clearTimeout(p.timer);
@@ -464,6 +469,25 @@ ipcMain.on('chat-focus', (_e, on) => {
   if (on) { win.setIgnoreMouseEvents(false); win.focus(); }
 });
 
+// ---------- focus mode (Pomodoro): see focus.js ----------
+let focusTrayTimer = null;
+focus.init({
+  userDir: USER_DIR,
+  config: () => config,
+  character: () => config.character,
+  emit: (ch, payload) => { if (win && !win.isDestroyed()) { if (ch === 'focus-say') win.showInactive(); win.webContents.send(ch, payload); } },
+  confirm: (text, ms) => actionCtx.confirm(text, ms),
+  releaseHeld: (msgs) => msgs.forEach(waIncoming),
+  foreground: () => win32.foreground(),
+  changed: () => {
+    if (!tray) return;
+    buildTrayMenu();
+    clearInterval(focusTrayTimer); // keep the "min left" in the tray fresh while a phase runs
+    if (focus.publicState().phase !== 'off') focusTrayTimer = setInterval(buildTrayMenu, 30000);
+  },
+});
+ipcMain.handle('focus-state', () => focus.publicState());
+
 app.whenReady().then(() => {
   win32.warmup();
   applyAutoStart();
@@ -502,6 +526,13 @@ app.whenReady().then(() => {
   if (process.env.PET_SELFTEST) {
     win.webContents.on('console-message', (e) => console.log('[renderer]', e.level, e.message));
     win.webContents.once('did-finish-load', () => {
+      if (process.env.PET_SELFTEST_FOCUS) setTimeout(() => console.log('[selftest]', focus.start(Number(process.env.PET_SELFTEST_FOCUS))), 1500);
+      if (process.env.PET_SELFTEST_WA_FAKE) { // fake incoming WhatsApp messages "name:text|name:text"
+        process.env.PET_SELFTEST_WA_FAKE.split('|').forEach((x, i) => setTimeout(() => {
+          const [name, text] = x.split(':'); console.log('[selftest] fake WA from', name, focus.shouldHold(name) ? '(held)' : '(through)');
+          waIncoming({ chatId: `fake-${name}`, name, text, isGroup: false });
+        }, 3000 + i * 500));
+      }
       if (process.env.PET_SELFTEST_CHAT) {
         const t = process.env.PET_SELFTEST_CHAT;
         // "!confirm question" shows the Yes/No bubble instead of chatting.

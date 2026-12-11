@@ -101,7 +101,22 @@
     #chat button:disabled { opacity: .45; cursor: default; }
     #chat #chat-mic.rec { background: var(--teal); color: var(--paper); }
 
+    /* Focus ring: one small progress ring by her feet while a Pomodoro runs. Blossom while focusing,
+       teal on a break. Never clickable (the window is click-through outside her body anyway). */
+    #focus {
+      position: absolute; left: calc(50% + 58px); bottom: 66px; width: 34px; height: 34px;
+      display: grid; place-items: center; pointer-events: none;
+      opacity: 0; transform: scale(.9); transition: opacity .3s var(--ease), transform .3s var(--ease);
+    }
+    #focus.on { opacity: 1; transform: none; }
+    #focus svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+    #focus .track { fill: rgba(251, 245, 236, .88); stroke: var(--lavender); stroke-width: 3; }
+    #focus .bar { fill: none; stroke: var(--blossom-deep); stroke-width: 3; stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+    #focus.break .bar { stroke: var(--teal); }
+    #focus b { position: relative; font-size: 11px; font-weight: 700; color: var(--ink); letter-spacing: -.02em; }
+
     @media (prefers-reduced-motion: reduce) {
+      #focus, #focus .bar { transition: none; }
       #bubble, #chat button { transition: none; }
       #chat.open { animation: none; }
       #dots i { animation: none; opacity: .8; }
@@ -124,6 +139,10 @@
     <span id="dots" aria-label="Thinking"><i></i><i></i><i></i></span>
     <span id="ask"><button id="ask-yes" type="button">Yes</button><button id="ask-no" type="button">No</button></span>
     <span id="meter" aria-label="Listening"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+  </div>
+  <div id="focus" aria-hidden="true">
+    <svg viewBox="0 0 34 34"><circle class="track" cx="17" cy="17" r="15"/><circle class="bar" cx="17" cy="17" r="15" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>
+    <b id="focus-min"></b>
   </div>
   <form id="chat" autocomplete="off">
     <input id="chat-input" maxlength="500" aria-label="Message" />

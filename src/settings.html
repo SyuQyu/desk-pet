@@ -180,6 +180,22 @@
   <label><span class="lab">City for the weather</span>
     <span class="inline"><input type="text" id="brCity" maxlength="80" placeholder="e.g. Jakarta (leave empty to skip the weather)" /><button class="ghost" type="button" id="brNow">Brief me now</button></span>
     <span class="hint">Weather from Open-Meteo, free and without an account. Only the city name is sent.</span></label>
+  <h2>Focus</h2>
+  <span class="hint" style="margin:-4px 0 14px">Say "fokus 25 menit" or use tray → Focus. While you focus she stays still and quiet,
+    holds WhatsApp messages until the break, and shows a small ring with the minutes left.</span>
+  <div class="two">
+    <label><span class="lab">Focus (minutes)</span><input type="number" id="focusMin" min="1" max="180" step="1" /></label>
+    <label><span class="lab">Short break (minutes)</span><input type="number" id="focusShort" min="1" max="60" step="1" /></label>
+    <label><span class="lab">Long break (minutes)</span><input type="number" id="focusLong" min="1" max="90" step="1" /></label>
+    <label><span class="lab">Long break every (sessions)</span><input type="number" id="focusEvery" min="2" max="12" step="1" /></label>
+  </div>
+  <label class="check"><input type="checkbox" id="focusAuto" /><span><span class="lab">Start the next session by itself after a break</span>
+    <span class="hint">Off: she asks whether to go again.</span></span></label>
+  <label class="check"><input type="checkbox" id="focusNudge" /><span><span class="lab">Tease me when I open a distraction</span>
+    <span class="hint">Checks the app in front every few seconds while you focus, at most once every 3 minutes.</span></span></label>
+  <label><span class="lab">Distractions</span><input type="text" id="focusApps" />
+    <span class="hint">App names or words in a window title, separated by commas, e.g. steam, discord, youtube.</span></label>
+  <label><span class="lab">WhatsApp contacts that always get through</span><input type="text" id="focusLet" placeholder="e.g. Mama, Boss (empty: hold everyone)" /></label>
 
   <h2>WhatsApp</h2>
   <div class="row">
