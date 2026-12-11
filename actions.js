@@ -228,7 +228,7 @@ const TOOLS = {
     },
   },
   whatsapp_watch: {
-    description: 'Watch a WhatsApp contact: from now on every message from them is written to your WhatsApp notes instead of being announced, and (delete=true, the default) deleted on the user\'s WhatsApp. For "setiap pesan dari X catat aja terus hapus", "pantau chat X". action=remove stops watching, action=list shows who is watched.',
+    description: 'Watch a WhatsApp contact: from now on every message from them is written to your WhatsApp notes instead of being announced, and (delete=true, the default) deleted on the user\'s WhatsApp. For "setiap pesan dari X catat aja terus hapus", "pantau chat X", "watcher WA X", "watch X". action=remove stops watching, action=list shows who is watched. "watcher" / "watcher WA" with no name = action list.',
     params: {
       action: { type: 'string', enum: ['add', 'remove', 'list'] },
       who: { type: 'string', description: 'Contact name (or number) as the user says it' },
@@ -242,7 +242,10 @@ const TOOLS = {
         const l = wawatch.list();
         return l.length ? `Watching: ${l.map((r) => `${r.who}${r.delete ? ' (note + delete)' : ' (note only)'}`).join(', ')}` : 'Not watching anyone on WhatsApp.';
       }
-      if (!who) return 'Failed: say whose messages to watch.';
+      if (!who) {
+        const l = wawatch.list();
+        return `${l.length ? `Watching: ${l.map((r) => r.who).join(', ')}.` : 'Not watching anyone yet.'} To add one the user says e.g. "watcher WA Budi" or "setiap pesan dari Budi catat terus hapus"; their messages get noted and deleted, "pesan dari Budi apa aja?" reads the notes.`;
+      }
       if (action === 'remove') return wawatch.remove(who) ? `Stopped watching ${who}.` : `Wasn't watching "${who}".`;
       const r = wawatch.add(who, { del: del !== false });
       return `Watching ${r.who}: every message gets noted${r.delete ? ' and deleted on the user\'s WhatsApp' : ''}.`;
