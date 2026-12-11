@@ -36,7 +36,7 @@ const actionCtx = {
   },
   status(text) { if (ui.win && !ui.win.isDestroyed()) ui.win.webContents.send('pet-status', text); },
   // Reminders and timers: the pet says it; when the user has been away a while, Discord gets a DM too.
-  remind(text) { petRemind(text); discord.notifyAway(text); },
+  remind(text) { petRemind(text); discord.notifyAway(text); require('./relay-client').awayDm(text); }, // lazy: relay-client needs this file
   focus: { start: (m) => focus.start(m, true), stop: () => focus.stop(true), status: () => focus.status() },
 };
 ipcMain.on('confirm-reply', (_e, id, yes) => {

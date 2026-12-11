@@ -16,6 +16,10 @@ const PROMPT_FACTS = 30;   // at most this many facts go into the system prompt
 const PERSONAL = /\b(aku|saya|gue|gw|my|i'?m|i am|i have|i like|i love|i hate|nama|namaku|suka|gak suka|nggak suka|benci|alergi|allergic|kerja|kuliah|kantor|deadline|besok|minggu depan|tanggal|ulang tahun|birthday|pacar|istri|suami|mama|papa|ibu|ayah|adik|kakak|teman|temen|project|proyek|tiap|setiap|biasanya|always|usually|every)\b/i;
 
 let file, cfg, call, facts = [], turns = [], sinceExtract = 0, busy = false;
+// Sync (PC <-> server, main/relay-client.js): ids of forgotten facts -> when, so a forget isn't undone by the
+// other side's copy; onChange is told after every local change (not after a merge, so nothing echoes back).
+let removed = {}, onChange = null, changeTimer = null, merging = false;
+const TOMBSTONE_DAYS = 60;
 
 const enabled = () => cfg?.memory?.enabled !== false;
 const maxFacts = () => Math.max(10, Math.min(300, Number(cfg?.memory?.maxFacts) || 80));
@@ -32,13 +36,51 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 function init(opts) {
   cfg = opts.cfg; call = opts.call;
   file = path.join(opts.dir, 'data', 'memory.json');
-  try { facts = JSON.parse(fs.readFileSync(file, 'utf8')).facts || []; } catch { facts = []; }
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); facts = j.facts || []; removed = j.removed || {}; } catch { facts = []; removed = {}; }
   turns = []; sinceExtract = 0;
 }
 
 function save() {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ version: 1, facts }, null, 1));
+  const cut = Date.now() - TOMBSTONE_DAYS * 86400000;
+  for (const [id, t] of Object.entries(removed)) if (t < cut) delete removed[id];
+  fs.writeFileSync(file, JSON.stringify({ version: 1, facts, removed }, null, 1));
+  if (!merging && onChange) { clearTimeout(changeTimer); changeTimer = setTimeout(() => onChange(exportState()), 1500); }
+}
+
+// ---------- sync ----------
+function exportState() { return { facts, removed }; }
+function setOnChange(fn) { onChange = fn; }
+// Merge the other side's facts and forgets: newest edit wins, near-duplicates collapse into the newer one.
+function merge(state) {
+  if (!state || !Array.isArray(state.facts)) return 0;
+  let n = 0;
+  for (const [id, t] of Object.entries(state.removed || {})) {
+    if (!(removed[id] >= t)) removed[id] = t;
+    const i = facts.findIndex((f) => f.id === id && f.updated <= t);
+    if (i >= 0) { facts.splice(i, 1); n++; }
+  }
+  for (const r of state.facts) {
+    if (!r?.id || !r.text || removed[r.id] >= r.updated) continue;
+    const same = facts.find((f) => f.id === r.id);
+    if (same) { if (r.updated > same.updated) { Object.assign(same, r); n++; } continue; }
+    const twin = facts.find((f) => sameish(f.text, r.text));
+    if (twin) {
+      if (r.updated > twin.updated) { removed[twin.id] = Date.now(); Object.assign(twin, r); n++; }
+      else removed[r.id] = Date.now();
+      continue;
+    }
+    facts.push({ ...r }); n++;
+  }
+  while (facts.length > maxFacts()) {
+    const pool = facts.filter((x) => x.category !== 'identity');
+    const old = (pool.length ? pool : facts).reduce((a, b) => (a.updated <= b.updated ? a : b));
+    facts.splice(facts.indexOf(old), 1);
+  }
+  merging = true;
+  try { save(); } finally { merging = false; }
+  if (n) console.log('[memory] synced', n, 'change(s),', facts.length, 'facts');
+  return n;
 }
 
 function list() { return facts.slice().sort((a, b) => b.updated - a.updated); }
@@ -65,10 +107,11 @@ function add(text, category = 'other', source = 'chat') {
 function remove(id) {
   const i = facts.findIndex((f) => f.id === id);
   if (i < 0) return false;
+  removed[id] = Date.now();
   facts.splice(i, 1); save(); return true;
 }
 
-function clear() { facts = []; save(); }
+function clear() { const now = Date.now(); for (const f of facts) removed[f.id] = now; facts = []; save(); }
 
 // Facts that match a free-text query ("udang", "alergi udang") — best matches first.
 function find(query) {
@@ -187,4 +230,4 @@ const tools = {
   },
 };
 
-module.exports = { init, observe, promptBlock, list, add, remove, clear, find, tools, applyChanges, CATEGORIES };
+module.exports = { init, observe, promptBlock, list, add, remove, clear, find, tools, applyChanges, CATEGORIES, exportState, merge, setOnChange };

@@ -79,6 +79,8 @@ function googleReminders() {
   const c = googleCfg();
   google.configure(c); // mail privacy filter
   const remind = (text) => { googleRemind(text); discord.notifyAway(text); };
+  // With the server (relay) set up, calendar reminders come from there, once: here or in Discord.
+  if (require('./relay-client').configured()) { google.stopReminders(); return; }
   if (c.reminders && google.isConnected() && (!process.env.PET_SELFTEST || process.env.PET_SELFTEST_REMIND)) google.startReminders(remind, { leadMin: c.remindMinutes });
   else google.stopReminders();
 }

@@ -59,6 +59,18 @@ briefing.init({ getConfig: active, userDir: DIR, brain, whatsapp: wa });
 google.init(DIR, { stateChanged: (s) => log('[google]', s.status || JSON.stringify(s)) });
 briefing.registerSection('calendar', google.briefingSection);
 
+// ---------- sync with the PC (sync.js over server/relay.js) ----------
+const sync = require('./sync').create({ dir: DIR, send: (m) => relay.send(m), otherVia: 'di PC' });
+relay.on('memory', (m) => sync.handle(m));
+relay.on('turns', (m) => sync.handle(m));
+relay.on('dm', (m) => discord.dm(`⏰ ${String(m.text || '').slice(0, 1500)}`).catch(() => {})); // PC timer, user away
+// A reminder rings once: on the PC when the user is at it, otherwise as a Discord DM.
+async function remindUser(text) {
+  const r = await relay.request({ type: 'remind', text }, 10000);
+  if (r?.shown) return;
+  await discord.dm(`⏰ ${text}`).catch((err) => log('[remind]', err.message));
+}
+
 // ---------- Discord ----------
 const discordCfg = () => ({ ...discord.DEFAULTS, ...(config.discord || {}), enabled: true, awayDm: true });
 let lastPair = null, onStateLast = '';
@@ -82,7 +94,7 @@ discord.start({
       return { emotion: 'neutral', text: 'Oke, QR baru aku kirim sebentar lagi di sini.' };
     }
     if (briefing.isRequest(text)) { const r = await briefing.run(); return { emotion: r.emotion, text: r.text }; }
-    return brain.chat(text, { ...ctx, server: true, delegate });
+    return brain.chat(text, { ...ctx, server: true, delegate, remind: remindUser });
   },
   blockTool,
   petNote() {}, petRemind() {},
@@ -170,9 +182,9 @@ if (waCfg().enabled) waRun();
 // ---------- Google Calendar reminders ----------
 const gc = { reminders: true, remindMinutes: 10, mailPrivacy: true, mailHide: [], ...(config.google || {}) };
 google.configure(gc);
-if (gc.reminders && google.isConnected()) google.startReminders((text) => discord.dm(`⏰ ${text}`).catch(() => {}), { leadMin: gc.remindMinutes });
+if (gc.reminders && google.isConnected()) google.startReminders(remindUser, { leadMin: gc.remindMinutes });
 
-relay.start({ dir: DIR, port: Number(process.env.DESKPET_RELAY_PORT) || 8787, token: process.env.DESKPET_RELAY_TOKEN, logger: log });
+relay.start({ dir: DIR, port: Number(process.env.DESKPET_RELAY_PORT) || 8787, token: process.env.DESKPET_RELAY_TOKEN, logger: log, connected: () => sync.connected() });
 
 log(`[server] Desk Pet server mode (${config.characters[config.character].name}), data in ${DIR}`);
 const quit = async () => { log('[server] stopping'); await wa.stop().catch(() => {}); await discord.stop?.().catch(() => {}); process.exit(0); };

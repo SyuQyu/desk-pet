@@ -191,6 +191,17 @@ function noticeMsg() {
 function remember(userText, reply) {
   history.push({ role: 'user', content: userText }, { role: 'assistant', content: `[${reply.emotion}] ${reply.text}` });
   save();
+  try { onTurn?.({ user: userText, assistant: `[${reply.emotion}] ${reply.text}`, at: Date.now() }); } catch {}
+}
+
+// Sync (main/relay-client.js, server.js): every exchange is handed to onTurn; a turn from the other side
+// (Discord on the server, or the pet on the PC) joins this history marked with where it happened.
+let onTurn = null;
+function setOnTurn(fn) { onTurn = fn; }
+function addTurn(t, via) {
+  if (!t?.user || !t?.assistant) return;
+  history.push({ role: 'user', content: `(${via}) ${String(t.user).slice(0, 1000)}` }, { role: 'assistant', content: String(t.assistant).slice(0, 2000) });
+  save();
 }
 
 // ctx = { confirm(text) -> Promise<bool>, remind(text) } from main.js
@@ -425,4 +436,4 @@ async function draftReply({ name, conversation }) {
   } catch (err) { console.error('[brain] draft', err.message); return null; }
 }
 
-module.exports = { looksLikeAction, claimsAction, init, chat, reset, parse, draftReply };
+module.exports = { setOnTurn, addTurn, looksLikeAction, claimsAction, init, chat, reset, parse, draftReply };
