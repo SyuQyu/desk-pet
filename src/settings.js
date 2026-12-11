@@ -121,7 +121,11 @@ function showWa(s) {
   $('waStatus').textContent = `· ${WA_LABEL[s.status] || s.status}${s.me ? ` as ${s.me}` : ''}${s.error ? ` — ${s.error}` : ''}`;
   $('waStatus').classList.toggle('on', s.status === 'ready');
   $('waQrBox').hidden = !(s.status === 'qr' && s.qr);
-  if (s.qr) $('waQr').src = s.qr;
+  if (s.qr) { // the QR image only exists once there is a code to show
+    let img = $('waQr');
+    if (!img) { img = Object.assign(document.createElement('img'), { id: 'waQr', alt: 'WhatsApp login QR code', width: 220, height: 220 }); $('waQrSlot').replaceWith(img); }
+    img.src = s.qr;
+  }
   $('waConnect').hidden = ['starting', 'qr', 'connecting', 'ready'].includes(s.status);
   $('waLogout').hidden = !['qr', 'connecting', 'ready'].includes(s.status);
 }
