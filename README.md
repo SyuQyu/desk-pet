@@ -201,6 +201,33 @@ What is sent where, and what isn't:
   open (an `.env` file, a token in a terminal). Chrome's Incognito windows don't say so in their title; close or
   minimize them before asking about the whole screen.
 
+### Google Calendar & Gmail (`google.js`, optional, read-only)
+Ask "besok ada meeting apa?", "jadwal hari Jumat?" or "ada email penting?", and she speaks up about 10 minutes
+before each timed event (Settings → Google, also during focus mode: a meeting beats a Pomodoro). The morning
+briefing gets today's calendar too. Only the `calendar.readonly` and `gmail.readonly` scopes are asked for: she
+can't send, delete or change anything. Mail is read as sender, subject and Gmail's short preview, never stored.
+**Private mail stays private** (on by default): mail that looks like OTP/verification codes, passwords and sign-in
+alerts, banking and e-wallets, payments and bills, health results or ID documents is skipped before anything reaches
+the AI; she only says how many were hidden. Numbers, email addresses and links in the rest are masked. Add your own
+senders, mailing lists or words under Settings → "Also hide mail with" (e.g. `eesel.app` hides a whole work
+Google Group); that list is checked against sender, recipient, list, subject and preview. Meeting links in calendar
+locations (Zoom passwords included) are replaced by "Zoom"/"link" before the AI sees them.
+
+You need your own OAuth client (free, once, about 5 minutes):
+1. Open [console.cloud.google.com/projectcreate](https://console.cloud.google.com/projectcreate) and create a project, e.g. "Desk Pet".
+2. In that project enable the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com)
+   and the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) (click **Enable** on each).
+3. [Google Auth Platform](https://console.cloud.google.com/auth/overview) → **Get started**: app name "Desk Pet", your email as
+   support email → Audience **External** → your email as contact → agree → **Create**.
+4. **Audience** → Test users → **Add users** → your Gmail address → Save.
+5. **Clients** → **Create client** → Application type **Desktop app** → Create. Copy the **Client ID** and **Client secret**.
+6. Desk Pet: Settings → Google Calendar & Gmail → paste both → **Connect Google**. Your browser opens; pick your
+   account, click **Continue** on "Google hasn't verified this app" (it's your own app) and allow both permissions.
+
+The login is kept in `data/google-token.json` (in `%APPDATA%\Desk Pet` when installed; never commit it) and refreshed
+by itself. While the app is in "Testing", Google ends the login after 7 days and she asks you to reconnect;
+Audience → **Publish app** stops that. **Disconnect** revokes the login at Google and deletes the file.
+
 ### TikTok (optional)
 With a Monid key (Settings → Keys → Monid, or `MONID_API_KEY` in `.env`) she can look things up on TikTok:
 "Hana, cariin video TikTok resep mie viral" (she names the top 3 by title, creator and views), then
@@ -256,9 +283,10 @@ incoming WhatsApp messages.
 6. ✅ Settings window, wake word (answers only when called by name, spotted offline on the PC), roaming onto windows, mischief
 7. ✅ Long-term memory of facts about you (local, with a Settings list to delete them)
 8. ✅ Learning from your habits (local, opt-in): profile, nudges, Settings to see or delete the data
-9. ✅ Morning briefing: date, weather, reminders, WhatsApp, habits, pluggable sections (calendar next)
+9. ✅ Morning briefing: date, weather, reminders, WhatsApp, habits, pluggable sections (calendar from Google)
 10. ✅ Focus mode: Pomodoro with a quiet pet, held WhatsApp, distraction teasing, today's sessions
 11. ✅ Looking at your screen when asked (vision model, private windows refused, nothing stored)
+12. ✅ Google Calendar & Gmail, read-only: "besok ada meeting apa?", "ada email penting?", spoken reminders before meetings
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)

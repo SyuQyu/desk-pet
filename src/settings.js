@@ -74,6 +74,11 @@ async function load() {
   const br = { enabled: true, time: '05:00', city: '', language: 'auto', ...(cfg.briefing || {}) };
   $('brEnabled').checked = br.enabled !== false;
   $('brTime').value = br.time; $('brCity').value = br.city; $('brLang').value = br.language;
+  $('gRemind').checked = cfg.google?.reminders !== false;
+  $('gRemindMin').value = cfg.google?.remindMinutes ?? 10;
+  $('gPrivacy').checked = cfg.google?.mailPrivacy !== false;
+  $('gHide').value = (cfg.google?.mailHide || []).join(', ');
+  showGoogle(await window.settings.googleState());
   $('mischief').value = cfg.mischief || 'sometimes';
   $('learnOn').checked = !!cfg.learning?.enabled;
   $('learnNudges').checked = cfg.learning?.nudges !== false;
@@ -118,6 +123,8 @@ $('save').addEventListener('click', async () => {
     memory: { ...(cfg.memory || {}), enabled: $('memOn').checked },
     whatsapp: { notify: $('waNotify').checked, ignoreGroups: $('waGroups').checked,
       autoReply: $('waAuto').value.split(',').map((s) => s.trim()).filter(Boolean) },
+    google: { mailPrivacy: $('gPrivacy').checked, mailHide: $('gHide').value.split(',').map((x) => x.trim()).filter(Boolean),
+      reminders: $('gRemind').checked, remindMinutes: Math.min(60, Math.max(1, Number($('gRemindMin').value) || 10)) },
     mischief: $('mischief').value,
     learning: { ...(cfg.learning || {}), enabled: $('learnOn').checked, nudges: $('learnNudges').checked },
     briefing: { enabled: $('brEnabled').checked, time: $('brTime').value || '05:00', city: $('brCity').value.trim(), language: $('brLang').value },
@@ -212,5 +219,27 @@ $('brNow').addEventListener('click', async () => {
   catch (err) { $('status').textContent = `Briefing failed: ${err.message}`; }
   finally { btn.disabled = false; btn.textContent = 'Brief me now'; }
 });
+const G_LABEL = { off: 'not connected', 'no-client': 'paste a client ID first', waiting: 'finish in your browser…',
+  connected: 'connected', expired: 'login expired, connect again', error: 'error' };
+function showGoogle(s) {
+  $('gStatus').textContent = `· ${G_LABEL[s.status] || s.status}${s.email ? ` as ${s.email}` : ''}${s.error ? ` — ${s.error}` : ''}`;
+  $('gStatus').classList.toggle('on', s.status === 'connected');
+  $('gConnect').hidden = s.status === 'connected';
+  $('gConnect').disabled = s.status === 'waiting';
+  $('gDisconnect').hidden = s.status !== 'connected';
+}
+window.settings.onGoogleState(showGoogle);
+$('gConnect').addEventListener('click', async () => {
+  const k = {};
+  document.querySelectorAll('[data-env^="GOOGLE_"]').forEach((el) => { if (el.value.trim()) k[el.dataset.env] = el.value.trim(); });
+  showGoogle({ status: 'waiting' });
+  const s = await window.settings.googleConnect(k);
+  showGoogle(s);
+  if (Object.keys(k).length) {
+    document.querySelectorAll('[data-env^="GOOGLE_"]').forEach((el) => { el.value = ''; });
+    ({ keys } = await window.settings.load()); showKeys();
+  }
+});
+$('gDisconnect').addEventListener('click', async () => showGoogle(await window.settings.googleDisconnect()));
 
 load();
