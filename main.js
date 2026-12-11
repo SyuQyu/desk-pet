@@ -111,6 +111,11 @@ ipcMain.handle('settings-test-voice', async (_e, character, voiceCfg) => {
   catch (err) { return { error: err.message }; }
   finally { voice.init(active()); }
 });
+// Long-term memory (memory.js): Settings lists what she remembers and can delete it.
+const memory = require('./memory');
+ipcMain.handle('memory-list', () => memory.list());
+ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
+ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('settings-open-link', (_e, url) => {
   if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com)\//.test(url)) shell.openExternal(url);
 });
@@ -418,6 +423,8 @@ app.whenReady().then(() => {
     settingsWin.webContents.on('console-message', (e) => console.log('[settings]', e.level, e.message));
     setTimeout(async () => {
       if (process.env.PET_SELFTEST_WA) await settingsWin.webContents.executeJavaScript("document.getElementById('waStatus').scrollIntoView()");
+      // PET_SELFTEST_JS="…" : run this in the settings page first (click a button, scroll to a section).
+      if (process.env.PET_SELFTEST_JS) { await settingsWin.webContents.executeJavaScript(process.env.PET_SELFTEST_JS); await new Promise((r) => setTimeout(r, 600)); }
       const img = await settingsWin.webContents.capturePage();
       fs.writeFileSync(process.env.PET_SELFTEST_SETTINGS, img.toPNG());
       console.log('settings snapshot saved', JSON.stringify({ ...wa.getState(), qr: !!wa.getState().qr })); await wa.stop(); app.quit();

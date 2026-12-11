@@ -9,4 +9,7 @@ contextBridge.exposeInMainWorld('settings', {
   waLogout: () => ipcRenderer.invoke('wa-logout'),
   onWaState: (fn) => ipcRenderer.on('wa-state', (_e, s) => fn(s)),
   openLink: (url) => ipcRenderer.invoke('settings-open-link', url),
+  memoryList: () => ipcRenderer.invoke('memory-list'),
+  memoryDelete: (id) => ipcRenderer.invoke('memory-delete', id),
+  memoryClear: () => ipcRenderer.invoke('memory-clear'),
 });

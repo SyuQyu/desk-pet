@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const actions = require('./actions');
+const memory = require('./memory');
 
 const EMOTIONS = ['happy', 'annoyed', 'shy', 'sad', 'surprised', 'thinking', 'neutral'];
 const MAX_HISTORY = 24; // messages kept for context
@@ -18,7 +19,8 @@ function loadEnv(dir) {
   }
 }
 
-function systemPrompt() {
+function systemPrompt(userText) {
+  const remembered = memory.promptBlock(userText);
   return [
     `You are ${cfg.name}, a small 3D desktop companion living on the user's Windows desktop.`,
     `Personality: ${cfg.personality}`,
@@ -30,6 +32,7 @@ function systemPrompt() {
     'something you did not. For anything else (files, typing, installing, settings) say you cannot do it yet.',
     `Start EVERY reply with exactly one emotion tag from: ${EMOTIONS.map((e) => `[${e}]`).join(' ')}.`,
     `Current local time: ${new Date().toLocaleString()}.`,
+    ...(remembered ? [remembered] : []),
   ].join('\n');
 }
 
@@ -40,6 +43,15 @@ function init(config, rootDir) {
   dataDir = path.join(rootDir, 'data');
   historyFile = path.join(dataDir, `history-${config.characterKey || 'default'}.json`);
   try { history = JSON.parse(fs.readFileSync(historyFile, 'utf8')); } catch { history = []; }
+  // Long-term memory (memory.js) extracts facts with the cheap tool model.
+  memory.init({
+    dir: rootDir, cfg: config,
+    call: async (messages) => {
+      const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
+      if (!key) throw new Error('no key');
+      return (await callModel(cfg.ai.toolModel || cfg.ai.chatModel, messages, key, null, { max_tokens: 400, temperature: 0.1 })).content;
+    },
+  });
 }
 
 function save() {
@@ -56,7 +68,7 @@ function parse(raw) {
   return { emotion, text };
 }
 
-async function callModel(model, messages, key, tools) {
+async function callModel(model, messages, key, tools, opts = {}) {
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -64,7 +76,7 @@ async function callModel(model, messages, key, tools) {
       'Content-Type': 'application/json',
       'X-Title': 'Desk Pet',
     },
-    body: JSON.stringify({ model, messages, max_tokens: 220, temperature: tools ? 0.4 : 0.85, ...(tools ? { tools } : {}) }),
+    body: JSON.stringify({ model, messages, max_tokens: 220, temperature: tools ? 0.4 : 0.85, ...(tools ? { tools } : {}), ...opts }),
     signal: AbortSignal.timeout(45000),
   });
   if (!res.ok) throw new Error(`${model}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
@@ -75,7 +87,7 @@ async function callModel(model, messages, key, tools) {
 }
 
 // Words that suggest the user wants the PC to do something → use the tool-capable model.
-const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi)\b/i;
+const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me)\b/i;
 
 const DONE_LINES = {
   ok: ['Hmph. Done. {r}', 'There. {r} Not that I did it for you.', 'Fine, fine. {r}'],
@@ -89,7 +101,7 @@ async function narrate(userText, result, key) {
   if (key) {
     try {
       const msg = await callModel(cfg.ai.chatModel || cfg.ai.toolModel, [
-        { role: 'system', content: systemPrompt() },
+        { role: 'system', content: systemPrompt(userText) },
         ...history.slice(-6),
         { role: 'user', content: userText },
         { role: 'system', content: `You just ran the action. Result: "${result}". Tell the user in one short in-character sentence.` },
@@ -106,7 +118,14 @@ function remember(userText, reply) {
 }
 
 // ctx = { confirm(text) -> Promise<bool>, remind(text) } from main.js
+// Every exchange is shown to memory.js afterwards (in the background) so it can pick up new facts.
 async function chat(userText, ctx) {
+  const reply = await chatTurn(userText, ctx);
+  if (!reply.error) memory.observe(userText, reply.text, { skip: /memory_/.test(reply.action || '') });
+  return reply;
+}
+
+async function chatTurn(userText, ctx) {
   const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
 
   // 1) Simple commands ("open chrome", "buka youtube") run instantly, no AI needed.
@@ -126,7 +145,7 @@ async function chat(userText, ctx) {
     };
   }
   const messages = [
-    { role: 'system', content: systemPrompt() },
+    { role: 'system', content: systemPrompt(userText) },
     ...history.slice(-MAX_HISTORY),
     { role: 'user', content: userText },
   ];

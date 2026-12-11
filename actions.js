@@ -220,6 +220,9 @@ const TOOLS = {
   },
 };
 
+// Long-term memory tools (memory.js): "inget ya…", "lupain itu", "kamu inget apa tentang aku?".
+Object.assign(TOOLS, require('./memory').tools);
+
 // OpenAI-style tool schema for the model.
 const schema = Object.entries(TOOLS).map(([name, t]) => ({
   type: 'function',

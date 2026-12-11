@@ -71,6 +71,16 @@
     }
     #waQr { display: block; margin: 6px 0 4px; border-radius: 12px; border: 2px solid var(--line); background: #fffaf3; }
     #save:disabled { opacity: .6; cursor: default; }
+    /* Memory list */
+    #memList { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: #fffaf3; max-height: 260px; overflow-y: auto; }
+    #memList li { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 12px; font-size: 13.5px; line-height: 1.45; }
+    #memList li + li { border-top: 1px solid var(--line); }
+    #memList .txt { flex: 1; }
+    #memList .cat { display: inline-block; font-size: 11px; font-weight: 700; color: var(--blossom-deep); background: var(--cream); border-radius: 999px; padding: 1px 8px; margin-right: 6px; }
+    #memList .del { font: inherit; font-size: 18px; line-height: 1; color: var(--ink-soft); background: transparent; border: none; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; flex: none; }
+    #memList .del:hover { color: var(--blossom-deep); background: var(--cream); }
+    #memList .empty { color: var(--ink-soft); }
+    #memClear[data-armed] { border-color: var(--blossom-deep); color: var(--blossom-deep); }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
@@ -126,6 +136,17 @@
       you're not moving it. Never in fullscreen, never types, clicks or closes anything.</span></label>
   <label class="check"><input type="checkbox" id="autoStart" /><span><span class="lab">Start with Windows</span></span></label>
   <label><span class="lab">Fall asleep after (minutes of no input)</span><input type="number" id="sleepMin" min="1" max="120" step="1" /></label>
+
+  <h2>Memory</h2>
+  <label class="check"><input type="checkbox" id="memOn" /><span><span class="lab">Remember things about me</span>
+    <span class="hint">Now and then she notes short facts you mention (your name, likes, people, projects, deadlines)
+      and brings them up later. Say "inget ya…", "lupain itu" or "kamu inget apa tentang aku?". Stored only in
+      data/memory.json on this computer; the AI sees them only while you chat.</span></span></label>
+  <div class="row">
+    <span class="lab">What she remembers <span class="state" id="memCount"></span></span>
+    <ul id="memList" aria-label="Remembered facts"></ul>
+    <button class="ghost" type="button" id="memClear">Forget everything</button>
+  </div>
 
   <h2>WhatsApp</h2>
   <div class="row">

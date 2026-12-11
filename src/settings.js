@@ -60,6 +60,8 @@ async function load() {
   $('walk').checked = cfg.walk !== false;
   $('roam').checked = cfg.roam !== false;
   $('autoStart').checked = !!cfg.autoStart;
+  $('memOn').checked = cfg.memory?.enabled !== false;
+  showMemory(await window.settings.memoryList());
   const w = cfg.whatsapp || {};
   $('waNotify').checked = w.notify !== false;
   $('waGroups').checked = w.ignoreGroups !== false;
@@ -99,6 +101,7 @@ $('save').addEventListener('click', async () => {
     walk: $('walk').checked,
     roam: $('roam').checked,
     autoStart: $('autoStart').checked,
+    memory: { ...(cfg.memory || {}), enabled: $('memOn').checked },
     whatsapp: { notify: $('waNotify').checked, ignoreGroups: $('waGroups').checked,
       autoReply: $('waAuto').value.split(',').map((s) => s.trim()).filter(Boolean) },
     mischief: $('mischief').value,
@@ -132,5 +135,38 @@ function showWa(s) {
 window.settings.onWaState(showWa);
 $('waConnect').addEventListener('click', async () => showWa(await window.settings.waConnect()));
 $('waLogout').addEventListener('click', async () => showWa(await window.settings.waLogout()));
+
+// Memory: deletes apply right away (no Save needed).
+function showMemory(facts) {
+  const ul = $('memList');
+  ul.replaceChildren();
+  $('memCount').textContent = `· ${facts.length} ${facts.length === 1 ? 'fact' : 'facts'}`;
+  $('memClear').hidden = !facts.length;
+  if (!facts.length) {
+    ul.append(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'Nothing yet. Tell her about yourself.' }));
+    return;
+  }
+  for (const f of facts) {
+    const li = document.createElement('li');
+    const txt = Object.assign(document.createElement('span'), { className: 'txt' });
+    txt.append(Object.assign(document.createElement('span'), { className: 'cat', textContent: f.category }), f.text);
+    const del = Object.assign(document.createElement('button'), { className: 'del', type: 'button', textContent: '×', title: 'Forget this' });
+    del.setAttribute('aria-label', `Forget: ${f.text}`);
+    del.addEventListener('click', async () => showMemory(await window.settings.memoryDelete(f.id)));
+    li.append(txt, del);
+    ul.append(li);
+  }
+}
+$('memClear').addEventListener('click', async () => {
+  const b = $('memClear');
+  if (!b.dataset.armed) { // two clicks, so a slip doesn't wipe everything
+    b.dataset.armed = '1'; b.textContent = 'Click again to forget everything';
+    setTimeout(() => { delete b.dataset.armed; b.textContent = 'Forget everything'; }, 4000);
+    return;
+  }
+  delete b.dataset.armed; b.textContent = 'Forget everything';
+  showMemory(await window.settings.memoryClear());
+  $('status').textContent = 'Forgot everything.';
+});
 
 load();
