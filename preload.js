@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('pet', {
   onWaSay: (fn) => ipcRenderer.on('wa-say', (_e, t) => fn(t)),
   onStatus: (fn) => ipcRenderer.on('pet-status', (_e, t) => fn(t)),
   onRemind: (fn) => ipcRenderer.on('remind', (_e, t) => fn(t)),
+  onRemoteNote: (fn) => ipcRenderer.on('remote-note', (_e, t) => fn(t)),
   onNudge: (fn) => ipcRenderer.on('nudge', (_e, t) => fn(t)),
   onBriefing: (fn) => ipcRenderer.on('briefing', (_e, b) => fn(b)),
   focusState: () => ipcRenderer.invoke('focus-state'),

@@ -22,7 +22,7 @@ function loadEnv(dir) {
   }
 }
 
-function systemPrompt(userText) {
+function systemPrompt(userText, ctx) {
   const remembered = memory.promptBlock(userText);
   return [
     `You are ${cfg.name}, a small 3D desktop companion living on the user's Windows desktop.`,
@@ -35,6 +35,7 @@ function systemPrompt(userText) {
     'something you did not. For anything else (files, typing, installing, settings) say you cannot do it yet.',
     `Start EVERY reply with exactly one emotion tag from: ${EMOTIONS.map((e) => `[${e}]`).join(' ')}.`,
     `Current local time: ${new Date().toLocaleString()}.`,
+    ...(ctx?.remote === 'discord' ? ['The user is away from the PC, chatting with you from their phone through Discord DMs. You still live on the PC; timers you set ring there and in Discord.'] : []),
     ...(remembered ? [remembered] : []),
   ].join('\n');
 }
@@ -132,12 +133,12 @@ const DONE_LINES = {
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 // Turns a tool result into an in-character reply. Uses the personality model when there's a key.
-async function narrate(userText, result, key) {
+async function narrate(userText, result, key, ctx) {
   const failed = /^(failed|no app|not a valid|unknown|only|i can only|the user said no)/i.test(result);
   if (key) {
     try {
       const msg = await callModel(usage.chatModel(cfg.ai.chatModel) || cfg.ai.toolModel, [
-        { role: 'system', content: systemPrompt(userText) },
+        { role: 'system', content: systemPrompt(userText, ctx) },
         ...history.slice(-6),
         { role: 'user', content: userText },
         ...noticeMsg(),
@@ -179,7 +180,7 @@ async function chatTurn(userText, ctx, stream) {
   const quick = actions.quickCommand(userText) || (usage.isCostQuestion(userText) ? { name: 'get_ai_cost', args: { period: usage.periodFor(userText) } } : null);
   if (quick) {
     const result = await actions.execute(quick.name, quick.args, ctx);
-    const reply = { ...(await narrate(userText, result, key)), action: quick.name, result };
+    const reply = { ...(await narrate(userText, result, key, ctx)), action: quick.name, result };
     remember(userText, reply);
     return reply;
   }
@@ -204,13 +205,19 @@ async function chatTurn(userText, ctx, stream) {
     return reply;
   }
   if (screenLook.wantsLook(userText)) {
+    const blocked = ctx?.blockTool?.('look_at_screen'); // off for Discord unless allowed (discord.js)
+    if (blocked) {
+      const reply = { ...(await narrate(userText, blocked, key, ctx)), action: 'look_at_screen', result: blocked };
+      remember(userText, reply);
+      return reply;
+    }
     const reply = await screenLook.look({ question: userText, scope: screenLook.scopeFor(userText) }, { ...ctx, userText });
     if (!reply.error) remember(userText, reply);
     return reply;
   }
 
   const messages = [
-    { role: 'system', content: systemPrompt(userText) },
+    { role: 'system', content: systemPrompt(userText, ctx) },
     ...history.slice(-MAX_HISTORY),
     ...noticeMsg(),
     { role: 'user', content: userText },
@@ -227,7 +234,7 @@ async function chatTurn(userText, ctx, stream) {
         if (!msg.tool_calls?.length) {
           if (!done.length) break; // no tool needed after all → normal chat below
           const reply = { ...parse(msg.content || ''), model: cfg.ai.toolModel, action: done.join(',') };
-          if (!reply.text) Object.assign(reply, await narrate(userText, done.join(' '), key));
+          if (!reply.text) Object.assign(reply, await narrate(userText, done.join(' '), key, ctx));
           remember(userText, reply);
           return reply;
         }
@@ -247,7 +254,7 @@ async function chatTurn(userText, ctx, stream) {
         }
       }
       if (done.length) {
-        const reply = { ...(await narrate(userText, msgs.filter((m) => m.role === 'tool').map((m) => m.content).join(' '), key)), action: done.join(',') };
+        const reply = { ...(await narrate(userText, msgs.filter((m) => m.role === 'tool').map((m) => m.content).join(' '), key, ctx)), action: done.join(',') };
         remember(userText, reply);
         return reply;
       }

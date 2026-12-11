@@ -111,6 +111,12 @@ async function load() {
   $('spFocus').checked = !!cfg.spotify?.focusMusic;
   $('spFocusList').value = cfg.spotify?.focusPlaylist || '';
   showSpotify(await window.settings.spotifyState());
+  const d = cfg.discord || {};
+  $('dPc').checked = d.allowPc !== false;
+  $('dLook').checked = !!d.allowLook;
+  $('dAway').checked = d.awayDm !== false;
+  $('dAwayMin').value = d.awayMinutes ?? 10;
+  showDiscord(await window.settings.discordState());
   $('mischief').value = cfg.mischief || 'sometimes';
   $('perf').value = cfg.performance || 'balanced';
   $('learnOn').checked = !!cfg.learning?.enabled;
@@ -160,6 +166,7 @@ $('save').addEventListener('click', async () => {
     google: { mailPrivacy: $('gPrivacy').checked, mailHide: $('gHide').value.split(',').map((x) => x.trim()).filter(Boolean),
       reminders: $('gRemind').checked, remindMinutes: Math.min(60, Math.max(1, Number($('gRemindMin').value) || 10)) },
     spotify: { focusMusic: $('spFocus').checked, focusPlaylist: $('spFocusList').value.trim() },
+    discord: { allowPc: $('dPc').checked, allowLook: $('dLook').checked, awayDm: $('dAway').checked, awayMinutes: num('dAwayMin', 1, 240, 10) },
     mischief: $('mischief').value,
     performance: $('perf').value,
     learning: { ...(cfg.learning || {}), enabled: $('learnOn').checked, nudges: $('learnNudges').checked },
@@ -302,6 +309,33 @@ $('spConnect').addEventListener('click', async () => {
   }
 });
 $('spDisconnect').addEventListener('click', async () => showSpotify(await window.settings.spotifyDisconnect()));
+// Discord (discord.js): connect with the token, pair with a code, unpair.
+const D_LABEL = { off: 'off', 'no-token': 'paste a bot token first', connecting: 'connecting…', ready: 'connected', error: 'error' };
+let dInvite = null;
+function showDiscord(s) {
+  const who = s.status === 'ready' ? (s.owner ? `, paired with @${s.owner.name}` : ', not paired yet') : '';
+  $('dStatus').textContent = `· ${D_LABEL[s.status] || s.status}${s.bot ? ` as ${s.bot}` : ''}${who}${s.error ? ` — ${s.error}` : ''}`;
+  $('dStatus').classList.toggle('on', s.status === 'ready' && !!s.owner);
+  $('dPair').hidden = !(s.status === 'ready' && !s.owner && s.pairCode);
+  $('dCode').textContent = s.pairCode || '';
+  dInvite = s.invite;
+  const live = ['connecting', 'ready'].includes(s.status);
+  $('dConnect').hidden = live;
+  $('dDisconnect').hidden = !live;
+  $('dInvite').hidden = !(s.status === 'ready' && s.invite);
+  $('dUnpair').hidden = !s.owner;
+}
+window.settings.onDiscordState(showDiscord);
+$('dConnect').addEventListener('click', async () => {
+  const el = document.querySelector('[data-env="DISCORD_BOT_TOKEN"]');
+  const k = el.value.trim() ? { DISCORD_BOT_TOKEN: el.value.trim() } : null;
+  showDiscord({ status: 'connecting' });
+  showDiscord(await window.settings.discordConnect(k));
+  if (k) { el.value = ''; ({ keys } = await window.settings.load()); showKeys(); }
+});
+$('dDisconnect').addEventListener('click', async () => showDiscord(await window.settings.discordDisconnect()));
+$('dUnpair').addEventListener('click', async () => showDiscord(await window.settings.discordUnpair()));
+$('dInvite').addEventListener('click', () => { if (dInvite) window.settings.openLink(dInvite); });
 let version = '';
 function showUpdate(s, info) {
   if (info) version = info.packaged ? info.version : `${info.version} (from source, no updates)`;

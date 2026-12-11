@@ -31,6 +31,7 @@
   "dependencies": {
     "@fontsource/zen-maru-gothic": "^5.3.2",
     "@pixiv/three-vrm": "^3.6.1",
+    "discord.js": "^14.28.1",
     "electron-updater": "^6.8.11",
     "msedge-tts": "^2.1.1",
     "qrcode": "^1.5.4",

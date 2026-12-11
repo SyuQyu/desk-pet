@@ -300,6 +300,8 @@ async function execute(name, args, ctx) {
   const t = TOOLS[name];
   if (!t) return `Unknown tool ${name}.`;
   try {
+    const blocked = ctx?.blockTool?.(name); // e.g. PC control turned off for Discord (discord.js)
+    if (blocked) return blocked;
     const q = t.confirm?.(args || {});
     if (q && !(await ctx.confirm(q))) return 'The user said no, so nothing was done.';
     const out = await t.run(args || {}, ctx);

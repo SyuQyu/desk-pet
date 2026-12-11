@@ -1,0 +1,237 @@
+// Chat with her from your phone through your own private Discord bot (discord.js, gateway, DMs only).
+// Only one person is ever answered: the owner, whose Discord user ID is saved once through a pairing code
+// shown in Settings. Everyone else gets silence. Messages go through brain.chat like typed chat; anything
+// that would ask "Yes?" on the PC asks with buttons in Discord instead (60 s, no answer = no).
+// The bot lives in this app: when Desk Pet is closed the bot is offline.
+const crypto = require('crypto');
+
+// Tools that touch the PC itself; one Settings toggle turns them all off for Discord.
+const PC_TOOLS = new Set(['open_app', 'open_url', 'web_search', 'open_folder', 'media', 'close_app', 'lock_pc', 'power']);
+const CONFIRM_MS = 60000;
+const PAIR_MS = 30 * 60000; // a pairing code is good for 30 minutes
+const PAIR_TRIES = 5; // wrong codes before it has to be made again in Settings
+const EMOJI = { happy: '😊', annoyed: '😤', shy: '😳', sad: '😢', surprised: '😲', thinking: '🤔' };
+const DEFAULTS = { enabled: false, ownerId: null, ownerName: null, allowLook: false, allowPc: true, awayDm: true, awayMinutes: 10 };
+
+let client = null, stopped = true, retryTimer = null, retryMs = 5000;
+let state = { status: 'off', error: null, bot: null, appId: null };
+let pairing = null; // { code, until, tries }
+let queue = Promise.resolve(); // owner messages are answered one at a time, in order
+const pending = new Map(); // confirm id -> finish(yes, by)
+let h = {
+  getConfig: () => ({}), saveConfig() {}, onState() {}, getToken: () => process.env.DISCORD_BOT_TOKEN,
+  chat: async () => ({ text: '' }), petNote() {}, petRemind() {}, idleSeconds: () => 0, focus: null,
+};
+
+const cfg = () => ({ ...DEFAULTS, ...(h.getConfig() || {}) });
+function setState(patch) {
+  const before = state.status;
+  state = { ...state, ...patch };
+  if (state.status !== before) console.log('[discord]', state.status, state.bot ? `as ${state.bot}` : '', state.error || '');
+  h.onState(publicState());
+}
+
+// What Settings shows. The pairing code only exists while nobody is paired.
+function publicState() {
+  const c = cfg();
+  if (!c.ownerId && (!pairing || Date.now() > pairing.until || pairing.tries >= PAIR_TRIES)) newPairing();
+  return {
+    ...state,
+    owner: c.ownerId ? { id: c.ownerId, name: c.ownerName } : null,
+    pairCode: c.ownerId ? null : pairing.code,
+    invite: state.appId ? `https://discord.com/oauth2/authorize?client_id=${state.appId}&scope=bot&permissions=0` : null,
+  };
+}
+function newPairing() {
+  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O/1/I/L
+  const b = crypto.randomBytes(6);
+  const code = Array.from(b, (x) => abc[x % abc.length]).join('');
+  pairing = { code: `${code.slice(0, 3)}-${code.slice(3)}`, until: Date.now() + PAIR_MS, tries: 0 };
+  return pairing.code;
+}
+const codeOf = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+// ---------- connection ----------
+async function start(hooks) {
+  h = { ...h, ...hooks };
+  if (client) return publicState();
+  if (!h.getToken()) { setState({ status: 'no-token', error: null }); return publicState(); }
+  stopped = false;
+  connect();
+  return publicState();
+}
+
+function connect() {
+  clearTimeout(retryTimer);
+  const { Client, GatewayIntentBits, Partials, Events } = require('discord.js');
+  // DMs only: no guild intents, no privileged intents (message text in DMs needs none).
+  const c = client = new Client({ intents: [GatewayIntentBits.DirectMessages], partials: [Partials.Channel, Partials.Message] });
+  setState({ status: 'connecting', error: null });
+  c.once(Events.ClientReady, () => {
+    retryMs = 5000;
+    setState({ status: 'ready', error: null, bot: c.user.tag, appId: c.application?.id || c.user.id });
+  });
+  c.on(Events.MessageCreate, (m) => handleMessage(m).catch((err) => console.error('[discord] message', err.message)));
+  c.on(Events.InteractionCreate, (i) => handleInteraction(i).catch((err) => console.error('[discord] button', err.message)));
+  // discord.js reconnects by itself after a drop; these only keep the status honest.
+  c.on(Events.ShardDisconnect, () => { if (!stopped) setState({ status: 'connecting' }); });
+  c.on(Events.ShardReconnecting, () => { if (!stopped) setState({ status: 'connecting' }); });
+  c.on(Events.ShardResume, () => setState({ status: 'ready', error: null }));
+  c.on(Events.ShardReady, () => { if (c.user) setState({ status: 'ready', error: null }); });
+  c.on(Events.Error, (err) => console.error('[discord]', err.message));
+  c.login(h.getToken()).catch((err) => {
+    if (client === c) client = null;
+    c.destroy().catch(() => {});
+    if (stopped) return;
+    const bad = err.code === 'TokenInvalid' || /token/i.test(err.message);
+    const intents = /disallowed intents/i.test(err.message);
+    if (bad || intents) { setState({ status: 'error', error: bad ? 'The bot token was refused. Copy a fresh one (Bot → Reset Token).' : err.message }); return; }
+    // No internet yet (PC just woke up) and the like: try again, waiting longer each time, up to 5 min.
+    setState({ status: 'connecting', error: `Offline, retrying: ${err.message}` });
+    retryTimer = setTimeout(() => { if (!stopped) connect(); }, retryMs);
+    retryMs = Math.min(retryMs * 2, 300000);
+  });
+}
+
+async function stop() {
+  stopped = true;
+  clearTimeout(retryTimer);
+  for (const finish of pending.values()) finish(false);
+  const c = client; client = null;
+  try { await c?.destroy(); } catch {}
+  setState({ status: 'off', error: null });
+  return publicState();
+}
+
+async function restart(hooks) { await stop(); return start(hooks); }
+
+function unpair() {
+  h.saveConfig({ ownerId: null, ownerName: null });
+  newPairing();
+  return publicState();
+}
+
+// ---------- incoming ----------
+async function handleMessage(msg) {
+  if (msg.author?.bot || msg.guildId || msg.inGuild?.()) return; // DMs from people only
+  const c = cfg();
+  if (!c.ownerId) return tryPair(msg);
+  if (msg.author.id !== c.ownerId) return; // strangers: no reply at all
+  const job = queue.then(() => answer(msg, c));
+  queue = job.catch(() => {});
+  return job;
+}
+
+async function tryPair(msg) {
+  publicState(); // makes sure a live code exists
+  const p = pairing;
+  const got = codeOf(msg.content);
+  if (got.length !== 6) return; // not code-shaped ("hi"): ignore, don't burn a try
+  if (got !== codeOf(p.code)) { p.tries++; return; }
+  const name = msg.author.globalName || msg.author.username;
+  h.saveConfig({ ownerId: msg.author.id, ownerName: name });
+  pairing = null;
+  setState({}); // Settings: "paired as …"
+  await msg.channel.send(`Hmph. Fine, ${name}, I'll talk to you here. Paired! (Only you, nobody else.) Coba chat aku kayak biasa.`);
+}
+
+async function answer(msg, c) {
+  const text = String(msg.content || '').trim();
+  const ch = msg.channel;
+  if (!text) { await ch.send('I can only read text here, not files or stickers. Tulis aja ya.'); return; }
+  h.petNote(c.ownerName || msg.author.globalName || msg.author.username);
+  ch.sendTyping?.().catch(() => {});
+  const typing = setInterval(() => ch.sendTyping?.().catch(() => {}), 8000);
+  let reply;
+  try { reply = await h.chat(text, remoteCtx(ch, c)); }
+  catch (err) { reply = { emotion: 'sad', text: `Ugh, something broke: ${err.message}` }; }
+  finally { clearInterval(typing); }
+  const body = `${EMOJI[reply.emotion] ? `${EMOJI[reply.emotion]} ` : ''}${reply.text || '…'}`;
+  for (const part of split(body)) await ch.send(part);
+}
+
+// The ctx brain.chat / actions.execute get for a Discord message (see actions.execute: blockTool, confirm).
+function remoteCtx(ch, c) {
+  return {
+    remote: 'discord',
+    confirm: (text, ms) => ask(ch, text, Math.min(ms || CONFIRM_MS, CONFIRM_MS)),
+    // A timer set from the phone rings on the PC and in Discord.
+    remind: (text) => { h.petRemind(text); dm(`⏰ ${text}`).catch((err) => console.error('[discord] remind', err.message)); },
+    status() {},
+    focus: h.focus,
+    blockTool: (name) => blockReason(name), // read live, so a Settings change counts at once
+  };
+}
+function blockReason(name, c = cfg()) {
+  if (name === 'look_at_screen' && !c.allowLook) return 'Failed: looking at the screen from Discord is turned off (Settings → Discord). Tell the user to turn it on there if they want it.';
+  if (PC_TOOLS.has(name) && !c.allowPc) return 'Failed: controlling the PC from Discord is turned off (Settings → Discord).';
+  return null;
+}
+
+// Yes/No buttons in the DM. No answer within the time = no. Resolves true/false.
+async function ask(ch, text, ms = CONFIRM_MS) {
+  const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+  const id = crypto.randomBytes(6).toString('hex');
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`pet:${id}:yes`).setLabel('Yes').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`pet:${id}:no`).setLabel('No').setStyle(ButtonStyle.Secondary),
+  );
+  const question = `❓ ${text}`;
+  const m = await ch.send({ content: `${question}\n-# ${Math.round(ms / 1000)} s to answer, then it's a no.`, components: [row] });
+  return new Promise((resolve) => {
+    const finish = async (yes, interaction) => {
+      if (!pending.delete(id)) return;
+      clearTimeout(timer);
+      resolve(yes);
+      const edit = { content: `${question}\n→ ${yes ? '**Yes**' : interaction ? '**No**' : 'No answer, so no.'}`, components: [] };
+      try { if (interaction) await interaction.update(edit); else await m.edit(edit); } catch {}
+    };
+    const timer = setTimeout(() => finish(false), ms);
+    pending.set(id, finish);
+  });
+}
+
+async function handleInteraction(i) {
+  if (!i.isButton?.()) return;
+  const m = /^pet:([0-9a-f]+):(yes|no)$/.exec(i.customId || '');
+  if (!m || i.user?.id !== cfg().ownerId) return; // not ours, or not the owner: ignore
+  const finish = pending.get(m[1]);
+  if (finish) await finish(m[2] === 'yes', i);
+  else await i.update({ components: [] }).catch(() => {}); // already timed out
+}
+
+// ---------- outgoing ----------
+async function dm(text) {
+  const c = cfg();
+  if (!client || state.status !== 'ready' || !c.ownerId) return false;
+  const user = await client.users.fetch(c.ownerId);
+  for (const part of split(text)) await user.send(part);
+  return true;
+}
+
+// Reminders, timers and calendar reminders from the PC: also a DM when the user has been away a while.
+function notifyAway(text) {
+  const c = cfg();
+  if (!c.awayDm || !c.ownerId || state.status !== 'ready') return false;
+  if (h.idleSeconds() < c.awayMinutes * 60) return false;
+  dm(`⏰ ${text}`).catch((err) => console.error('[discord] away dm', err.message));
+  return true;
+}
+
+function split(text, max = 1900) {
+  const out = [];
+  let t = String(text);
+  while (t.length > max) {
+    let cut = t.lastIndexOf('\n', max);
+    if (cut < max / 2) cut = t.lastIndexOf(' ', max);
+    if (cut < max / 2) cut = max;
+    out.push(t.slice(0, cut)); t = t.slice(cut).trimStart();
+  }
+  if (t) out.push(t);
+  return out;
+}
+
+module.exports = {
+  start, stop, restart, unpair, dm, notifyAway, getState: publicState, blockReason, PC_TOOLS, DEFAULTS,
+  _test: { handleMessage, handleInteraction, ask, split, setHooks: (x) => { h = { ...h, ...x }; }, setReady: (c) => { client = c; state.status = 'ready'; }, pairing: () => pairing },
+};

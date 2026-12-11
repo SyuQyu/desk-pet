@@ -19,6 +19,7 @@ const clipboardHelper = require('./clipboard');
 const google = require('./google');
 const spotify = require('./spotify');
 const updater = require('./updater');
+const discord = require('./discord');
 const defaultModels = require('./scripts/get-models');
 
 // Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
@@ -98,6 +99,7 @@ const KEY_NAMES = ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'FISH_API_KEY'];
 KEY_NAMES.push('MONID_API_KEY'); // TikTok lookups (tiktok.js)
 KEY_NAMES.push('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'); // Google Calendar + Gmail (google.js)
 KEY_NAMES.push('SPOTIFY_CLIENT_ID'); // Spotify (spotify.js, PKCE: no secret)
+KEY_NAMES.push('DISCORD_BOT_TOKEN'); // chat from the phone (discord.js)
 
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); return; }
@@ -140,12 +142,14 @@ ipcMain.handle('settings-save', (_e, patch, keys) => {
   };
   merge(saved, patch);
   fs.writeFileSync(CONFIG_FILE, `${JSON.stringify(saved, null, 2)}\n`);
+  const oldToken = process.env.DISCORD_BOT_TOKEN;
   if (keys) writeEnvKeys(keys);
   Object.keys(config).forEach((k) => delete config[k]);
   Object.assign(config, saved);
   brain.init(active(), USER_DIR);
   voice.init(active());
   googleReminders();
+  if (discordCfg().enabled && process.env.DISCORD_BOT_TOKEN !== oldToken) discordStart(true); // new token
   applyAutoStart();
   buildTrayMenu();
   if (win && !win.isDestroyed()) win.webContents.reload();
@@ -174,7 +178,7 @@ ipcMain.handle('usage-summary', () => usage.summary());
 ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('settings-open-link', (_e, url) => {
-  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|developer\.spotify\.com|www\.spotify\.com|www\.mixamo\.com)\//.test(url)) shell.openExternal(url);
+  if (/^https:\/\/(discord\.com|fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|developer\.spotify\.com|www\.spotify\.com|www\.mixamo\.com)\//.test(url)) shell.openExternal(url);
 });
 
 function createWindow() {
@@ -446,6 +450,7 @@ ipcMain.handle('walk', (_e, dx) => {
   return nx <= minX ? -1 : nx >= maxX ? 1 : 0;
 });
 // Actions that need a yes are asked in the pet's bubble; reminders are spoken by the pet.
+function petRemind(text) { if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('remind', text); } }
 let confirmSeq = 0;
 const pendingConfirms = new Map();
 const actionCtx = {
@@ -464,7 +469,8 @@ const actionCtx = {
     });
   },
   status(text) { if (win && !win.isDestroyed()) win.webContents.send('pet-status', text); },
-  remind(text) { if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('remind', text); } },
+  // Reminders and timers: the pet says it; when the user has been away a while, Discord gets a DM too.
+  remind(text) { petRemind(text); discord.notifyAway(text); },
   focus: { start: (m) => focus.start(m, true), stop: () => focus.stop(true), status: () => focus.status() },
 };
 ipcMain.on('confirm-reply', (_e, id, yes) => {
@@ -591,13 +597,14 @@ function googleStatus(s) {
 }
 // A reminder due while the pet page is (re)loading waits for it, or it would be lost.
 function googleRemind(text) {
-  if (win && !win.isDestroyed() && win.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(() => actionCtx.remind(text), 2000));
-  else actionCtx.remind(text);
+  if (win && !win.isDestroyed() && win.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(() => petRemind(text), 2000));
+  else petRemind(text);
 }
 function googleReminders() {
   const c = googleCfg();
   google.configure(c); // mail privacy filter
-  if (c.reminders && google.isConnected() && (!process.env.PET_SELFTEST || process.env.PET_SELFTEST_REMIND)) google.startReminders(googleRemind, { leadMin: c.remindMinutes });
+  const remind = (text) => { googleRemind(text); discord.notifyAway(text); };
+  if (c.reminders && google.isConnected() && (!process.env.PET_SELFTEST || process.env.PET_SELFTEST_REMIND)) google.startReminders(remind, { leadMin: c.remindMinutes });
   else google.stopReminders();
 }
 ipcMain.handle('google-state', () => google.getState());
@@ -636,6 +643,35 @@ async function focusMusicOffer() {
 }
 // The morning briefing (briefing.js) reads today's calendar from here.
 briefing.registerSection('calendar', google.briefingSection);
+
+// ---------- Discord: chat from the phone (discord.js) ----------
+const discordCfg = () => ({ ...discord.DEFAULTS, ...(config.discord || {}) });
+function discordSave(patch) {
+  const next = { ...discordCfg(), ...patch };
+  config.discord = next;
+  saveConfigKey('discord', next);
+}
+const discordHooks = {
+  getConfig: discordCfg,
+  saveConfig: discordSave,
+  getToken: () => process.env.DISCORD_BOT_TOKEN,
+  onState: (s) => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('discord-state', s); },
+  chat: (text, ctx) => (briefing.isRequest(text) ? briefingReply() : brain.chat(text, ctx)),
+  // A small line on the PC, so nobody wonders why she's busy; not while focusing.
+  petNote: (name) => { if (!focus.isFocusing() && win && !win.isDestroyed()) win.webContents.send('remote-note', `${name || 'Someone'} chatted from Discord`); },
+  petRemind: (text) => googleRemind(text),
+  idleSeconds: () => powerMonitor.getSystemIdleTime(),
+  focus: actionCtx.focus,
+};
+function discordStart(restart) { return restart ? discord.restart(discordHooks) : discord.start(discordHooks); }
+ipcMain.handle('discord-state', () => discord.getState());
+ipcMain.handle('discord-connect', async (_e, keys) => {
+  if (keys) writeEnvKeys(keys); // token typed but not saved yet
+  discordSave({ enabled: true });
+  return discordStart(true);
+});
+ipcMain.handle('discord-disconnect', async () => { discordSave({ enabled: false }); return discord.stop(); });
+ipcMain.handle('discord-unpair', () => discord.unpair());
 
 function waStart() { return wa.start(USER_DIR, { status: waStatus, message: waIncoming }); }
 
@@ -736,6 +772,7 @@ app.whenReady().then(() => {
   google.init(USER_DIR, { stateChanged: googleStatus });
   spotify.init(USER_DIR, { stateChanged: spotifyStatus, open: (url) => shell.openExternal(url) });
   googleReminders();
+  if (discordCfg().enabled && (!process.env.PET_SELFTEST || process.env.PET_SELFTEST_DISCORD)) discordStart();
   // Allow the microphone for our own page only.
   const { session } = require('electron');
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && wc === win?.webContents));
@@ -859,5 +896,5 @@ app.whenReady().then(() => {
     }, Number(process.env.PET_SELFTEST_MS || 4000));
   }
 });
-app.on('will-quit', () => { google.stopReminders(); spotify.cancelLogin(); globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
+app.on('will-quit', () => { discord.stop(); google.stopReminders(); spotify.cancelLogin(); globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
 app.on('window-all-closed', () => { clearInterval(cursorTimer); clearInterval(viewTimer); app.quit(); });
