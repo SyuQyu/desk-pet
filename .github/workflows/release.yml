@@ -1,0 +1,45 @@
+# Builds the public installer (no Mixamo clips, no VRM models) on a v* tag and attaches it,
+# with latest.yml and the blockmap the auto-updater reads, to a DRAFT release. Publish the draft by hand.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Tag matches package.json version
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "Tag $GITHUB_REF_NAME but package.json says $v"; exit 1; fi
+
+      - run: npm ci
+
+      - name: Build public installer (unpublished first, to check its contents)
+        run: npm run dist:public
+
+      - name: No models or Mixamo clips in the package
+        shell: bash
+        run: |
+          found=$(find dist/win-unpacked -type f \( -iname '*.fbx' -o -iname '*.vrm' -o -iname '*.glb' -o -iname '*.gltf' \))
+          if [ -n "$found" ]; then echo "Refusing to publish, found:"; echo "$found"; exit 1; fi
+
+      - name: Upload to a draft release
+        run: npm run release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

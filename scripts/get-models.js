@@ -1,22 +1,34 @@
 // Downloads the two default characters (official VRM sample models, VRM Public License 1.0).
-// Run: npm run get-models
+// Run: npm run get-models. The app also uses this on first run when it has no model for a character.
 const fs = require('fs');
 const path = require('path');
 
 const BASE = 'https://raw.githubusercontent.com/vrm-c/vrm-specification/master/samples';
 const MODELS = [
-  { to: 'models/female/hana.vrm', from: `${BASE}/VRM1_Constraint_Twist_Sample/vrm/VRM1_Constraint_Twist_Sample.vrm`, credit: '(c) 2022 pixiv Inc.' },
-  { to: 'models/male/ren.vrm', from: `${BASE}/Seed-san/vrm/Seed-san.vrm`, credit: 'Seed-san by VirtualCast, Inc.' },
+  { character: 'female', to: 'models/female/hana.vrm', from: `${BASE}/VRM1_Constraint_Twist_Sample/vrm/VRM1_Constraint_Twist_Sample.vrm`, credit: '(c) 2022 pixiv Inc.' },
+  { character: 'male', to: 'models/male/ren.vrm', from: `${BASE}/Seed-san/vrm/Seed-san.vrm`, credit: 'Seed-san by VirtualCast, Inc.' },
 ];
 
-(async () => {
-  for (const m of MODELS) {
-    const dest = path.join(__dirname, '..', m.to);
-    if (fs.existsSync(dest)) { console.log('have', m.to); continue; }
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    const res = await fetch(m.from);
-    if (!res.ok) throw new Error(`${m.from}: HTTP ${res.status}`);
-    fs.writeFileSync(dest, Buffer.from(await res.arrayBuffer()));
-    console.log('got', m.to, '-', m.credit);
-  }
-})().catch((e) => { console.error(e.message); process.exit(1); });
+// Fetches one model into root/<m.to>. Writes to a .part file first so a broken download never looks like a model.
+async function download(m, root) {
+  const dest = path.join(root, m.to);
+  if (fs.existsSync(dest)) return { have: true, dest };
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const res = await fetch(m.from);
+  if (!res.ok) throw new Error(`${m.from}: HTTP ${res.status}`);
+  const part = `${dest}.part`;
+  fs.writeFileSync(part, Buffer.from(await res.arrayBuffer()));
+  fs.renameSync(part, dest);
+  return { have: false, dest };
+}
+
+module.exports = { MODELS, download };
+
+if (require.main === module) {
+  (async () => {
+    for (const m of MODELS) {
+      const r = await download(m, path.join(__dirname, '..'));
+      console.log(r.have ? 'have' : 'got', m.to, r.have ? '' : `- ${m.credit}`);
+    }
+  })().catch((e) => { console.error(e.message); process.exit(1); });
+}
