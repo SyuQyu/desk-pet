@@ -50,6 +50,7 @@ function showKeys() {
     el.textContent = on ? '· saved' : '· not set';
     el.classList.toggle('on', on);
   });
+  tabs.flag('ai', 'openrouter', keys.OPENROUTER_API_KEY ? null : 'Add the OpenRouter key: she can\'t chat without it');
 }
 
 // AI cost (usage.js): today / week / month and a per-feature table.
@@ -64,6 +65,7 @@ function showCost(s) {
   const cap = s.dailyCap;
   box('spendToday', s.today, cap > 0 ? (s.overCap ? `over the ${usd(cap)} cap` : `${Math.round((s.today.cost / cap) * 100)}% of ${usd(cap)}`) : `${s.today.calls} calls, no cap`);
   $('spendToday').classList.toggle('over', !!s.overCap);
+  tabs.flag('ai', 'cap', s.overCap ? 'Over today\'s cost cap' : null);
   box('spendWeek', s.week);
   box('spendMonth', s.month);
   const rows = s.features.filter((f) => s.month.features[f] || s.week.features[f] || s.today.features[f]);
@@ -95,6 +97,8 @@ async function load() {
   $('animHint').hidden = info.animations > 0;
   $('animDir').textContent = info.animDir;
   showUpdate(info.update, info);
+  $('aboutVersion').textContent = `Desk Pet ${info.version}`;
+  if (cfg.clipboardHotkey) $('clipKey').textContent = cfg.clipboardHotkey.replace(/Control|CommandOrControl/g, 'Ctrl');
   const w = cfg.whatsapp || {};
   $('waNotify').checked = w.notify !== false;
   $('waGroups').checked = w.ignoreGroups !== false;
@@ -185,6 +189,7 @@ $('save').addEventListener('click', async () => {
   const r = await window.settings.save(patch, newKeys);
   $('save').disabled = false;
   if (!r.ok) { $('status').textContent = 'Could not save.'; return; }
+  tabs.clean();
   keys = r.keys; showKeys();
   document.querySelectorAll('[data-env]').forEach((el) => { el.value = ''; });
   $('status').textContent = `Saved. ${cfg.characters[editing].name} is restarting.`;
@@ -202,6 +207,7 @@ function showWa(s) {
   }
   $('waConnect').hidden = ['starting', 'qr', 'connecting', 'ready'].includes(s.status);
   $('waLogout').hidden = !['qr', 'connecting', 'ready'].includes(s.status);
+  tabs.flag('connections', 'wa', s.status === 'qr' ? 'WhatsApp: scan the QR code' : s.status === 'error' ? 'WhatsApp: error' : null);
 }
 window.settings.onWaState(showWa);
 $('waConnect').addEventListener('click', async () => showWa(await window.settings.waConnect()));
@@ -263,6 +269,8 @@ $('brNow').addEventListener('click', async () => {
   catch (err) { $('status').textContent = `Briefing failed: ${err.message}`; }
   finally { btn.disabled = false; btn.textContent = 'Brief me now'; }
 });
+// A connect badge: the login ran out or failed, or a client ID is saved but nothing is connected.
+const needsLogin = (s, idKey) => ['expired', 'error'].includes(s.status) || (s.status === 'off' && !!keys?.[idKey]);
 const G_LABEL = { off: 'not connected', 'no-client': 'paste a client ID first', waiting: 'finish in your browser…',
   connected: 'connected', expired: 'login expired, connect again', error: 'error' };
 function showGoogle(s) {
@@ -271,6 +279,7 @@ function showGoogle(s) {
   $('gConnect').hidden = s.status === 'connected';
   $('gConnect').disabled = s.status === 'waiting';
   $('gDisconnect').hidden = s.status !== 'connected';
+  tabs.flag('connections', 'google', needsLogin(s, 'GOOGLE_CLIENT_ID') && `Google: ${G_LABEL[s.status]}`);
 }
 window.settings.onGoogleState(showGoogle);
 $('gConnect').addEventListener('click', async () => {
@@ -295,6 +304,7 @@ function showSpotify(s) {
   $('spConnect').disabled = s.status === 'waiting';
   $('spDisconnect').hidden = s.status !== 'connected';
   if (s.redirect) $('spRedirect').textContent = s.redirect;
+  tabs.flag('connections', 'spotify', needsLogin(s, 'SPOTIFY_CLIENT_ID') && `Spotify: ${SP_LABEL[s.status]}`);
 }
 window.settings.onSpotifyState(showSpotify);
 $('spConnect').addEventListener('click', async () => {
@@ -324,6 +334,8 @@ function showDiscord(s) {
   $('dDisconnect').hidden = !live;
   $('dInvite').hidden = !(s.status === 'ready' && s.invite);
   $('dUnpair').hidden = !s.owner;
+  tabs.flag('connections', 'discord', s.status === 'error' ? 'Discord: error'
+    : s.status === 'ready' && !s.owner && s.pairCode ? 'Discord: DM the bot the pairing code' : null);
 }
 window.settings.onDiscordState(showDiscord);
 $('dConnect').addEventListener('click', async () => {
@@ -345,6 +357,7 @@ function showUpdate(s, info) {
   }[s.status];
   $('updState').textContent = `· version ${version}${t ? `, ${t}` : ''}`;
   $('updState').classList.toggle('on', s.status === 'latest' || s.status === 'ready');
+  tabs.flag('about', 'update', s.status === 'ready' ? `Version ${s.available} is ready` : null);
 }
 window.settings.onUpdateState((s) => showUpdate(s));
 $('checkUpdate').addEventListener('click', async () => showUpdate(await window.settings.checkUpdate()));

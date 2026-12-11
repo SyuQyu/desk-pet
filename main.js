@@ -104,7 +104,7 @@ KEY_NAMES.push('DISCORD_BOT_TOKEN'); // chat from the phone (discord.js)
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({
-    width: 560, height: 760, minWidth: 460, minHeight: 520, title: 'Desk Pet settings',
+    width: 820, height: 760, minWidth: 620, minHeight: 520, title: 'Desk Pet settings',
     backgroundColor: '#fbf5ec', autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(__dirname, 'settings-preload.js'), contextIsolation: true, nodeIntegration: false },
   });
@@ -178,7 +178,7 @@ ipcMain.handle('usage-summary', () => usage.summary());
 ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('settings-open-link', (_e, url) => {
-  if (/^https:\/\/(discord\.com|fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|developer\.spotify\.com|www\.spotify\.com|www\.mixamo\.com)\//.test(url)) shell.openExternal(url);
+  if (/^https:\/\/(discord\.com|fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|developer\.spotify\.com|www\.spotify\.com|www\.mixamo\.com|github\.com\/SyuQyu\/desk-pet)\//.test(url) || url === 'https://github.com/SyuQyu/desk-pet') shell.openExternal(url);
 });
 
 function createWindow() {
@@ -801,11 +801,19 @@ app.whenReady().then(() => {
     if (process.env.PET_SELFTEST_WA) waStart();
     settingsWin.webContents.on('console-message', (e) => console.log('[settings]', e.level, e.message));
     setTimeout(async () => {
-      if (process.env.PET_SELFTEST_WA) await settingsWin.webContents.executeJavaScript("document.getElementById('waStatus').scrollIntoView()");
-      // PET_SELFTEST_JS="…" : run this in the settings page first (click a button, scroll to a section).
-      if (process.env.PET_SELFTEST_JS) { await settingsWin.webContents.executeJavaScript(process.env.PET_SELFTEST_JS); await new Promise((r) => setTimeout(r, 600)); }
+      const run = (js) => settingsWin.webContents.executeJavaScript(js);
+      if (process.env.PET_SELFTEST_WA) await run("tabs.jump('connections', document.getElementById('waStatus').closest('.row'))");
+      // PET_SELFTEST_JS="…" : run this in the settings page first (click a button, open a tab).
+      if (process.env.PET_SELFTEST_JS) { await run(process.env.PET_SELFTEST_JS); await new Promise((r) => setTimeout(r, 600)); }
       const img = await settingsWin.webContents.capturePage();
       fs.writeFileSync(process.env.PET_SELFTEST_SETTINGS, img.toPNG());
+      // PET_SELFTEST_TABS=1 : also snapshot every tab, as out-<tab>.png next to out.png.
+      if (process.env.PET_SELFTEST_TABS) {
+        for (const t of await run("[...document.querySelectorAll('[role=tab]')].map((t) => t.dataset.tab)")) {
+          await run(`tabs.show('${t}')`); await new Promise((r) => setTimeout(r, 300));
+          fs.writeFileSync(process.env.PET_SELFTEST_SETTINGS.replace(/\.png$/i, `-${t}.png`), (await settingsWin.webContents.capturePage()).toPNG());
+        }
+      }
       console.log('settings snapshot saved', JSON.stringify({ ...wa.getState(), qr: !!wa.getState().qr })); await wa.stop(); app.quit();
     }, Number(process.env.PET_SELFTEST_MS || 3000));
   }
