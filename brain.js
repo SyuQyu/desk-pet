@@ -140,7 +140,7 @@ async function narrate(userText, result, key) {
         ...history.slice(-6),
         { role: 'user', content: userText },
         ...noticeMsg(),
-        { role: 'system', content: `You just ran the action. Result: "${result}". Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}.` },
+        { role: 'system', content: `You just ran the action. Result: "${result}". Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}, in the language the user wrote in.` },
       ], key);
       if (msg.content) return parse(msg.content);
     } catch (err) { console.error('[brain]', err.message); }
@@ -173,8 +173,9 @@ async function chat(userText, ctx, stream) {
 async function chatTurn(userText, ctx, stream) {
   const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
 
-  // 1) Simple commands ("open chrome", "buka youtube") run instantly, no AI needed.
-  const quick = actions.quickCommand(userText);
+  // 1) Simple commands ("open chrome", "buka youtube") run instantly, no AI needed. A plain cost question
+  // ("habis berapa hari ini?") reads the usage logs straight away, so old amounts in the history never leak in.
+  const quick = actions.quickCommand(userText) || (usage.isCostQuestion(userText) ? { name: 'get_ai_cost', args: { period: usage.periodFor(userText) } } : null);
   if (quick) {
     const result = await actions.execute(quick.name, quick.args, ctx);
     const reply = { ...(await narrate(userText, result, key)), action: quick.name, result };

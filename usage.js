@@ -214,6 +214,13 @@ function report(period = 'today') {
 
 // Words for "habis berapa hari ini?", "how much did you cost this week?"
 const ASK = /\b(cost|costs|costing|spend|spent|spending|biaya|habis berapa|ngabisin|abis berapa|berapa (duit|uang|dollar|dolar)|tagihan|budget|anggaran|credits?|kredit|pengeluaran)\b/i;
+// A question about her own AI spending, not the price of anything else ("how much does a pizza cost").
+function isCostQuestion(text) {
+  const t = String(text || '');
+  if (!ASK.test(t)) return false;
+  return /\b(habis berapa|abis berapa|ngabisin|berapa|how much|what did)\b/i.test(t)
+    && /\b(kamu|you|hana|ren|ai|openrouter|hari ini|today|minggu|week|bulan|month|kemarin|yesterday)\b/i.test(t);
+}
 function periodFor(text) {
   const t = String(text || '').toLowerCase();
   if (/\b(kemarin|yesterday)\b/.test(t)) return 'yesterday';
@@ -224,6 +231,6 @@ function periodFor(text) {
 }
 
 module.exports = {
-  init, complete, stream, record, allows, overCap, chatModel, takeNotice, settings, summary, report, periodFor,
+  init, complete, stream, record, allows, overCap, chatModel, takeNotice, settings, summary, report, periodFor, isCostQuestion,
   ASK, FEATURES, DEFAULT_CAP, DEFAULT_CHEAP, dateKey,
 };
