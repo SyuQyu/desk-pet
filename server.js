@@ -64,6 +64,7 @@ briefing.registerSection('calendar', google.briefingSection);
 const sync = require('./sync').create({ dir: DIR, send: (m) => relay.send(m), otherVia: 'di PC' });
 relay.on('memory', (m) => sync.handle(m));
 relay.on('turns', (m) => sync.handle(m));
+relay.on('wawatch', (m) => sync.handle(m));
 relay.on('dm', (m) => discord.dm(`⏰ ${String(m.text || '').slice(0, 1500)}`).catch(() => {})); // PC timer, user away
 // A reminder rings once: on the PC when the user is at it, otherwise as a Discord DM.
 async function remindUser(text) {
@@ -96,13 +97,23 @@ discord.start({
       return { emotion: 'neutral', text: 'Oke, QR baru aku kirim sebentar lagi di sini.' };
     }
     if (briefing.isRequest(text)) { const r = await briefing.run(); return { emotion: r.emotion, text: r.text }; }
-    return brain.chat(text, { ...ctx, server: true, delegate, remind: remindUser });
+    return brain.chat(text, { ...ctx, server: true, delegate, remind: remindUser, statusLines: statusLines() });
   },
   blockTool,
   petNote() {}, petRemind() {},
   idleSeconds: () => 1e9, // the user is never "at the server": reminders always go to Discord
   focus: null,
 });
+
+// What she knows for sure about her connections, so she never guesses them from old messages.
+function statusLines() {
+  const w = wa.getState();
+  return [
+    w.status === 'ready' ? `WhatsApp is connected (as ${w.me || 'the user'}): you can read, send and delete messages.`
+      : `WhatsApp is not connected (${w.status}); the user can type "qr wa" to get a login QR here.`,
+    relay.connected() ? 'The user\'s PC is on and connected: PC things work.' : 'The user\'s PC is off or Desk Pet isn\'t running there: PC things can\'t be done now.',
+  ];
+}
 
 // ---------- WhatsApp ----------
 const waCfg = () => ({ enabled: false, notify: true, ignoreGroups: true, autoReply: [], ...(config.whatsapp || {}) });

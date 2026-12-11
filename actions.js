@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const wa = require('./whatsapp');
+const wawatch = require('./wawatch');
 const habits = require('./habits');
 const screenLook = require('./screen');
 const google = require('./google');
@@ -205,6 +206,37 @@ const TOOLS = {
       if (!c) return `No WhatsApp chat named "${to}".`;
       await wa.send(c.chatId, String(message).slice(0, 2000));
       return `Sent to ${c.name}.`;
+    },
+  },
+  whatsapp_watch: {
+    description: 'Watch a WhatsApp contact: from now on every message from them is written to your WhatsApp notes instead of being announced, and (delete=true, the default) deleted on the user\'s WhatsApp. For "setiap pesan dari X catat aja terus hapus", "pantau chat X". action=remove stops watching, action=list shows who is watched.',
+    params: {
+      action: { type: 'string', enum: ['add', 'remove', 'list'] },
+      who: { type: 'string', description: 'Contact name (or number) as the user says it' },
+      delete: { type: 'boolean', description: 'Also delete their messages on the user\'s WhatsApp (default true). False = only note them quietly.' },
+    },
+    optional: ['who', 'delete'],
+    confirm: ({ action, who, delete: del }) => (action === 'add' && who
+      ? `Mulai sekarang tiap pesan WA dari "${who}" aku catat${del === false ? ' diam-diam (gak dihapus)' : ' lalu aku hapus di WA kamu (di HP dia tetap ada)'}. Oke?` : null),
+    async run({ action, who, delete: del }) {
+      if (action === 'list') {
+        const l = wawatch.list();
+        return l.length ? `Watching: ${l.map((r) => `${r.who}${r.delete ? ' (note + delete)' : ' (note only)'}`).join(', ')}` : 'Not watching anyone on WhatsApp.';
+      }
+      if (!who) return 'Failed: say whose messages to watch.';
+      if (action === 'remove') return wawatch.remove(who) ? `Stopped watching ${who}.` : `Wasn't watching "${who}".`;
+      const r = wawatch.add(who, { del: del !== false });
+      return `Watching ${r.who}: every message gets noted${r.delete ? ' and deleted on the user\'s WhatsApp' : ''}.`;
+    },
+  },
+  whatsapp_notes: {
+    description: 'Read the notes of WhatsApp messages from watched contacts ("pesan dari X apa aja?", "catatan WA dari X").',
+    params: { who: { type: 'string', description: 'Contact name, or empty for everyone' } },
+    optional: ['who'],
+    async run({ who }) {
+      const n = wawatch.readNotes(who || '', 25);
+      if (!n.length) return `No noted WhatsApp messages${who ? ` from ${who}` : ''}.`;
+      return n.map((x) => `${new Date(x.at).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })} ${x.from}: ${x.text}`).join('\n').slice(0, 1800);
     },
   },
   whatsapp_delete: {

@@ -36,6 +36,7 @@ function systemPrompt(userText, ctx) {
     'something you did not. For anything else (files, typing, installing, settings) say you cannot do it yet.',
     `Start EVERY reply with exactly one emotion tag from: ${EMOTIONS.map((e) => `[${e}]`).join(' ')}.`,
     `Current local time: ${new Date().toLocaleString()}.`,
+    ...(ctx?.statusLines?.length ? [`Status right now (this is true, whatever earlier messages said): ${ctx.statusLines.join(' ')}`] : []),
     ...(ctx?.server ? ['The user is chatting with you through Discord DMs. You run on a small server that is always on, and you share your memory and chat history with yourself on their PC. Remembering things, timers, WhatsApp, calendar and mail all work from here; PC things (apps, screen, screenshots, media keys) are done on their PC when it is on. Lines starting with "(di PC)" happened at the PC.']
       : ctx?.remote === 'discord' ? ['The user is away from the PC, chatting with you from their phone through Discord DMs. You still live on the PC; timers you set ring there and in Discord.']
         : ['Lines starting with "(lewat Discord)" are things the user told you through Discord on their phone; you remember them.']),
@@ -49,6 +50,7 @@ function init(config, rootDir) {
   history = [];
   usage.init({ userDir: rootDir, getConfig: () => cfg });
   dataDir = path.join(rootDir, 'data');
+  require('./wawatch').init(rootDir); // WhatsApp watch rules and notes live in this data folder too
   historyFile = path.join(dataDir, `history-${config.characterKey || 'default'}.json`);
   try { history = JSON.parse(fs.readFileSync(historyFile, 'utf8')); } catch { history = []; }
   // Long-term memory (memory.js) extracts facts with the cheap tool model.

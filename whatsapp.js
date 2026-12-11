@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
+const wawatch = require('./wawatch');
 
 const BROWSERS = [
   process.env.CHROME_PATH || '',
@@ -24,6 +25,7 @@ function setState(patch) { state = { ...state, ...patch }; handlers.status(state
 
 async function start(userDir, on) {
   handlers = { ...handlers, ...on };
+  wawatch.init(userDir);
   if (client) return state;
   readyAt = Infinity;
   const exe = BROWSERS.find((p) => p && fs.existsSync(p));
@@ -64,6 +66,14 @@ async function start(userDir, on) {
       const number = /@lid$/.test(contact.id?._serialized || msg.from) ? null : contact.number;
       const name = contact.name || (contact.pushname ? `~${contact.pushname}` : number ? `+${number}` : 'nomor gak dikenal');
       chatsById.set(chat.id._serialized, { name, isGroup: chat.isGroup });
+      // Watched sender ("catat aja terus hapus"): into the notes, not announced; deleted on this account if asked.
+      const rule = wawatch.match({ name: contact.name || contact.pushname || name, number, groupName: chat.isGroup ? chat.name : null });
+      if (rule) {
+        wawatch.note(rule, { name, text: msg.type === 'chat' ? msg.body : `[${msg.type}]${msg.body ? ` ${msg.body}` : ''}`, at: msg.timestamp * 1000 });
+        if (rule.delete) await msg.delete(false).catch((e) => console.error('[wa] watch delete', e.message));
+        console.log('[wa] watched message noted', rule.delete ? 'and deleted' : '');
+        return;
+      }
       handlers.message({
         chatId: chat.id._serialized, name, isGroup: chat.isGroup, groupName: chat.isGroup ? chat.name : null,
         text: msg.type === 'chat' ? msg.body : `[${msg.type}]`, number, saved,

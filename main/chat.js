@@ -16,6 +16,15 @@ const { foregroundShared } = require('./windows');
 // ---------- what actions may do through the pet ----------
 // Actions that need a yes are asked in the pet's bubble; reminders are spoken by the pet.
 function petRemind(text) { showPet('remind', text); }
+// Her connections as they are now, so she doesn't guess them from old messages.
+function statusLines() {
+  const w = require('../whatsapp').getState();
+  const r = require('./relay-client').getState();
+  return [
+    w.status === 'ready' ? `WhatsApp is connected here (as ${w.me || 'the user'}).` : `WhatsApp on this PC is not connected (${w.status}).`,
+    ...(require('./relay-client').configured() ? [r.status === 'connected' ? 'You are connected to your server: Discord, and WhatsApp there, keep working when the PC is off.' : 'Your server connection is down right now.'] : []),
+  ];
+}
 let confirmSeq = 0;
 const pendingConfirms = new Map();
 const actionCtx = {
@@ -53,7 +62,7 @@ ipcMain.handle('chat-stream', async (e, id, text) => {
   const ac = new AbortController();
   chatStreams.set(id, ac);
   const onDelta = (d) => { if (!e.sender.isDestroyed()) e.sender.send('chat-delta', id, d); };
-  try { return await brain.chat(text, actionCtx, { onDelta, signal: ac.signal }); }
+  try { return await brain.chat(text, { ...actionCtx, statusLines: statusLines() }, { onDelta, signal: ac.signal }); }
   finally { chatStreams.delete(id); }
 });
 ipcMain.on('chat-cancel', (_e, id) => chatStreams.get(id)?.abort());
