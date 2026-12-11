@@ -277,6 +277,13 @@ For an unrigged `.glb`, `tools/` has Blender scripts to auto-rig it with Mixamo 
 2. Upload `build/x.fbx` to Mixamo, auto-rig, download **With Skin** → `build/mixamo/x/rigged.fbx`.
 3. `blender -b --factory-startup --python tools/merge_mixamo.py -- in.glb rigged.fbx models/female/x.glb idle=animations/idle.fbx walk=...`
 
+## Development / tests
+`npm test` runs everything that needs no Electron, models or API keys: a syntax check of every main-process file and
+renderer module, a check that the CSP hash in `src/index.html` still matches the importmap (edit the importmap and it
+fails until you update `script-src`), the habits and focus fake-clock tests, and `node:test` unit tests for the quick
+commands (`actions.quickCommand`) and the wake-name matcher (`src/wake.js`). `npm run check` runs just the static part.
+The same runs in GitHub Actions (`.github/workflows/ci.yml`) on every PR and push to `main`.
+
 ## Testing
 `PET_SELFTEST=snap.png npm start` saves a snapshot and quits. Add `PET_SELFTEST_CHAT="hi"` to send a message,
 `PET_CHARACTER=male`, `PET_NOWALK=1`, `PET_NOSLEEP=1` to pin things down. The log shows

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { loadMixamoClip } from './mixamo-vrm.js';
+import { afterName as wakeAfterName } from './wake.js';
 
 const cfg = await window.pet.getConfig();
 const $ = (id) => document.getElementById(id);
@@ -1177,27 +1178,7 @@ let rec = null;
 const WAKE = cfg.wake || {};
 const QUIET = WAKE.enabled !== false; // no unprompted greetings while she waits to be called
 const WAKE_NAMES = (cfg.wakeNames?.length ? cfg.wakeNames : [cfg.name]).map((n) => n.toLowerCase());
-const lev = (a, b) => {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
-    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-  return d[a.length][b.length];
-};
-// Returns the words after her name ("" if just the name), or null if she wasn't called.
-function afterName(text) {
-  const words = text.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f ]/g, ' ').split(/\s+/).filter(Boolean);
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
-    // Fuzzy only for long names: one letter off "hana" is "hand", and off "hanna" is "hanya" ("only").
-    const hit = WAKE_NAMES.some((n) => w === n || (n.length >= 6 && Math.abs(w.length - n.length) <= 1 && lev(w, n) <= 1));
-    if (hit) {
-      const orig = text.split(/\s+/).filter(Boolean);
-      return orig.slice(i + 1).join(' ').replace(/^[,.!?\s]+/, '').trim();
-    }
-  }
-  return null;
-}
+const afterName = (text) => wakeAfterName(text, WAKE_NAMES);
 function wavFromFloat(samples, rate) {
   const out = new DataView(new ArrayBuffer(44 + samples.length * 2));
   const str = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
