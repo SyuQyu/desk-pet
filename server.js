@@ -68,7 +68,8 @@ relay.on('dm', (m) => discord.dm(`⏰ ${String(m.text || '').slice(0, 1500)}`).c
 // A reminder rings once: on the PC when the user is at it, otherwise as a Discord DM.
 async function remindUser(text) {
   const r = await relay.request({ type: 'remind', text }, 10000);
-  if (r?.shown) return;
+  if (r?.shown) { log('[remind] rang on the PC'); return; }
+  log(`[remind] ${r ? 'user away from the PC' : 'PC not connected'}: Discord DM`);
   await discord.dm(`⏰ ${text}`).catch((err) => log('[remind]', err.message));
 }
 
