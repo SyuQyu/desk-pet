@@ -74,6 +74,9 @@ function connect() {
   c.once(Events.ClientReady, () => {
     retryMs = 5000;
     setState({ status: 'ready', error: null, bot: c.user.tag, appId: c.application?.id || c.user.id });
+    // Open the owner's DM now: reactions there (🗑️ to delete) are dropped for a DM channel not in the cache.
+    const owner = cfg().ownerId;
+    if (owner) c.users.fetch(owner).then((u) => u.createDM()).catch((err) => console.error('[discord] dm channel', err.message));
   });
   c.on(Events.MessageCreate, (m) => handleMessage(m).catch((err) => console.error('[discord] message', err.message)));
   c.on(Events.MessageReactionAdd, (r, u) => handleReaction(r, u).catch((err) => console.error('[discord] reaction', err.message)));
@@ -147,7 +150,7 @@ async function handleReaction(reaction, user) {
   if (reaction.partial) await reaction.fetch();
   if (!['🗑️', '🗑', '❌', '✖️'].includes(reaction.emoji.name)) return;
   const m = reaction.message.partial ? await reaction.message.fetch() : reaction.message;
-  if (m.author?.id === client.user.id) await m.delete();
+  if (m.author?.id === client.user.id) { await m.delete(); console.log('[discord] deleted a message (reaction)'); }
 }
 
 // "hapus ss tadi", "hapus pesanmu barusan", "hapus 3 pesanmu", "delete your last message": her own messages in
