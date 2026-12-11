@@ -192,7 +192,7 @@ function createWindow() {
 
   // Stream the global cursor position (look-at) and system idle time (sleep).
   cursorTimer = setInterval(() => {
-    if (!win || win.isDestroyed()) return;
+    if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return; // nobody to look at
     const p = screen.getCursorScreenPoint();
     const b = win.getBounds();
     win.webContents.send('cursor', {
@@ -200,6 +200,42 @@ function createWindow() {
       idle: powerMonitor.getSystemIdleTime(),
     });
   }, 50);
+  watchView();
+}
+
+// ---------- render budget ----------
+// The renderer draws nothing while she can't be seen (hidden from the tray, minimized) or while a fullscreen
+// app (game, video) is in front, unless she's doing something; and it slows down on battery. See pet.js "loop".
+const FULLSCREEN_POLL_MS = 3000;
+let view = {}, viewTimer = null;
+function sendView(patch) {
+  const next = { ...view, ...patch };
+  if (JSON.stringify(next) === JSON.stringify(view)) return;
+  view = next;
+  if (win && !win.isDestroyed()) win.webContents.send('pet-view', view);
+}
+// A fullscreen window in front that isn't hers or the desktop (explorer's desktop window is screen-sized too).
+async function fullscreenInFront() {
+  const f = await foregroundShared();
+  if (!f.ok || f.minimized || !f.w || !f.h) return false;
+  if (/^(electron|desk-pet|explorer)$/i.test(f.proc || '')) return false;
+  const r = screen.screenToDipRect(null, { x: f.x, y: f.y, width: f.w, height: f.h });
+  const d = screen.getDisplayMatching(r).bounds;
+  return r.x <= d.x && r.y <= d.y && r.x + r.width >= d.x + d.width && r.y + r.height >= d.y + d.height;
+}
+function watchView() {
+  const shown = () => win.isVisible() && !win.isMinimized();
+  const update = () => sendView({ visible: shown() });
+  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, update);
+  win.webContents.on('did-finish-load', () => { view = {}; sendView({ visible: shown(), battery: powerMonitor.isOnBatteryPower(), covered: false }); });
+  powerMonitor.on('on-battery', () => sendView({ battery: true }));
+  powerMonitor.on('on-ac', () => sendView({ battery: false }));
+  clearInterval(viewTimer);
+  viewTimer = setInterval(async () => {
+    if (!win || win.isDestroyed()) return;
+    if (!shown()) return; // hidden: already drawing nothing, no need to ask
+    sendView({ covered: await fullscreenInFront() });
+  }, FULLSCREEN_POLL_MS);
 }
 
 function switchCharacter(key) {
@@ -290,9 +326,18 @@ function findAnimations() {
   return out;
 }
 const BROWSERS = /^(chrome|msedge|firefox|brave|opera|vivaldi|arc)$/i;
+// One foreground lookup shared by everyone asking within FG_TTL ms (render budget, habits, focus, roaming).
+const FG_TTL = 1500;
+let fgLast = null;
+function foregroundShared() {
+  if (fgLast && Date.now() - fgLast.at < FG_TTL) return fgLast.p;
+  const p = win32.foreground();
+  fgLast = { at: Date.now(), p };
+  return p;
+}
 // The window the user is in, in DIP, with what she's allowed to do to it.
 ipcMain.handle('foreground', async () => {
-  const f = await win32.foreground();
+  const f = await foregroundShared();
   if (!f.ok || f.minimized || !f.w || !f.h) return null;
   const r = screen.screenToDipRect(null, { x: f.x, y: f.y, width: f.w, height: f.h });
   const d = screen.getDisplayMatching(r);
@@ -369,7 +414,7 @@ ipcMain.handle('mischief', async (_e, kind) => {
   return false;
 });
 
-ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, selftestWake: !!process.env.PET_SELFTEST_WAKE,
+ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, perfLog: !!process.env.PET_PERF_LOG, selftestWake: !!process.env.PET_SELFTEST_WAKE,
   hasKeys: { openrouter: !!process.env.OPENROUTER_API_KEY, groq: !!process.env.GROQ_API_KEY, fish: !!process.env.FISH_API_KEY }, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), hotkey: HOTKEY }));
 ipcMain.on('set-ignore-mouse', (_e, ignore) => {
   if (!ignore) screenLook.remember().catch(() => {}); // cursor reached her: note the window before a click focuses her
@@ -462,7 +507,7 @@ function startHabits() {
   habits.start({
     dir: path.join(USER_DIR, 'data', 'habits'),
     getConfig: () => (focus.isFocusing() ? { ...config.learning, nudges: false } : config.learning), // no nudges while focusing
-    foreground: () => win32.foreground(),
+    foreground: foregroundShared,
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     character: () => config.character,
     say: (text) => { if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('nudge', text); } },
@@ -614,7 +659,7 @@ focus.init({
   emit: (ch, payload) => { if (win && !win.isDestroyed()) { if (ch === 'focus-say') win.showInactive(); win.webContents.send(ch, payload); } },
   confirm: (text, ms) => actionCtx.confirm(text, ms),
   releaseHeld: (msgs) => msgs.forEach(waIncoming),
-  foreground: () => win32.foreground(),
+  foreground: foregroundShared,
   changed: () => {
     if (!tray) return;
     buildTrayMenu();
@@ -670,6 +715,17 @@ app.whenReady().then(() => {
       console.log('settings snapshot saved', JSON.stringify({ ...wa.getState(), qr: !!wa.getState().qr })); await wa.stop(); app.quit();
     }, Number(process.env.PET_SELFTEST_MS || 3000));
   }
+  // PET_METRICS=out.csv : every second, write each process's CPU % (app.getAppMetrics) for perf work.
+  // PET_METRICS_HIDE=ms : hide the pet window that long after start (the "hidden via tray" case).
+  if (process.env.PET_METRICS) {
+    const out = fs.createWriteStream(process.env.PET_METRICS);
+    out.write('t,type,pid,cpu\n');
+    const t0 = Date.now();
+    setInterval(() => {
+      for (const m of app.getAppMetrics()) out.write(`${((Date.now() - t0) / 1000).toFixed(1)},${m.type}${m.serviceName ? `:${m.serviceName}` : ''},${m.pid},${m.cpu.percentCPUUsage.toFixed(2)}\n`);
+    }, 1000);
+    if (process.env.PET_METRICS_HIDE) setTimeout(() => win.hide(), Number(process.env.PET_METRICS_HIDE));
+  }
   // PET_SELFTEST=out.png : snapshot the window, print renderer logs, quit.
   // PET_SELFTEST_CHAT="hi" : also send one chat message first.
   if (process.env.PET_SELFTEST) {
@@ -708,4 +764,4 @@ app.whenReady().then(() => {
   }
 });
 app.on('will-quit', () => { google.stopReminders(); globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
-app.on('window-all-closed', () => { clearInterval(cursorTimer); app.quit(); });
+app.on('window-all-closed', () => { clearInterval(cursorTimer); clearInterval(viewTimer); app.quit(); });
