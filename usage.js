@@ -1,6 +1,6 @@
 // Usage — every OpenRouter call goes through here, so what Hana's AI costs is known and capped.
 // Each call's model, tokens and cost land in USER_DIR/data/usage/<YYYY-MM-DD>.json, grouped by feature
-// (chat, tools, memory, whatsapp, briefing, screen, tiktok). Cost comes from OpenRouter itself
+// (chat, tools, memory, whatsapp, briefing, screen, tiktok, clipboard). Cost comes from OpenRouter itself
 // (usage.cost, asked for with usage: { include: true }); when a reply has no cost, it is price × tokens
 // from OpenRouter's /api/v1/models list (cached once a day), marked est: true.
 //
@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 
 const API = 'https://openrouter.ai/api/v1';
-const FEATURES = ['chat', 'tools', 'memory', 'whatsapp', 'briefing', 'screen', 'tiktok'];
+const FEATURES = ['chat', 'tools', 'memory', 'whatsapp', 'briefing', 'screen', 'tiktok', 'clipboard'];
 const OPTIONAL = new Set(['memory', 'whatsapp', 'screen']); // paused past the cap
 const DEFAULT_CAP = 0.5;
 const DEFAULT_CHEAP = 'google/gemini-2.5-flash-lite'; // $0.10 / $0.40 per M tokens (Dec 2026), vs $1 / $3 for Hermes 4 405B

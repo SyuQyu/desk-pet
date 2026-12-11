@@ -85,6 +85,7 @@
   ],
   "chatHotkey": "Control+Alt+H",
   "voiceHotkey": "Control+Alt+Space",
+  "clipboardHotkey": "Control+Alt+C",
   "speak": true,
   "stt": {
     "provider": "groq",

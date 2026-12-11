@@ -718,7 +718,7 @@ window.pet.onCursor((c) => {
   const moved = c.x !== cursor.x || c.y !== cursor.y;
   if (moved) cursor.movedAt = now();
   cursor.x = c.x; cursor.y = c.y; cursor.idle = c.idle;
-  if (dragging || S.chatOpen || asking) return;
+  if (dragging || S.chatOpen || asking || picking) return;
   const key = `${c.x},${c.y},${frameNo}`;
   if (key !== alphaKey) { alphaKey = key; alphaHit = alphaAt(c.x, c.y) > 10; }
   overPet = alphaHit || overMore(c.x, c.y);
@@ -876,7 +876,8 @@ function stopSpeech() {
   utter?.cancel(); utter = null;
   holdBubble(S.chatOpen ? 0 : 2500);
 }
-async function send(text, lang) {
+// run(id) asks main for the reply; by default the streamed chat, the clipboard helper passes its own.
+async function send(text, lang, run = (id) => window.pet.chatStream(id, text)) {
   text = text.trim();
   if (!text) return;
   stopSpeech();
@@ -888,7 +889,7 @@ async function send(text, lang) {
   u.chatId = id;
   u.onEmotion = (e) => { setEmotion(e, 8); if (e === 'happy' && Math.random() < 0.4) hopT = 1; };
   try {
-    const r = await window.pet.chatStream(id, text);
+    const r = await run(id);
     if (chatId !== id) return; // interrupted
     chatId = null;
     console.log('[chat]', r.model || r.error, r.emotion, r.streamed ? 'streamed' : 'whole', r.text);
@@ -902,7 +903,7 @@ async function send(text, lang) {
     if (!r.streamed || v !== u) v.feed(`[${r.emotion || 'neutral'}] ${r.text}`); // tool turns, quick commands, fallback
     await v.finish();
     if (r.more) offerMore(r.more);
-    else if (r.action === 'look_at_screen' && r.text.length > 160) bubbleEl.classList.add('long');
+    else if ((r.action === 'look_at_screen' && r.text.length > 160) || r.long) bubbleEl.classList.add('long');
   } catch (err) {
     if (chatId === id || utter === u) { u.cancel(); setEmotion('sad', 5); say(String(err)); }
   } finally {
@@ -936,6 +937,35 @@ askEl.addEventListener('click', (e) => {
   if (e.target.id === 'ask-no') answer(false);
 });
 addEventListener('keydown', (e) => { if (asking && e.key === 'Escape') answer(false); });
+// ---------- clipboard helper (Ctrl+Alt+C): Translate / Summarize / Explain / Fix ----------
+const pickEl = document.getElementById('pick');
+let picking = false, pickTimer = 0;
+function closePick(hide) {
+  if (!picking) return;
+  picking = false; clearTimeout(pickTimer);
+  bubbleEl.classList.remove('picking');
+  if (hide) hideBubble();
+  if (!S.chatOpen) setIgnore(true);
+}
+window.pet.onClipMenu(({ lang }) => {
+  if (asking) return; // a Yes/No question is up
+  if (picking) { closePick(true); return; } // the hotkey again closes it
+  if (S.mode === 'sleep') setMode('idle');
+  stopSpeech();
+  picking = true;
+  setEmotion('thinking', 4); hopT = 1;
+  say(lang === 'id' ? 'Teks yang kamu copy... mau aku apain?' : 'Your copied text... what should I do with it?', { ms: 0, typewriter: false });
+  bubbleEl.classList.add('picking');
+  setIgnore(false);
+  pickTimer = setTimeout(() => closePick(true), 20000);
+});
+pickEl.addEventListener('click', (e) => {
+  const act = e.target.closest('button')?.dataset.act;
+  if (!act || !picking) return;
+  closePick(false);
+  send(act, undefined, () => window.pet.clipRun(act));
+});
+addEventListener('keydown', (e) => { if (picking && e.key === 'Escape') closePick(true); });
 // ---------- screen look: "looking…" state and "Explain more" ----------
 window.pet.onStatus((text) => { if (S.busy) showDots(text); });
 const moreEl = document.getElementById('more');

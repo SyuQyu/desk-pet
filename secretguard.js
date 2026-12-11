@@ -123,6 +123,28 @@ function redact(img, rects) {
   return nativeImage.createFromBitmap(bmp, { width, height });
 }
 
+// ---------- plain text (clipboard.js) ----------
+// The same patterns on text the user copied. Returns what it looks like ('GitHub token', 'private key',
+// 'password', …) or null. A lone word that mixes 3+ kinds of characters is taken for a password.
+function textSecret(text) {
+  const s = String(text || '');
+  if (PRIVATE_KEY.test(s)) return 'private key';
+  // A link's path is not a key (its query string still is checked: "?api_key=…").
+  const lines = s.replace(/\bhttps?:\/\/[^\s?#]+/gi, 'URL').split(/\r?\n/).map((l) => {
+    let x = 0;
+    return { w: l.split(/\s+/).filter(Boolean).map((t) => { const w = [t, x, 0, t.length * 8, 12]; x += (t.length + 1) * 8; return w; }) };
+  });
+  const r = scan(lines, 100000);
+  if (r.refuse) return r.refuse;
+  if (r.hits.length) return r.hits[0].kind === 'named secret' ? 'password or key' : r.hits[0].kind;
+  const one = s.trim();
+  if (!/\s/.test(one) && one.length >= 8 && one.length <= 128 && !/^(https?:|www\.|[\w.+-]+@[\w-]+\.)/i.test(one) && !/[\\/]/.test(one)) {
+    const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(one)).length;
+    if (kinds >= 3) return 'password';
+  }
+  return null;
+}
+
 // ---------- log ----------
 let logFile = null;
 function setDir(dir) { logFile = dir ? path.join(dir, 'data', 'privacy.log') : null; }
@@ -133,4 +155,4 @@ function log(what) {
   try { fs.mkdirSync(path.dirname(logFile), { recursive: true }); fs.appendFileSync(logFile, line + '\n'); } catch {}
 }
 
-module.exports = { windowLooksSecret, scan, redact, setDir, log, SECRET_WINDOWS };
+module.exports = { windowLooksSecret, scan, textSecret, redact, setDir, log, SECRET_WINDOWS };
