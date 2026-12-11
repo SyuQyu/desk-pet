@@ -70,6 +70,10 @@
       background: var(--blossom-deep); border: none; border-radius: 999px; padding: 11px 26px;
     }
     #waQr { display: block; margin: 6px 0 4px; border-radius: 12px; border: 2px solid var(--line); background: #fffaf3; }
+    details.steps { margin: 0 0 16px; font-size: 13px; line-height: 1.55; }
+    details.steps summary { cursor: pointer; font-weight: 700; color: var(--blossom-deep); }
+    details.steps ol { margin: 10px 0 6px; padding-left: 20px; }
+    details.steps li { margin-bottom: 6px; }
     #save:disabled { opacity: .6; cursor: default; }
     /* Memory list */
     #memList { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: #fffaf3; max-height: 260px; overflow-y: auto; }
@@ -224,6 +228,47 @@
   <label class="check"><input type="checkbox" id="waGroups" /><span><span class="lab">Ignore group chats</span></span></label>
   <label><span class="lab">Reply on my behalf without asking</span><input type="text" id="waAuto" placeholder="Contact names, separated by commas (leave empty to always ask)" />
     <span class="hint">Only for people you trust her with. She writes as you.</span></label>
+
+  <h2>Google Calendar &amp; Gmail</h2>
+  <div class="row">
+    <span class="lab">Status <span class="state" id="gStatus">· off</span></span>
+    <span class="inline">
+      <button class="ghost" type="button" id="gConnect">Connect Google</button>
+      <button class="ghost" type="button" id="gDisconnect" hidden>Disconnect</button>
+    </span>
+    <span class="hint">Read-only: she can see your calendar and the sender, subject and preview of unread mail.
+      She can't send, delete or change anything, and no mail is saved on this computer.</span>
+  </div>
+  <label><span class="lab">OAuth client ID <span class="state" data-key="GOOGLE_CLIENT_ID"></span></span>
+    <input type="text" data-env="GOOGLE_CLIENT_ID" autocomplete="off" placeholder="…apps.googleusercontent.com" /></label>
+  <label><span class="lab">OAuth client secret <span class="state" data-key="GOOGLE_CLIENT_SECRET"></span></span>
+    <input type="password" data-env="GOOGLE_CLIENT_SECRET" autocomplete="off" placeholder="Leave empty to keep the saved secret" /></label>
+  <details class="steps">
+    <summary>How to get a client ID (once, about 5 minutes)</summary>
+    <ol>
+      <li>Open the <a data-href="https://console.cloud.google.com/projectcreate">Google Cloud console</a> and create a project, e.g. "Desk Pet".</li>
+      <li>Enable the <a data-href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com">Google Calendar API</a>
+        and the <a data-href="https://console.cloud.google.com/apis/library/gmail.googleapis.com">Gmail API</a> in that project.</li>
+      <li>Go to <a data-href="https://console.cloud.google.com/auth/overview">Google Auth Platform</a> → Get started. App name "Desk Pet",
+        your email as support and contact email, Audience <b>External</b>, then Create.</li>
+      <li>Audience → Test users → Add users → your Gmail address → Save.</li>
+      <li><a data-href="https://console.cloud.google.com/auth/clients">Clients</a> → Create client → Application type <b>Desktop app</b>
+        → Create. Copy the client ID and client secret into the two fields above.</li>
+      <li>Click <b>Connect Google</b>, pick your account, then "Continue" on the "Google hasn't verified this app" screen
+        (it's your own app) and allow both permissions.</li>
+    </ol>
+    <span class="hint">While the app is in "Testing", Google ends the login after 7 days and she'll ask you to reconnect.
+      Audience → Publish app stops that; you'll still see the unverified-app screen once.</span>
+  </details>
+  <label class="check"><input type="checkbox" id="gPrivacy" /><span><span class="lab">Keep private mail private</span>
+    <span class="hint">Mail that looks like codes, passwords, banking, payments, health or ID documents is skipped:
+      she only says how many were hidden, and its content never goes to the AI. Numbers, emails and links in other
+      mail are masked.</span></span></label>
+  <label><span class="lab">Also hide mail with</span><input type="text" id="gHide" placeholder="Senders, lists or words, separated by commas, e.g. eesel.app, kontrak" />
+    <span class="hint">Checked against sender, recipient, mailing list, subject and preview. Works even with the filter above off.</span></label>
+  <label class="check"><input type="checkbox" id="gRemind" /><span><span class="lab">Remind me before meetings</span>
+    <span class="hint">She speaks up before each timed event in your calendar (all-day events are skipped).</span></span></label>
+  <label><span class="lab">Minutes before</span><input type="number" id="gRemindMin" min="1" max="60" step="1" /></label>
 
   <h2>AI</h2>
   <div class="two">

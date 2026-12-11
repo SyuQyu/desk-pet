@@ -9,6 +9,7 @@ const os = require('os');
 const wa = require('./whatsapp');
 const habits = require('./habits');
 const screenLook = require('./screen');
+const google = require('./google');
 
 // Apps launched by name: either a Windows "start" target (App Paths / URI) or an exe name for closing.
 const APPS = {
@@ -227,6 +228,17 @@ const TOOLS = {
       ctx.lastLook = r;
       return r.text;
     },
+  },
+  // ---------- Google (read-only; see google.js) ----------
+  calendar_upcoming: {
+    description: 'Read the user\'s Google Calendar events. Use for "besok ada meeting apa?", "jadwal hari ini", "what\'s on Friday".',
+    params: { when: { type: 'string', description: 'today, tomorrow, week, or a date as YYYY-MM-DD (resolve weekday names to a date yourself)' } },
+    async run({ when }) { return google.calendarUpcoming(when); },
+  },
+  gmail_unread_summary: {
+    description: 'Summarize the newest unread, important Gmail messages (sender, subject, short snippet). Use for "ada email penting?".',
+    params: {},
+    async run() { return google.gmailUnreadSummary(); },
   },
   close_app: {
     description: 'Close (quit) a running application. Unsaved work may be lost, so the user is asked first.',

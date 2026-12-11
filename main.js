@@ -15,6 +15,7 @@ const actions = require('./actions');
 const briefing = require('./briefing');
 const focus = require('./focus');
 const screenLook = require('./screen');
+const google = require('./google');
 
 // Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
 // (the install folder is read-only). From source: everything stays in the project folder.
@@ -57,6 +58,7 @@ function applyAutoStart() {
 const ENV_FILE = path.join(USER_DIR, '.env');
 const KEY_NAMES = ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'FISH_API_KEY'];
 KEY_NAMES.push('MONID_API_KEY'); // TikTok lookups (tiktok.js)
+KEY_NAMES.push('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'); // Google Calendar + Gmail (google.js)
 
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); return; }
@@ -104,6 +106,7 @@ ipcMain.handle('settings-save', (_e, patch, keys) => {
   Object.assign(config, saved);
   brain.init(active(), USER_DIR);
   voice.init(active());
+  googleReminders();
   applyAutoStart();
   buildTrayMenu();
   if (win && !win.isDestroyed()) win.webContents.reload();
@@ -124,7 +127,7 @@ ipcMain.handle('memory-list', () => memory.list());
 ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('settings-open-link', (_e, url) => {
-  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai)\//.test(url)) shell.openExternal(url);
+  if (/^https:\/\/(fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com)\//.test(url)) shell.openExternal(url);
 });
 
 function createWindow() {
@@ -466,6 +469,33 @@ async function waHandle(chatId, p) {
     catch (e) { win?.webContents.send('wa-say', `Gagal kirim: ${e.message}`); }
   }
 }
+// ---------- Google Calendar + Gmail (read-only, google.js) ----------
+const googleCfg = () => ({ reminders: true, remindMinutes: 10, mailPrivacy: true, mailHide: [], ...(config.google || {}) });
+function googleStatus(s) {
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('google-state', s);
+}
+// A reminder due while the pet page is (re)loading waits for it, or it would be lost.
+function googleRemind(text) {
+  if (win && !win.isDestroyed() && win.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(() => actionCtx.remind(text), 2000));
+  else actionCtx.remind(text);
+}
+function googleReminders() {
+  const c = googleCfg();
+  google.configure(c); // mail privacy filter
+  if (c.reminders && google.isConnected() && (!process.env.PET_SELFTEST || process.env.PET_SELFTEST_REMIND)) google.startReminders(googleRemind, { leadMin: c.remindMinutes });
+  else google.stopReminders();
+}
+ipcMain.handle('google-state', () => google.getState());
+ipcMain.handle('google-connect', async (_e, keys) => {
+  if (keys) writeEnvKeys(keys); // client ID/secret typed but not saved yet
+  try { await google.connect((url) => shell.openExternal(url)); googleReminders(); }
+  catch (err) { return { ...google.getState(), error: err.message }; }
+  return google.getState();
+});
+ipcMain.handle('google-disconnect', async () => { const s = await google.disconnect(); googleReminders(); return s; });
+// The morning briefing (briefing.js) reads today's calendar from here.
+briefing.registerSection('calendar', google.briefingSection);
+
 function waStart() { return wa.start(USER_DIR, { status: waStatus, message: waIncoming }); }
 
 ipcMain.handle('wa-state', () => wa.getState());
@@ -561,6 +591,8 @@ app.whenReady().then(() => {
   if (!process.env.PET_SELFTEST) startHabits();
   briefing.init({ getConfig: active, userDir: USER_DIR, brain, whatsapp: wa });
   screenLook.init(() => config);
+  google.init(USER_DIR, { stateChanged: googleStatus });
+  googleReminders();
   // Allow the microphone for our own page only.
   const { session } = require('electron');
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && wc === win?.webContents));
@@ -623,5 +655,5 @@ app.whenReady().then(() => {
     }, Number(process.env.PET_SELFTEST_MS || 4000));
   }
 });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
+app.on('will-quit', () => { google.stopReminders(); globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
 app.on('window-all-closed', () => { clearInterval(cursorTimer); app.quit(); });

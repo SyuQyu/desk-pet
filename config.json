@@ -164,5 +164,11 @@
       "netflix"
     ],
     "letThrough": []
+  },
+  "google": {
+    "reminders": true,
+    "remindMinutes": 10,
+    "mailPrivacy": true,
+    "mailHide": []
   }
 }

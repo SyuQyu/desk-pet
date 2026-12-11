@@ -29,7 +29,7 @@ function systemPrompt(userText) {
     '(casual Indonesian like "aku/kamu" when they write Indonesian; mixing is fine if they mix).',
     'Keep replies short: 1-3 sentences, they appear in a small speech bubble. No markdown, no emoji spam.',
     'You can control the PC with your tools (open apps, websites, folders, search, media keys, timers, focus/pomodoro mode,',
-    'close apps, lock, power). When the user asks for one of those, call the tool; never pretend you did',
+    'close apps, lock, power, read Google Calendar and Gmail when connected). When the user asks for one of those, call the tool; never pretend you did',
     'something you did not. For anything else (files, typing, installing, settings) say you cannot do it yet.',
     `Start EVERY reply with exactly one emotion tag from: ${EMOTIONS.map((e) => `[${e}]`).join(' ')}.`,
     `Current local time: ${new Date().toLocaleString()}.`,
@@ -132,6 +132,8 @@ async function streamModel(model, messages, key, onDelta, signal) {
 const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal|fokus|focus|pomodoro)\b/i;
 
 const TIKTOK_HINT = /\b(tiktok|fyp|viral|video\w*|rangkum\w*|ringkas\w*|summari[sz]e|komen\w*|comments?|profil\w*|profile)\b/i;
+// Calendar / mail questions also need the tool model (google.js).
+const GOOGLE_HINT = /\b(meeting|rapat|jadwal|agenda|acara|kalender|calendar|schedule|event|email|e-mail|mail|gmail|inbox|surel)\b/i;
 
 const DONE_LINES = {
   ok: ['Hmph. Done. {r}', 'There. {r} Not that I did it for you.', 'Fine, fine. {r}'],
@@ -206,7 +208,7 @@ async function chatTurn(userText, ctx, stream) {
     { role: 'user', content: userText },
   ];
   // 2) Sounds like a PC task → tool-calling model, up to 3 rounds of tool use.
-  if (cfg.ai.toolModel && (ACTION_HINT.test(userText) || TIKTOK_HINT.test(userText))) {
+  if (cfg.ai.toolModel && (ACTION_HINT.test(userText) || TIKTOK_HINT.test(userText) || GOOGLE_HINT.test(userText))) {
     try {
       const msgs = [...messages];
       if (TIKTOK_HINT.test(userText)) msgs.splice(-1, 0, { role: 'system', content: 'For anything about TikTok videos, comments or accounts, call the tiktok_* tools; never make up TikTok numbers, comments or profiles. "Nomor 2" / "the second one" means result #2 of the last tiktok_search.' });

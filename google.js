@@ -1,0 +1,338 @@
+// Google Calendar + Gmail, read-only. OAuth 2.0 for desktop apps: the user's own OAuth client
+// (Desktop app type), PKCE, redirect to a one-shot loopback server on 127.0.0.1. The token is kept in
+// USER_DIR/data/google-token.json and refreshed automatically. Mail bodies are never stored.
+const http = require('http');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const SCOPES = [
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/gmail.readonly',
+];
+const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
+const CAL = 'https://www.googleapis.com/calendar/v3';
+const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
+
+let tokenFile = null;
+let token = null;          // { access_token, refresh_token, expires_at, email }
+let state = { status: 'off' }; // off | no-client | waiting | connected | expired | error
+let onState = () => {};
+let pendingLogin = null;   // { server, timer }
+
+const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const client = () => ({ id: (process.env.GOOGLE_CLIENT_ID || '').trim(), secret: (process.env.GOOGLE_CLIENT_SECRET || '').trim() });
+
+function setState(s) { state = s; onState(getState()); }
+function getState() {
+  if (!client().id) return { status: 'no-client' };
+  return { ...state, email: token?.email };
+}
+
+function init(userDir, { stateChanged } = {}) {
+  tokenFile = path.join(userDir, 'data', 'google-token.json');
+  if (stateChanged) onState = stateChanged;
+  try { token = JSON.parse(fs.readFileSync(tokenFile, 'utf8')); } catch { token = null; }
+  state = { status: token?.refresh_token ? 'connected' : 'off' };
+}
+const isConnected = () => !!token?.refresh_token;
+
+function saveToken() {
+  fs.mkdirSync(path.dirname(tokenFile), { recursive: true });
+  fs.writeFileSync(tokenFile, JSON.stringify(token, null, 1), { mode: 0o600 });
+}
+
+async function tokenRequest(params) {
+  const { id, secret } = client();
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: id, ...(secret ? { client_secret: secret } : {}), ...params }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(json.error_description || json.error || `HTTP ${res.status}`); e.code = json.error; throw e; }
+  return json;
+}
+
+const PAGE = (title, body) => `<!doctype html><meta charset="utf-8"><title>${title}</title>
+<body style="font-family:'Zen Maru Gothic','Segoe UI',sans-serif;background:#fbf5ec;color:#3b2a46;display:grid;place-items:center;height:90vh">
+<div style="max-width:420px;text-align:center"><h1 style="font-size:22px">${title}</h1><p style="color:#6a5677;line-height:1.6">${body}</p></div>`;
+
+// Opens Google's consent page in the browser; resolves when the user has finished (or gave up).
+function connect(openBrowser) {
+  const { id } = client();
+  if (!id) return Promise.reject(new Error('Paste your Google OAuth client ID and secret first.'));
+  cancelLogin();
+  const verifier = b64url(crypto.randomBytes(48));
+  const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+  const nonce = b64url(crypto.randomBytes(16));
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(async (req, res) => {
+      const u = new URL(req.url, 'http://127.0.0.1');
+      if (u.pathname !== '/') { res.writeHead(404).end(); return; }
+      const finish = (ok, title, body) => {
+        res.writeHead(ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8' }).end(PAGE(title, body));
+        cancelLogin();
+      };
+      if (u.searchParams.get('state') !== nonce) { finish(false, 'Hmm, that link is stale', 'Start again from Desk Pet settings.'); return; }
+      if (u.searchParams.get('error')) {
+        finish(false, 'Not connected', 'Google said: ' + u.searchParams.get('error').replace(/[<>&]/g, '') + '. You can close this tab.');
+        setState({ status: 'off', error: u.searchParams.get('error') });
+        reject(new Error(u.searchParams.get('error'))); return;
+      }
+      try {
+        const t = await tokenRequest({ grant_type: 'authorization_code', code: u.searchParams.get('code') || '', code_verifier: verifier, redirect_uri: redirect });
+        const granted = String(t.scope || '').split(' ');
+        token = { access_token: t.access_token, refresh_token: t.refresh_token, expires_at: Date.now() + (t.expires_in - 60) * 1000, scope: t.scope };
+        if (!token.refresh_token) throw new Error('Google sent no refresh token. Disconnect and try again.');
+        saveToken();
+        try { token.email = (await api(`${GMAIL}/profile`)).emailAddress; saveToken(); } catch {}
+        const missing = SCOPES.filter((s) => !granted.includes(s)).map((s) => s.split('/').pop());
+        finish(true, 'Connected!', `Desk Pet can now read your calendar and inbox${missing.length ? ` (not granted: ${missing.join(', ')})` : ''}. You can close this tab.`);
+        setState({ status: 'connected', missing });
+        resolve(getState());
+      } catch (err) {
+        finish(false, 'Not connected', String(err.message).replace(/[<>&]/g, ''));
+        setState({ status: 'error', error: err.message });
+        reject(err);
+      }
+    });
+    let redirect;
+    server.listen(0, '127.0.0.1', () => {
+      redirect = `http://127.0.0.1:${server.address().port}`;
+      const url = `${AUTH_URL}?${new URLSearchParams({
+        client_id: id, redirect_uri: redirect, response_type: 'code', scope: SCOPES.join(' '),
+        code_challenge: challenge, code_challenge_method: 'S256', state: nonce,
+        access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true',
+      })}`;
+      setState({ status: 'waiting' });
+      openBrowser(url);
+    });
+    const timer = setTimeout(() => {
+      cancelLogin();
+      setState({ status: isConnected() ? 'connected' : 'off', error: 'timed out' });
+      reject(new Error('Login timed out.'));
+    }, 5 * 60000);
+    pendingLogin = { server, timer };
+  });
+}
+function cancelLogin() {
+  if (!pendingLogin) return;
+  clearTimeout(pendingLogin.timer);
+  pendingLogin.server.close();
+  pendingLogin = null;
+}
+
+async function disconnect() {
+  cancelLogin();
+  const t = token?.refresh_token || token?.access_token;
+  token = null;
+  try { fs.unlinkSync(tokenFile); } catch {}
+  if (t) await fetch(`${REVOKE_URL}?token=${encodeURIComponent(t)}`, { method: 'POST', signal: AbortSignal.timeout(10000) }).catch(() => {});
+  setState({ status: 'off' });
+  return getState();
+}
+
+async function accessToken() {
+  if (!isConnected()) throw new Error('Google is not connected. Connect it in Settings → Google.');
+  if (token.access_token && Date.now() < token.expires_at) return token.access_token;
+  try {
+    const t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: token.refresh_token });
+    token.access_token = t.access_token;
+    token.expires_at = Date.now() + (t.expires_in - 60) * 1000;
+    if (t.refresh_token) token.refresh_token = t.refresh_token;
+    saveToken();
+    return token.access_token;
+  } catch (err) {
+    if (err.code === 'invalid_grant') { // revoked, or a 7-day "Testing" token ran out
+      token = null; try { fs.unlinkSync(tokenFile); } catch {}
+      setState({ status: 'expired' });
+      throw new Error('The Google login expired. Reconnect it in Settings → Google.');
+    }
+    throw err;
+  }
+}
+
+async function api(url) {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${await accessToken()}` }, signal: AbortSignal.timeout(20000) });
+  if (res.status === 401) { token.expires_at = 0; return api(url); }
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error?.message || `HTTP ${res.status}`);
+  return json;
+}
+
+// ---------- calendar ----------
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+// "today" | "tomorrow" | "week" | "YYYY-MM-DD" → [from, to)
+function range(when) {
+  const w = String(when || 'today').toLowerCase().trim();
+  const today = startOfDay(new Date());
+  if (/^(tomorrow|besok)$/.test(w)) return [addDays(today, 1), addDays(today, 2)];
+  if (/^(week|minggu ini|this week)$/.test(w)) return [new Date(), addDays(today, 7)];
+  if (/^(next|upcoming|soon|nanti)$/.test(w)) return [new Date(), addDays(today, 2)];
+  const m = w.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) { const d = new Date(+m[1], +m[2] - 1, +m[3]); return [d, addDays(d, 1)]; }
+  return [today, addDays(today, 1)];
+}
+
+// Events from every calendar the user has ticked in Google Calendar, sorted by start.
+async function events(from, to) {
+  const cals = (await api(`${CAL}/users/me/calendarList?minAccessRole=reader&maxResults=50`)).items || [];
+  const shown = cals.filter((c) => c.selected || c.primary).slice(0, 15);
+  const all = [];
+  await Promise.all(shown.map(async (c) => {
+    const q = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '50' });
+    try {
+      const r = await api(`${CAL}/calendars/${encodeURIComponent(c.id)}/events?${q}`);
+      for (const e of r.items || []) {
+        if (e.status === 'cancelled') continue;
+        const me = (e.attendees || []).find((a) => a.self);
+        if (me?.responseStatus === 'declined') continue;
+        all.push({
+          id: `${c.id}:${e.id}`, title: e.summary || '(no title)', allDay: !e.start?.dateTime,
+          start: new Date(e.start?.dateTime || `${e.start?.date}T00:00:00`), end: new Date(e.end?.dateTime || `${e.end?.date}T00:00:00`),
+          location: (e.location || '').replace(/https?:\/\/\S+/gi, (u) => (/zoom\./i.test(u) ? 'Zoom' : /teams\./i.test(u) ? 'Teams' : 'link')), meet: e.hangoutLink || '', calendar: c.primary ? '' : (c.summaryOverride || c.summary || ''),
+        });
+      }
+    } catch (err) { console.error('[google] calendar', c.summary, err.message); }
+  }));
+  return all.sort((a, b) => a.start - b.start);
+}
+
+const hhmm = (d) => d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false });
+const dayLabel = (d) => d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+function describe(e, withDay) {
+  const when = e.allDay ? 'all day' : `${hhmm(e.start)}–${hhmm(e.end)}`;
+  return `${withDay ? `${dayLabel(e.start)} ` : ''}${when} ${e.title}${e.location ? ` @ ${e.location}` : ''}${e.meet ? ' (Google Meet)' : ''}${e.calendar ? ` [${e.calendar}]` : ''}`;
+}
+
+async function calendarUpcoming(when) {
+  const [from, to] = range(when);
+  const list = await events(from, to);
+  const multiDay = to - from > 86400000 + 1000;
+  const label = multiDay ? `${dayLabel(from)} – ${dayLabel(addDays(to, -1))}` : dayLabel(from);
+  if (!list.length) return `No events on ${label}.`;
+  return `${label}:\n${list.slice(0, 20).map((e) => `- ${describe(e, multiDay)}`).join('\n')}`;
+}
+
+// ---------- privacy ----------
+// Mail that looks private never leaves this PC (it isn't passed to the AI): codes, passwords, banking,
+// payments, health, ID documents. The rest has numbers, emails, phone numbers and links masked.
+let privacy = { enabled: true, hide: [] };
+function configure(opts = {}) {
+  privacy = { enabled: opts.mailPrivacy !== false, hide: (opts.mailHide || []).map((w) => String(w).toLowerCase().trim()).filter(Boolean) };
+}
+const PRIVATE_WORDS = new RegExp([
+  '\\botp\\b', 'one[- ]time', 'verification code', 'security code', 'kode (?:verifikasi|keamanan|otp|akses)', 'kode \\d', 'passcode',
+  'password', 'kata sandi', 'sandi', '\\breset', '\\b2fa\\b', 'two[- ]factor', 'sign[- ]in attempt', 'new sign[- ]in', 'login (?:attempt|alert|baru)',
+  'security alert', 'peringatan keamanan', '\\bpin\\b', '\\bcvv\\b', 'rekening', 'saldo', 'mutasi', 'transfer', 'transaksi', 'transaction',
+  'e-?statement', 'tagihan', 'billing statement', 'credit card', 'kartu kredit', 'virtual account', 'pinjaman', '\\bloans?\\b', 'paylater',
+  'hasil (?:lab|tes|pemeriksaan)', 'lab result', 'medical', 'rekam medis', 'diagnos', 'resep dokter', 'bpjs',
+  '\\bktp\\b', '\\bnik\\b', 'npwp', 'paspor', 'passport', 'slip gaji', 'payslip', 'salary',
+].join('|'), 'i');
+const PRIVATE_SENDERS = /\b(bca|klikbca|mandiri|livin|bni|bri|brimo|cimb|danamon|permata|jenius|btpn|seabank|bank|blu|jago|ocbc|uob|hsbc|citibank|dbs|maybank|ovo|gopay|dana|shopeepay|linkaja|flip|paypal|wise|stripe|xendit|midtrans|kredivo|akulaku|bibit|ajaib|pluang|stockbit|indodax|tokocrypto|binance|bpjs|halodoc|alodokter|accounts\.google|no-?reply@accounts|security|verify|verification)\b/i;
+// `extra` = To and List-Id headers, so a whole mailing list or work address can be hidden (e.g. eesel.app).
+function isPrivate(from, subject, snippet, extra = '') {
+  const all = `${from} ${extra} ${subject} ${snippet}`.toLowerCase();
+  if (privacy.hide.some((w) => all.includes(w))) return true; // the user's own list applies even with the filter off
+  if (!privacy.enabled) return false;
+  return PRIVATE_SENDERS.test(from) || PRIVATE_WORDS.test(`${subject} ${snippet}`);
+}
+const mask = (t) => (!privacy.enabled ? t : t
+  .replace(/https?:\/\/\S+/gi, '[link]')
+  .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]')
+  .replace(/\+?\d[\d\s.-]{6,}\d/g, '[number]')
+  .replace(/\b\d{4,}\b/g, '[number]'));
+
+// ---------- gmail ----------
+const header = (m, name) => (m.payload?.headers || []).find((h) => h.name.toLowerCase() === name)?.value || '';
+const senderName = (from) => (from.match(/^"?([^"<]+?)"?\s*</) || [null, from])[1].trim();
+
+// Newest unread inbox mail, important first. Only sender, subject and Gmail's short snippet are read;
+// private-looking mail is counted but its content is dropped here.
+async function gmailUnread(max = 6) {
+  const take = async (q) => (await api(`${GMAIL}/messages?${new URLSearchParams({ q, maxResults: String(max * 2) })}`)).messages || [];
+  let ids = await take('is:unread in:inbox is:important');
+  let important = true;
+  if (!ids.length) { ids = await take('is:unread in:inbox category:primary'); important = false; }
+  const count = (await api(`${GMAIL}/labels/INBOX`)).messagesUnread ?? null;
+  const msgs = await Promise.all(ids.map((m) => api(`${GMAIL}/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=To&metadataHeaders=List-Id`)));
+  let hidden = 0;
+  const items = [];
+  for (const m of msgs) {
+    const fromRaw = header(m, 'from'), subject = header(m, 'subject') || '(no subject)';
+    const snippet = (m.snippet || '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    if (isPrivate(fromRaw, subject, snippet, `${header(m, 'to')} ${header(m, 'list-id')}`)) { hidden++; continue; }
+    if (items.length < max) items.push({ from: senderName(fromRaw), subject: mask(subject), snippet: mask(snippet).slice(0, 140), date: new Date(Number(m.internalDate)) });
+  }
+  return { count, important, hidden, items };
+}
+
+async function gmailUnreadSummary() {
+  const r = await gmailUnread();
+  const hid = r.hidden ? ` ${r.hidden} private-looking email${r.hidden === 1 ? ' was' : 's were'} skipped for privacy (codes, banking, health…); the user can read those in Gmail.` : '';
+  if (!r.items.length) return `Inbox: ${r.count ? `${r.count} unread, nothing important to read out.` : 'no unread mail.'}${hid}`;
+  return `${r.count ?? r.items.length} unread in inbox. Newest ${r.important ? 'important' : 'Primary'} ones:\n` +
+    r.items.map((m) => `- ${m.from}: "${m.subject}" — ${m.snippet}`).join('\n') + (hid ? `\n${hid.trim()}` : '');
+}
+
+// ---------- reminders ----------
+let pollTimer = null;
+const scheduled = new Map(); // event id + start → timeout
+const fired = new Set();
+
+function startReminders(remind, { leadMin = 10, everyMin = 5 } = {}) {
+  stopReminders();
+  const poll = async () => {
+    if (!isConnected()) return;
+    try {
+      const now = Date.now();
+      const list = await events(new Date(now - 60000), new Date(now + (leadMin + everyMin + 2) * 60000));
+      for (const e of list) {
+        if (e.allDay) continue;
+        const key = `${e.id}@${e.start.getTime()}`;
+        if (fired.has(key) || scheduled.has(key)) continue;
+        const at = e.start.getTime() - leadMin * 60000;
+        if (e.start.getTime() < now) continue; // already started
+        scheduled.set(key, setTimeout(() => {
+          scheduled.delete(key); fired.add(key);
+          console.log('[google] reminder:', e.title);
+          const mins = Math.max(1, Math.round((e.start.getTime() - Date.now()) / 60000));
+          remind(`${mins} menit lagi ada "${e.title}" jam ${hhmm(e.start)}${e.location ? ` di ${e.location}` : ''}${e.meet ? ', link Meet-nya di kalender' : ''}.`);
+        }, Math.max(0, at - now)));
+      }
+    } catch (err) { console.error('[google] reminders', err.message); }
+  };
+  poll();
+  pollTimer = setInterval(poll, everyMin * 60000);
+}
+function stopReminders() {
+  clearInterval(pollTimer); pollTimer = null;
+  scheduled.forEach((t) => clearTimeout(t)); scheduled.clear();
+}
+
+// Section for the morning briefing (briefing.js registerSection): { text, en, id } or null when not connected.
+async function briefingSection() {
+  if (!isConnected()) return null;
+  const [from, to] = range('today');
+  const list = (await events(from, to)).filter((e) => e.allDay || e.end > new Date());
+  if (!list.length) return { text: 'Google Calendar: nothing scheduled today.', en: 'Your calendar is empty today.', id: 'Kalender kamu kosong hari ini.' };
+  const short = list.slice(0, 5).map((e) => (e.allDay ? e.title : `${hhmm(e.start)} ${e.title}`)).join('; ');
+  const more = list.length > 5 ? ` (+${list.length - 5})` : '';
+  return {
+    text: `Today's Google Calendar: ${list.map((e) => describe(e)).join('; ')}.`,
+    en: `${list.length} thing${list.length === 1 ? '' : 's'} on your calendar today: ${short}${more}.`,
+    id: `Hari ini ada ${list.length} acara: ${short}${more}.`,
+  };
+}
+
+module.exports = {
+  init, configure, isPrivate, getState, isConnected, connect, disconnect,
+  calendarUpcoming, gmailUnreadSummary, gmailUnread, events, range,
+  startReminders, stopReminders, briefingSection,
+};
