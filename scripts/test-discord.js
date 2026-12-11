@@ -148,4 +148,6 @@ test('"hapus ss tadi" deletes her own messages; WhatsApp deletes are left to the
   assert.deepStrictEqual(deleteRequest('hapus 3 pesanmu'), { shots: false, n: 3 });
   assert.strictEqual(deleteRequest('hapus pesan terakhir aku ke Budi di WA'), null);
   assert.strictEqual(deleteRequest('halo hana'), null);
+  for (const t of ['delete chat discord dengan kamu', 'hapus chat kita', 'bersihin dm ini', 'hapus semua pesanmu']) assert.strictEqual(deleteRequest(t)?.all, true, t);
+  assert.strictEqual(deleteRequest('hapus obrolan sama Deyyy'), null); // a WhatsApp chat: the AI handles it
 });

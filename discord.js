@@ -155,29 +155,41 @@ async function handleReaction(reaction, user) {
 
 // "hapus ss tadi", "hapus pesanmu barusan", "hapus 3 pesanmu", "delete your last message": her own messages in
 // this DM (not WhatsApp: anything that names WA or "ke <someone>" goes to the AI as usual). Null if not one.
-const OWN_DELETE = /^\W*(hapus|hapusin|delete|del|remove)\b/i;
+const OWN_DELETE = /^\W*(hapus|hapusin|delete|del|remove|bersihin|bersihkan|clear)\b/i;
 function deleteRequest(text) {
   const t = String(text || '');
   if (!OWN_DELETE.test(t) || /\b(wa|whatsapp|ke|to|grup|group)\b/i.test(t)) return null;
+  // "hapus chat discord sama kamu", "delete chat kita", "bersihin dm ini", "hapus semua pesanmu": everything of hers.
+  if (/\b(discord|dm)\b|\b(chat|obrolan|percakapan|pesan)\s*(kita|ini|di ?sini)\b|\b(dengan|sama|with)\s+(kamu|you|hana|ren)\b|\bsemua\s+(pesan|chat)(mu| kamu)\b|\ball (your|of your) messages\b/i.test(t)) return { all: true, shots: false, n: 1000 };
   const shots = /\b(ss|screenshot|screen ?shot|gambar|foto|picture|image)\b/i.test(t);
   const hers = /\b(pesan|chat|message|balasan|reply)(mu| kamu| (barusan|tadi|terakhir|di ?sini))|\b(your|kamu)\b|\b(barusan|tadi)\b/i.test(t);
   if (!shots && !hers) return null;
   const n = Math.max(1, Math.min(20, Number((t.match(/\b(\d{1,2})\b/) || [])[1]) || (/\b(semua|all)\b/i.test(t) ? 20 : 1)));
   return { shots, n };
 }
-async function deleteOwn(ch, { shots, n }) {
-  const recent = await ch.messages.fetch({ limit: 50 });
-  const mine = [...recent.values()].filter((m) => m.author.id === client.user.id && (!shots || m.attachments.size > 0)).slice(0, n);
-  for (const m of mine) await m.delete().catch(() => {});
-  return mine.length;
+async function deleteOwn(ch, { shots, n, all }) {
+  const mine = [];
+  let before;
+  // Newest first, 100 at a time; the whole DM when all (her messages only: Discord won't let a bot delete yours).
+  for (let page = 0; page < (all ? 50 : 1); page++) {
+    const batch = await ch.messages.fetch({ limit: all ? 100 : 50, ...(before ? { before } : {}) });
+    if (!batch.size) break;
+    for (const m of batch.values()) if (m.author.id === client.user.id && (!shots || m.attachments.size > 0)) mine.push(m);
+    before = batch.last().id;
+    if (!all && mine.length >= n) break;
+  }
+  const pick = mine.slice(0, n);
+  for (const m of pick) await m.delete().catch(() => {});
+  return pick.length;
 }
 
 async function answer(msg, c) {
   const ch = msg.channel;
   const del = deleteRequest(msg.content);
   if (del) {
+    if (del.all && !(await ask(ch, 'Hapus SEMUA pesanku di DM ini (gambar dan QR juga)? Pesan kamu gak bisa aku hapus, itu aturan Discord. Kalau mau bersih total, abis ini kamu tinggal Close DM.', CONFIRM_MS))) return;
     const n = await deleteOwn(ch, del);
-    const note = await ch.send(n ? `🗑️ Udah aku hapus ${n} ${del.shots ? 'gambar' : 'pesan'}.` : 'Gak ada yang bisa aku hapus.');
+    const note = await ch.send(n ? `🗑️ Udah aku hapus ${n} ${del.shots ? 'gambar' : 'pesan'}${del.all ? ' (semua pesanku di sini)' : ''}.` : 'Gak ada yang bisa aku hapus.');
     setTimeout(() => note.delete().catch(() => {}), 8000);
     return;
   }
