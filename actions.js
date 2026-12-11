@@ -8,6 +8,7 @@ const path = require('path');
 const os = require('os');
 const wa = require('./whatsapp');
 const habits = require('./habits');
+const screenLook = require('./screen');
 
 // Apps launched by name: either a Windows "start" target (App Paths / URI) or an exe name for closing.
 const APPS = {
@@ -213,6 +214,19 @@ const TOOLS = {
     description: "Give the user their daily briefing: date, weather, today's reminders, calendar, unread WhatsApp. Use for \"what's my day\", \"briefing dong\".",
     params: {},
     async run() { const r = await require('./briefing').run(); return `Briefing (tell the user this): ${r.text}`; },
+  },
+  look_at_screen: {
+    description: 'Look at the user\'s screen and answer a question about it (an error message, a page to summarize, "what am I looking at"). Only when the user explicitly asks you to look at or read something on their screen; never on your own.',
+    params: {
+      question: { type: 'string', description: 'The user\'s question about what is on screen' },
+      scope: { type: 'string', enum: ['window', 'screen'], description: 'window = the window they are using (default); screen = the whole display, only if they ask' },
+    },
+    optional: ['scope'],
+    async run({ question, scope }, ctx) {
+      const r = await screenLook.look({ question, scope }, ctx);
+      ctx.lastLook = r;
+      return r.text;
+    },
   },
   close_app: {
     description: 'Close (quit) a running application. Unsaved work may be lost, so the user is asked first.',

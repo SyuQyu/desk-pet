@@ -554,7 +554,7 @@ function setIgnore(v) { if (v !== ignoring) { ignoring = v; window.pet.setIgnore
 window.pet.onCursor((c) => {
   cursor.x = c.x; cursor.y = c.y; cursor.idle = c.idle;
   if (dragging || S.chatOpen || asking) return;
-  overPet = alphaAt(c.x, c.y) > 10;
+  overPet = alphaAt(c.x, c.y) > 10 || overMore(c.x, c.y);
   setIgnore(!overPet);
 });
 
@@ -610,7 +610,7 @@ function scrollBubble() { textEl.scrollTop = textEl.scrollHeight; textEl.classLi
 function showBubble(thinking = false) {
   clearTimeout(bubbleTimer);
   bubbleEl.classList.toggle('thinking', thinking);
-  bubbleEl.classList.remove('dots', 'listening');
+  bubbleEl.classList.remove('dots', 'listening', 'has-more', 'long');
   bubbleEl.classList.add('show');
 }
 function holdBubble(ms) {
@@ -709,6 +709,8 @@ async function send(text, lang) {
     }
     if (!r.streamed || v !== u) v.feed(`[${r.emotion || 'neutral'}] ${r.text}`); // tool turns, quick commands, fallback
     await v.finish();
+    if (r.more) offerMore(r.more);
+    else if (r.action === 'look_at_screen' && r.text.length > 160) bubbleEl.classList.add('long');
   } catch (err) {
     if (chatId === id || utter === u) { u.cancel(); setEmotion('sad', 5); say(String(err)); }
   } finally {
@@ -742,6 +744,29 @@ askEl.addEventListener('click', (e) => {
   if (e.target.id === 'ask-no') answer(false);
 });
 addEventListener('keydown', (e) => { if (asking && e.key === 'Escape') answer(false); });
+// ---------- screen look: "looking…" state and "Explain more" ----------
+window.pet.onStatus((text) => { if (S.busy) showDots(text); });
+const moreEl = document.getElementById('more');
+let moreText = null;
+function offerMore(text) {
+  moreText = text;
+  bubbleEl.classList.add('has-more');
+  clearTimeout(bubbleTimer); // keep the bubble up while the button is there
+  bubbleTimer = setTimeout(() => { bubbleEl.classList.remove('show', 'has-more'); moreText = null; }, S.chatOpen ? 120000 : 25000);
+}
+function overMore(x, y) {
+  if (bubbleEl.classList.contains('long')) { const b = bubbleEl.getBoundingClientRect(); return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom; }
+  if (!bubbleEl.classList.contains('has-more')) return false;
+  const r = moreEl.getBoundingClientRect();
+  return x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4;
+}
+moreEl.addEventListener('click', () => {
+  if (!moreText) return;
+  const t = moreText; moreText = null;
+  setEmotion('thinking', 6);
+  say(t, { ms: S.chatOpen ? 0 : 4000 + t.length * 60, typewriter: true });
+  bubbleEl.classList.add('long'); // taller, scrollable
+});
 window.pet.onWaSay((text) => { setEmotion('happy', 4); if (S.speak) speak(text).catch(() => {}); else say(text); });
 window.pet.onRemind(async (text) => {
   if (S.mode === 'sleep') setMode('idle');

@@ -222,7 +222,9 @@
     <label><span class="lab">Chat model</span><input type="text" id="chatModel" /></label>
     <label><span class="lab">PC-control model</span><input type="text" id="toolModel" /></label>
   </div>
-  <span class="hint">OpenRouter model IDs. The chat model gives her personality; the PC-control model needs tool support.</span>
+  <label><span class="lab">Screen-reading model</span><input type="text" id="visionModel" placeholder="google/gemini-2.5-flash-lite" /></label>
+  <span class="hint">OpenRouter model IDs. The chat model gives her personality; the PC-control model needs tool support;
+    the screen-reading model must take images. It's only used when you ask her to look at your screen.</span>
 
   <h2>Keys</h2>
   <label><span class="lab">OpenRouter <span class="state" data-key="OPENROUTER_API_KEY"></span></span>

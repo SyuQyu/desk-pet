@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const actions = require('./actions');
 const memory = require('./memory');
+const screenLook = require('./screen');
 
 const EMOTIONS = ['happy', 'annoyed', 'shy', 'sad', 'surprised', 'thinking', 'neutral'];
 const MAX_HISTORY = 24; // messages kept for context
@@ -164,7 +165,7 @@ function remember(userText, reply) {
 // has streamed: true); quick commands, tool turns and errors still come back whole.
 async function chat(userText, ctx, stream) {
   const reply = await chatTurn(userText, ctx, stream);
-  if (!reply.error) memory.observe(userText, reply.text, { skip: /memory_/.test(reply.action || '') });
+  if (!reply.error) memory.observe(userText, reply.text, { skip: /memory_|look_at_screen/.test(reply.action || '') });
   return reply;
 }
 
@@ -187,6 +188,16 @@ async function chatTurn(userText, ctx, stream) {
       error: 'no-key',
     };
   }
+  // 1b) Screen look: only on an explicit request ("ini error apa?", "rangkumin halaman ini"),
+  // straight to the vision model; "explain more" right after gives the longer answer.
+  const more = screenLook.moreFor(userText);
+  if (more) { remember(userText, more); return more; }
+  if (screenLook.wantsLook(userText)) {
+    const reply = await screenLook.look({ question: userText, scope: screenLook.scopeFor(userText) }, { ...ctx, userText });
+    if (!reply.error) remember(userText, reply);
+    return reply;
+  }
+
   const messages = [
     { role: 'system', content: systemPrompt(userText) },
     ...history.slice(-MAX_HISTORY),
@@ -197,6 +208,7 @@ async function chatTurn(userText, ctx, stream) {
     try {
       const msgs = [...messages];
       const done = [];
+      const tctx = { ...ctx, userText };
       for (let round = 0; round < 3; round++) {
         const msg = await callModel(cfg.ai.toolModel, msgs, key, actions.schema);
         if (!msg.tool_calls?.length) {
@@ -210,8 +222,14 @@ async function chatTurn(userText, ctx, stream) {
         for (const call of msg.tool_calls) {
           let args = {};
           try { args = JSON.parse(call.function.arguments || '{}'); } catch {}
-          const result = await actions.execute(call.function.name, args, ctx);
+          const result = await actions.execute(call.function.name, args, tctx);
           done.push(call.function.name);
+          // A screen look already answers in character (with "explain more" kept), so say it as is.
+          if (call.function.name === 'look_at_screen' && tctx.lastLook) {
+            const reply = tctx.lastLook;
+            if (!reply.error) remember(userText, reply);
+            return reply;
+          }
           msgs.push({ role: 'tool', tool_call_id: call.id, content: result });
         }
       }

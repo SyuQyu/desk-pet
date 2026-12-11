@@ -28,7 +28,7 @@ Copy `.env.example` to `.env` and fill in what you want to use. Keys stay on you
 
 | Key | What it's for | Cost |
 | --- | --- | --- |
-| `OPENROUTER_API_KEY` | The brain: chat (Hermes 4) and PC commands (DeepSeek) | Pay per use, cents per day |
+| `OPENROUTER_API_KEY` | The brain: chat (Hermes 4), PC commands (DeepSeek) and reading your screen when asked (Gemini 2.5 Flash Lite) | Pay per use, cents per day |
 | `GROQ_API_KEY` | The ears: speech-to-text (Whisper) | Free tier |
 | `FISH_API_KEY` | Optional nicer voice (Fish Audio) — otherwise free Edge TTS is used | Free tier (`s3-pro-free`) |
 
@@ -141,6 +141,30 @@ whether to go again, or starts the next one by herself if *auto-start* is on. "U
 focus ends it early (not counted). Settings → Focus has the durations, auto-start, the distraction tease and its
 list, and the let-through contacts. Today's count is kept in `data/focus.json`.
 
+### Looking at your screen (`screen.js`)
+Ask her about what you're looking at: **"Hana, ini error apa?"**, **"what am I looking at?"**, **"rangkumin
+halaman ini"**, **"jelasin error ini"**. She grabs the window you were last in (her own chat box doesn't count),
+shows *Looking…* in her bubble, and answers in character in a sentence or two. Press **Explain more** under the
+answer (or say "explain more" / "jelasin lagi") for the longer version: what it means and how to fix it, or a
+fuller summary. "Lihat seluruh layar" / "my whole screen" captures the whole display instead of one window.
+
+What is sent where, and what isn't:
+- **Only on request.** She looks only when your message asks her to (phrases like the ones above); nothing is
+  captured in the background, and the AI can't decide to look on its own.
+- **Sent:** one JPEG (at most 1280 px on the long side) of that window or display, your question, the window's
+  title and app name, to **OpenRouter**, which passes it to the vision model in Settings → AI →
+  *Screen-reading model* (default `google/gemini-2.5-flash-lite`, so Google processes it). Use an OpenRouter
+  model or provider you're comfortable with for that.
+- **Never stored.** The screenshot only lives in memory for the request; it is never written to disk. Her answer
+  goes into the chat history like any other reply, but not into long-term memory.
+- **Her own windows** are hidden from the capture (Windows' exclude-from-capture flag), so she isn't in it.
+- **Private windows are refused.** If the window, or for a whole-screen look any visible window, matches
+  `learning.ignoreWindowsMatching` (bank, password managers, KeePass/LastPass/Bitwarden, Incognito, InPrivate,
+  Private Browsing …) she says no and captures nothing. The match is on window titles and app names, so it can't
+  see what's *inside* a page: a whole-screen look sends everything visible, including anything secret you have
+  open (an `.env` file, a token in a terminal). Chrome's Incognito windows don't say so in their title; close or
+  minimize them before asking about the whole screen.
+
 ### PC actions (`actions.js`)
 Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",
 "search lofi on youtube", "open github.com". With a key the AI also handles free-form requests
@@ -171,6 +195,8 @@ plays one of those fake-clock runs on the real pet.
 a full cycle with auto-start and a long break, today's count). On the real pet, `PET_FOCUS_SECS_PER_MIN=2` makes a
 minute last 2 s, `PET_SELFTEST_FOCUS=6` starts a session on load and `PET_SELFTEST_WA_FAKE="Budi:hi|Mama:hey"` fakes
 incoming WhatsApp messages.
+`PET_SELFTEST_CHAT_MS=15000` waits that long before sending the chat, so you can click another window first
+(for testing the screen look: focus a window with an error, then `PET_SELFTEST_CHAT="ini error apa?"`).
 `PET_SELFTEST_BRIEFING=1` lets the daily briefing fire during a self-test as if you were at the PC: write
 `{"lastDate":"2000-01-01"}` to `data/briefing.json` first, and give it `PET_SELFTEST_MS=30000` to finish speaking.
 
@@ -185,6 +211,7 @@ incoming WhatsApp messages.
 8. ✅ Learning from your habits (local, opt-in): profile, nudges, Settings to see or delete the data
 9. ✅ Morning briefing: date, weather, reminders, WhatsApp, habits, pluggable sections (calendar next)
 10. ✅ Focus mode: Pomodoro with a quiet pet, held WhatsApp, distraction teasing, today's sessions
+11. ✅ Looking at your screen when asked (vision model, private windows refused, nothing stored)
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
