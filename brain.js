@@ -6,6 +6,7 @@ const actions = require('./actions');
 const memory = require('./memory');
 const screenLook = require('./screen');
 const usage = require('./usage');
+const clipboard = require('./clipboard');
 
 const EMOTIONS = ['happy', 'annoyed', 'shy', 'sad', 'surprised', 'thinking', 'neutral'];
 const MAX_HISTORY = 24; // messages kept for context
@@ -166,7 +167,7 @@ function remember(userText, reply) {
 // has streamed: true); quick commands, tool turns and errors still come back whole.
 async function chat(userText, ctx, stream) {
   const reply = await chatTurn(userText, ctx, stream);
-  if (!reply.error) memory.observe(userText, reply.text, { skip: /memory_|look_at_screen/.test(reply.action || '') });
+  if (!reply.error) memory.observe(userText, reply.text, { skip: /memory_|look_at_screen|clipboard_/.test(reply.action || '') });
   return reply;
 }
 
@@ -194,6 +195,14 @@ async function chatTurn(userText, ctx, stream) {
   // straight to the vision model; "explain more" right after gives the longer answer.
   const more = screenLook.moreFor(userText);
   if (more) { remember(userText, more); return more; }
+  // 1c) Clipboard helper ("terjemahin", "rangkumin ini", "benerin grammar-nya"): the copied text,
+  // checked for secrets first, on the cheap tool model (clipboard.js).
+  const clip = clipboard.parseRequest(userText);
+  if (clip) {
+    const reply = await clipboard.run({ ...clip, lang: clipboard.commandLang(userText) }, ctx, { cfg });
+    if (!reply.error) remember(userText, reply);
+    return reply;
+  }
   if (screenLook.wantsLook(userText)) {
     const reply = await screenLook.look({ question: userText, scope: screenLook.scopeFor(userText) }, { ...ctx, userText });
     if (!reply.error) remember(userText, reply);

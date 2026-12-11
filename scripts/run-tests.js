@@ -6,7 +6,8 @@ const steps = [
   ['check.js'],
   ['--require', stub, 'test-habits.js'],
   ['--require', stub, 'test-focus.js'],
-  ['--require', stub, '--test', 'test-quick.js', 'test-wake.js'],
+  ['--require', stub, 'test-secretguard.js'],
+  ['--require', stub, '--test', 'test-quick.js', 'test-wake.js', 'test-clipboard.js'],
 ];
 for (const s of steps) {
   const args = s.map((a, i) => (/^test-.*\.js$|^check\.js$/.test(a) ? path.join(__dirname, a) : a));

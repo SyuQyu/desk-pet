@@ -87,6 +87,7 @@ instead of sitting, hops procedurally, and so on); without any clips she uses si
   her mid-sentence (a second Esc closes the chat), a new message interrupts her, and turning
   "Speak replies out loud" off silences her at once and shows the rest as text.
 - **Ctrl+Alt+Space** (or the mic button) to talk; she stops listening when you go quiet.
+- **Ctrl+Alt+C** after copying some text: Translate / Summarize / Explain / Fix (see [Clipboard helper](#clipboard-helper-clipboardjs)).
 - Empty space around her is click-through.
 - **Call her by name** ("Hana, buka YouTube") — with the Groq key she listens for her name and stays quiet otherwise.
   Her name is spotted on this PC; only what you say with it goes to Groq (see [Wake word](#wake-word)).
@@ -240,6 +241,24 @@ What is sent where, and what isn't:
 - **Logged locally:** every refusal or black-out adds one line to `data/privacy.log` (time, why, what kind of
   secret, the app name), never the text, the title or the image, so you can see it worked.
 
+### Clipboard helper (`clipboard.js`)
+Copy some text, then say or type **"Hana, terjemahin"**, **"rangkumin ini"**, **"jelasin"**, **"benerin grammar-nya"**
+or **"translate this to English"**, or press **Ctrl+Alt+C** (`clipboardHotkey` in `config.json`, also in the tray menu)
+and pick **Translate / Summarize / Explain / Fix** in her bubble.
+- **Read only when you ask.** The clipboard is read when you make one of those requests or press the hotkey, never
+  polled. At most 6,000 characters are sent; longer text is cut at a sentence end and she says so.
+- **Secrets stay on the PC.** The copied text goes through `secretguard.js`'s key patterns first (API keys, GitHub/AWS/
+  Slack/Stripe tokens, JWTs, private keys, `password: …` lines, a lone password-looking word). If it matches she
+  refuses in character, nothing is sent, and `data/privacy.log` gets one line (what kind, the length, never the text).
+- **Translate** goes Indonesian ↔ English by the text's language; name another target ("ke bahasa Jepang",
+  "to Korean"). **Fix** corrects grammar and spelling in the text's own language.
+- **Short results** (one line, up to 140 characters) are said in the bubble. **Long ones** (a translated paragraph,
+  fixed text) are copied back to the clipboard ("udah aku copy ya") after a Yes/No, since that replaces what you had;
+  say "copy-in" / "and copy it" to skip the question. Summaries and explanations are always said, in character.
+- One cheap call on the PC-control model (`ai.toolModel`), logged under **Clipboard** in Settings → AI cost.
+  Requests about a page, the screen, a video, email or chat still go to those features ("rangkumin halaman ini" is a
+  screen look); "jelasin kenapa langit biru" is a normal question.
+
 ### Google Calendar & Gmail (`google.js`, optional, read-only)
 Ask "besok ada meeting apa?", "jadwal hari Jumat?" or "ada email penting?", and she speaks up about 10 minutes
 before each timed event (Settings → Google, also during focus mode: a meeting beats a Pomodoro). The morning
@@ -277,7 +296,7 @@ official TikTok API**, so results are best effort. Only free calls are made (`ma
 allows 50 lookups an hour and 200 a day, and she tells you when it's used up.
 
 ### What her AI costs (`usage.js`)
-Every OpenRouter call (chat, PC control, memory notes, WhatsApp drafts, briefing, screen look, TikTok) goes
+Every OpenRouter call (chat, PC control, memory notes, WhatsApp drafts, briefing, screen look, TikTok, clipboard) goes
 through `usage.js`, which records the model, tokens and cost in `data/usage/<date>.json`, grouped by feature.
 The cost is the one OpenRouter reports for that call (`usage.cost`, the same number as `total_cost` on its
 generation page); if a reply has none, for example a stream you cut off, it is estimated from OpenRouter's
@@ -313,7 +332,8 @@ For an unrigged `.glb`, `tools/` has Blender scripts to auto-rig it with Mixamo 
 `npm test` runs everything that needs no Electron, models or API keys: a syntax check of every main-process file and
 renderer module, a check that the CSP hash in `src/index.html` still matches the importmap (edit the importmap and it
 fails until you update `script-src`), the habits and focus fake-clock tests, and `node:test` unit tests for the quick
-commands (`actions.quickCommand`) and the wake-name matcher (`src/wake.js`). `npm run check` runs just the static part.
+commands (`actions.quickCommand`), the wake-name matcher (`src/wake.js`), the screen-look secret guard and the clipboard
+helper (`scripts/test-clipboard.js`: request wording, language guess, secret refusal, copy-back with a fake model). `npm run check` runs just the static part.
 The same runs in GitHub Actions (`.github/workflows/ci.yml`) on every PR and push to `main`.
 
 ## Testing
@@ -336,6 +356,10 @@ incoming WhatsApp messages.
 text (so a test never sends what you happen to have open), and `PET_REDACT_DUMP=out.jpg` saves the image exactly
 as it would be sent, black-outs included (`out-refused.jpg` when refused). `node scripts/test-secretguard.js`
 checks the title list, the key patterns and the whole-screen wording on fake OCR output.
+`PET_SELFTEST_CLIP="text"` puts that text on the clipboard for the run and puts back what you had at quit (unless another
+app copied something meanwhile; then it is left alone and not printed). Pair it with `PET_SELFTEST_CHAT="rangkumin ini"`,
+or `PET_SELFTEST_CLIP_MENU=2500` (or press Ctrl+Alt+C) with `PET_SELFTEST_CLIP_PICK=translate|summarize|explain|fix`;
+`PET_SELFTEST_CONFIRM=yes|no` answers the Yes/No bubble. The log ends with what she left on the clipboard.
 `PET_SELFTEST_WAKE="a.wav;b.wav"` plays 16 kHz mono WAVs through the wake word instead of the microphone
 (make them with Edge TTS and `ffmpeg -i x.mp3 -ar 16000 -ac 1 x.wav`) and logs what was heard and what went to Groq.
 `PET_PERF_LOG=1` logs the frames drawn per second every 5 s; `PET_METRICS=cpu.csv` writes every process's CPU %
