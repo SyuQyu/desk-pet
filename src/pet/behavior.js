@@ -56,6 +56,7 @@ export function think(t) {
     return;
   }
   // Focus mode: stay put and quiet. Reading counts as working, so no dozing off either.
+  if (S.hanging) return; // holding on to a window's edge (pointer.js decides when she lets go)
   if (S.focus.phase === 'focus') {
     if (S.mode === 'sleep') { setMode('idle'); hideBubble(); }
     if (S.mode === 'walk' || S.mode === 'wave') setMode('idle');
@@ -112,10 +113,16 @@ export let roamBusy = false;
 let perch = null;
 /** She was picked up: she is no longer sitting on that window. */
 export function forgetPerch() { perch = null; }
-async function roamUp(t) {
+/** From hanging: pull herself up onto that window's title bar, if there is room above it. */
+export async function climbOnto(f) {
+  if (roamBusy || f.y < 380 || f.w < 360) return false;
+  await roamUp(now(), f);
+  return true;
+}
+async function roamUp(t, known = null) {
   roamBusy = true;
   try {
-    const f = await window.pet.foreground();
+    const f = known || await window.pet.foreground();
     // Only real, floating windows with room above them (not maximized/fullscreen, not ourselves).
     if (!f || f.own || f.maximized || f.fullscreen || f.w < 360 || f.y < 380) return;
     const fx = f.x + 80 + Math.random() * (f.w - 160);

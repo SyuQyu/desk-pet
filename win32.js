@@ -101,7 +101,9 @@ while ($true) {
           $procId = [uint32]0; [void][W]::GetWindowThreadProcessId($h, [ref]$procId)
           $name = ''; try { $name = (Get-Process -Id $procId).ProcessName } catch {}
           $sb = New-Object Text.StringBuilder 256; [void][W]::GetWindowText($h, $sb, 256)
-          $items += @{ proc = $name; title = $sb.ToString(); x = $r.L; y = $r.T; w = $r.R - $r.L; h = $r.B - $r.T }
+          $fr = [W]::Frame($h)
+          $items += @{ hwnd = [int64]$h; proc = $name; title = $sb.ToString(); x = $r.L; y = $r.T; w = $r.R - $r.L; h = $r.B - $r.T;
+                       zoomed = [W]::IsZoomed($h); frame = @{ x = $fr.L; y = $fr.T; w = $fr.R - $fr.L; h = $fr.B - $fr.T } }
         }
         $o = @{ ok = $true; windows = $items }
       }

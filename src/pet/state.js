@@ -14,6 +14,7 @@ export const S = {
   mode: 'idle',          // idle | walk | wave | sleep | listen
   modeSince: 0,
   perched: false,        // sitting on another window's title bar
+  hanging: false,        // holding on to another window's top edge
   dragging: false,       // being carried (or falling after being let go)
   oneShot: null, oneShotUntil: 0, // a clip that plays once: hop, land, idle fidgets
   forceClip: null,       // selftest only

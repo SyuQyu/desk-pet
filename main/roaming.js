@@ -8,6 +8,51 @@ const { OWN_PROC, OWN_OR_DESKTOP, BROWSERS, foregroundShared, dipRect } = requir
 
 let perch = null; // { minX, maxX } in DIP while standing on another window's title bar
 
+// ---------- hanging from a window's top edge ----------
+// Let go with her raised hands at a window's top edge and she grabs it instead of falling, and moves with it.
+const HAND_Y = 152; // her hands, in DIP from the top of the pet window, in the carried pose
+const GRAB = 45;    // how far from the edge (DIP, up or down) still counts as grabbing it
+let hang = null, hangTimer = null;
+function stopHang() { hang = null; clearInterval(hangTimer); hangTimer = null; }
+const frameDip = (w) => { const f = w.frame?.w ? w.frame : w; return dipRect({ x: f.x, y: f.y, w: f.w, h: f.h }); };
+ipcMain.handle('hang-on', async () => {
+  stopHang();
+  const b = ui.win.getBounds();
+  const hx = b.x + W / 2, hy = b.y + HAND_Y;
+  const r = await win32.visibleWindows();
+  if (!r.ok) return null;
+  for (const it of r.windows) { // top to bottom
+    if (OWN_PROC.test(it.proc || '') || !it.hwnd) continue;
+    const f = frameDip(it);
+    if (hx < f.x || hx > f.x + f.width) continue;
+    if (!it.zoomed && f.width >= 200 && Math.abs(f.y - hy) <= GRAB) {
+      const x = Math.max(f.x + 40, Math.min(f.x + f.width - 40, hx));
+      ui.win.setPosition(Math.round(x - W / 2), Math.round(f.y - HAND_Y));
+      hang = { hwnd: it.hwnd, x: f.x, y: f.y, w: f.width };
+      hangTimer = setInterval(followHang, 250);
+      return { x: f.x, y: f.y, w: f.width, hwnd: it.hwnd };
+    }
+    if (hy > f.y && hy < f.y + f.height) return null; // a window is in front of that spot: no edge to grab there
+  }
+  return null;
+});
+// Move with the window she holds; let go if it closes, minimizes or maximizes.
+async function followHang() {
+  if (!hang) return;
+  const h = hang;
+  const i = await win32.windowInfo(h.hwnd);
+  if (hang !== h) return;
+  if (!i.ok || i.minimized || i.zoomed) { if (process.env.PET_SELFTEST_HANG) console.log('[hang] window gone, letting go'); stopHang(); if (ui.win && !ui.win.isDestroyed()) ui.win.webContents.send('hang-lost'); return; }
+  const f = frameDip(i);
+  if (f.x !== h.x || f.y !== h.y) {
+    const b = ui.win.getBounds();
+    ui.win.setPosition(Math.round(b.x + f.x - h.x), Math.round(b.y + f.y - h.y));
+    h.x = f.x; h.y = f.y; if (process.env.PET_SELFTEST_HANG) console.log('[hang] followed to', ui.win.getBounds().x, ui.win.getBounds().y);
+  }
+  h.w = f.width;
+}
+ipcMain.handle('hang-off', () => { const was = hang ? { x: hang.x, y: hang.y, w: hang.w } : null; stopHang(); return was; });
+
 // The window the user is in, in DIP, with what she's allowed to do to it.
 ipcMain.handle('foreground', async () => {
   const f = await foregroundShared();
@@ -47,7 +92,7 @@ ipcMain.handle('fall', () => {
   const b = win.getBounds();
   const { workArea } = screen.getDisplayMatching(b);
   const toY = workArea.y + workArea.height - H;
-  perch = null;
+  perch = null; stopHang();
   if (toY - b.y < 12) return false;
   const ms = Math.min(700, 160 + Math.sqrt(toY - b.y) * 14), t0 = Date.now();
   return new Promise((resolve) => {

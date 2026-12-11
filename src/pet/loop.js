@@ -27,7 +27,7 @@ export function hopInPlace() { hopT = 1; }
 
 function busyMoving() {
   if (S.mode === 'walk' || S.mode === 'wave' || S.mode === 'listen') return true;
-  if (S.speaking || S.talking || S.busy || dragging || S.dragging || roamBusy) return true;
+  if (S.speaking || S.talking || S.busy || dragging || S.dragging || S.hanging || roamBusy) return true;
   if (S.oneShot || hopT > 0 || blinkT > 0) return true;
   if (rig?.moving ? rig.moving() : S.emotion !== 'neutral') return true;
   // Still turning: toward where she walks, or her head toward the cursor.

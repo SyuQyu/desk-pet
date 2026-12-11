@@ -45,7 +45,7 @@ const WALK_CLIP_SPEED = Math.min(1, Math.max(0.4, WALK_SPEED / (1.1 * 340)));
 // Being carried beats everything, then one-shot moves (hop, landing, idle fidgets), then sitting on a ledge.
 function chooseClip(s, actions, spent) {
   if (s.forceClip && actions[s.forceClip]) return s.forceClip;
-  if (s.dragging && actions.drag) return 'drag';
+  if ((s.dragging || s.hanging) && actions.drag) return 'drag';
   if (s.oneShot && actions[s.oneShot]) return s.oneShot;
   if (s.perched && actions.perch) return 'perch';
   if (actions[s.mode] && s.mode !== 'listen' && s.mode !== 'idle') return s.mode;

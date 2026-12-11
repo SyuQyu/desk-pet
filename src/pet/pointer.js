@@ -9,7 +9,7 @@ import { S, setMode, setEmotion, playOnce } from './state.js';
 import { say, hideBubble } from './bubble.js';
 import { kick, hopInPlace, frameNo } from './loop.js';
 import { openChat, overMore, asking, picking } from './chat.js';
-import { forgetPerch } from './behavior.js';
+import { forgetPerch, climbOnto } from './behavior.js';
 
 /** Where the cursor is (window px), how long the system has been idle (s), when it last moved. */
 export const cursor = { x: innerWidth / 2, y: innerHeight / 2, idle: 0 };
@@ -61,6 +61,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   // Picked up: legs dangle, and she's no longer sitting on whatever window she was on.
   if (!S.dragging && Math.hypot(e.screenX - downAt.x, e.screenY - downAt.y) >= 6) {
     S.dragging = true; S.oneShot = null; S.perched = false; forgetPerch();
+    if (S.hanging) { S.hanging = false; clearTimeout(hangTimer); window.pet.hangOff(); }
     if (S.mode === 'sleep') hideBubble();
     if (S.mode !== 'listen') setMode('idle');
     setEmotion('surprised', 30);
@@ -71,7 +72,48 @@ const DROP_LINES = {
   en: ['Hey! Put me down gently next time!', 'Ow... warn me before you drop me!', 'I-I can walk by myself, you know!'],
   id: ['Ih! Turunin pelan-pelan dong!', 'Aduh... bilang dulu kalau mau dilepas!', 'A-aku bisa jalan sendiri tau!'],
 };
+// Let go with her hands at a window's top edge: she grabs it and hangs there (main/roaming.js moves her
+// with the window). After a while she pulls herself up onto it, or drops down; picking her up ends it too.
+const HANG_LINES = {
+  grab: { en: ['W-wait, why am I hanging here?!', 'Hup! Got it. Don\'t you dare shake this window.'],
+    id: ['E-eh, kok aku digantung di sini?!', 'Hup! Pegangan dulu. Jangan digoyang-goyang ya!'] },
+  tired: { en: ['My arms are tired! I\'m getting down.', 'Okay, that\'s enough hanging around.'],
+    id: ['Capek tangannya! Aku turun ya.', 'Udah ah, pegel gelantungan terus.'] },
+  lost: { en: ['Hey! Where did it go?!'], id: ['Lho! Jendelanya ke mana?!'] },
+};
+const line = (k) => { const l = HANG_LINES[k]; return pick(l[pick(cfg.languages || ['en'])] || l.en); };
+let hangTimer = null;
+async function endHang(how) {
+  if (!S.hanging) return;
+  clearTimeout(hangTimer);
+  const f = await window.pet.hangOff();
+  S.hanging = false;
+  if (cfg.selftestHang) console.log('[selftest] hang ended', how, JSON.stringify(f));
+  if (how === 'tired') {
+    if (f && Math.random() < 0.6 && await climbOnto(f)) { if (cfg.selftestHang) console.log('[selftest] climbed up'); return; }
+    say(line('tired'));
+  } else if (how === 'lost') say(line('lost'));
+  S.dragging = true; // keep the hanging pose while she falls
+  try { await window.pet.fall(); } finally { S.dragging = false; }
+  playOnce('land');
+}
+window.pet.onHangLost(() => endHang('lost'));
+// PET_SELFTEST_HANG="x,y" (DIP): carry her so her hands are at (x, y), let go, and log whether she grabbed on.
+if (cfg.selftestHang) setTimeout(async () => {
+  const [x, y] = cfg.selftestHang.split(',').map(Number);
+  await window.pet.hopTo(x, y - 152 + (window.innerHeight - 50));
+  S.dragging = true; await letGo();
+  console.log('[selftest] hang', JSON.stringify({ hanging: S.hanging }));
+}, 4000);
 async function letGo() {
+  const hold = await window.pet.hangOn().catch(() => null);
+  if (hold) {
+    S.dragging = false; S.hanging = true; S.facing = 0;
+    setEmotion('surprised', 3);
+    if (Math.random() < 0.7) say(line('grab'));
+    hangTimer = setTimeout(() => endHang('tired'), (15 + Math.random() * 20) * 1000);
+    return;
+  }
   let fell = false;
   try { fell = await window.pet.fall(); } finally { S.dragging = false; }
   playOnce('land');
