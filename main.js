@@ -14,6 +14,7 @@ const habits = require('./habits');
 const actions = require('./actions');
 const briefing = require('./briefing');
 const focus = require('./focus');
+const screenLook = require('./screen');
 
 // Installed: settings, keys, history and the user's own models live in %APPDATA%/Desk Pet
 // (the install folder is read-only). From source: everything stays in the project folder.
@@ -206,6 +207,7 @@ function buildTrayMenu() {
 }
 
 function openChat() {
+  screenLook.remember().catch(() => {}); // the window she'd look at, before the chat box takes focus
   if (!win.isVisible()) win.show();
   win.focus();
   win.webContents.send('open-chat');
@@ -308,6 +310,7 @@ ipcMain.handle('mischief', async (_e, kind) => {
 ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE,
   hasKeys: { openrouter: !!process.env.OPENROUTER_API_KEY, groq: !!process.env.GROQ_API_KEY, fish: !!process.env.FISH_API_KEY }, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), hotkey: HOTKEY }));
 ipcMain.on('set-ignore-mouse', (_e, ignore) => {
+  if (!ignore) screenLook.remember().catch(() => {}); // cursor reached her: note the window before a click focuses her
   if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(ignore, { forward: true });
 });
 ipcMain.on('drag', (_e, { dx, dy }) => {
@@ -341,6 +344,7 @@ const actionCtx = {
       setTimeout(() => { if (pendingConfirms.delete(id)) resolve(false); }, ms); // no answer = no
     });
   },
+  status(text) { if (win && !win.isDestroyed()) win.webContents.send('pet-status', text); },
   remind(text) { if (win && !win.isDestroyed()) { win.showInactive(); win.webContents.send('remind', text); } },
   focus: { start: (m) => focus.start(m, true), stop: () => focus.stop(true), status: () => focus.status() },
 };
@@ -496,6 +500,7 @@ app.whenReady().then(() => {
   voice.init(active());
   if (!process.env.PET_SELFTEST) startHabits();
   briefing.init({ getConfig: active, userDir: USER_DIR, brain, whatsapp: wa });
+  screenLook.init(() => config);
   // Allow the microphone for our own page only.
   const { session } = require('electron');
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && wc === win?.webContents));
@@ -537,7 +542,7 @@ app.whenReady().then(() => {
         const t = process.env.PET_SELFTEST_CHAT;
         // "!confirm question" shows the Yes/No bubble instead of chatting.
         if (t.startsWith('!confirm ')) setTimeout(() => actionCtx.confirm(t.slice(9)).then((y) => console.log('[selftest] confirm ->', y)), 1500);
-        else setTimeout(() => win.webContents.send('selftest-chat', t), 1500);
+        else setTimeout(() => win.webContents.send('selftest-chat', t), Number(process.env.PET_SELFTEST_CHAT_MS || 1500)); // CHAT_MS: time to click another window first
       }
       // PET_SELFTEST_NUDGE=games|lateNight|stretch : run one habits sample on a faked clock/foreground (habits.js).
       if (process.env.PET_SELFTEST_NUDGE) setTimeout(() => require('./scripts/habits-demo').run(process.env.PET_SELFTEST_NUDGE, {

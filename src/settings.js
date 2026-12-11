@@ -83,6 +83,7 @@ async function load() {
   $('sleepMin').value = Math.round((cfg.sleepAfterSec ?? 120) / 60);
   $('chatModel').value = cfg.ai?.chatModel || '';
   $('toolModel').value = cfg.ai?.toolModel || '';
+  $('visionModel').value = cfg.ai?.visionModel || '';
   showKeys();
   showCharacter(cfg.character || 'female');
 }
@@ -123,7 +124,8 @@ $('save').addEventListener('click', async () => {
       longEvery: num('focusEvery', 2, 12, 4), autoStart: $('focusAuto').checked, nudges: $('focusNudge').checked,
       distractions: list('focusApps'), letThrough: list('focusLet') },
     sleepAfterSec: sleepMin * 60,
-    ai: { ...(cfg.ai || {}), chatModel: $('chatModel').value.trim() || cfg.ai.chatModel, toolModel: $('toolModel').value.trim() || cfg.ai.toolModel },
+    ai: { ...(cfg.ai || {}), chatModel: $('chatModel').value.trim() || cfg.ai.chatModel, toolModel: $('toolModel').value.trim() || cfg.ai.toolModel,
+      visionModel: $('visionModel').value.trim() || cfg.ai.visionModel || 'google/gemini-2.5-flash-lite' },
   };
   const newKeys = {};
   document.querySelectorAll('[data-env]').forEach((el) => { if (el.value.trim()) newKeys[el.dataset.env] = el.value.trim(); });

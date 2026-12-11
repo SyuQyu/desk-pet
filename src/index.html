@@ -71,6 +71,13 @@
     }
     #ask #ask-yes { background: var(--blossom-deep); border-color: var(--blossom-deep); color: var(--paper); }
     #ask button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    /* "Explain more" after a screen look */
+    #more { display: none; margin-top: 6px; font: inherit; font-size: 12px; font-weight: 700; padding: 2px 12px;
+      border-radius: 999px; cursor: pointer; border: 2px solid var(--lavender); background: var(--cream); color: var(--ink); }
+    #bubble.has-more, #bubble.long { pointer-events: auto; }
+    #bubble.long #text { max-height: 200px; scrollbar-width: thin; }
+    #bubble.has-more #more { display: inline-block; }
+    #more:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     #meter i { width: 4px; height: 4px; border-radius: 2px; background: var(--teal); transition: height .08s linear; }
 
     /* Chat pill */
@@ -138,6 +145,7 @@
     <p id="text"></p>
     <span id="dots" aria-label="Thinking"><i></i><i></i><i></i></span>
     <span id="ask"><button id="ask-yes" type="button">Yes</button><button id="ask-no" type="button">No</button></span>
+    <button id="more" type="button">Explain more</button>
     <span id="meter" aria-label="Listening"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
   </div>
   <div id="focus" aria-hidden="true">

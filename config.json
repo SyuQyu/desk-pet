@@ -97,6 +97,7 @@
     "provider": "openrouter",
     "chatModel": "nousresearch/hermes-4-405b",
     "toolModel": "deepseek/deepseek-chat-v3.1",
+    "visionModel": "google/gemini-2.5-flash-lite",
     "apiKeyEnv": "OPENROUTER_API_KEY"
   },
   "memory": {
@@ -113,7 +114,11 @@
       "1password",
       "bitwarden",
       "incognito",
-      "inprivate"
+      "inprivate",
+      "private browsing",
+      "keepass",
+      "lastpass",
+      "dashlane"
     ]
   },
   "wake": {
