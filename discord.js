@@ -66,13 +66,17 @@ function connect() {
   clearTimeout(retryTimer);
   const { Client, GatewayIntentBits, Partials, Events } = require('discord.js');
   // DMs only: no guild intents, no privileged intents (message text in DMs needs none).
-  const c = client = new Client({ intents: [GatewayIntentBits.DirectMessages], partials: [Partials.Channel, Partials.Message] });
+  const c = client = new Client({
+    intents: [GatewayIntentBits.DirectMessages, GatewayIntentBits.DirectMessageReactions],
+    partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User],
+  });
   setState({ status: 'connecting', error: null });
   c.once(Events.ClientReady, () => {
     retryMs = 5000;
     setState({ status: 'ready', error: null, bot: c.user.tag, appId: c.application?.id || c.user.id });
   });
   c.on(Events.MessageCreate, (m) => handleMessage(m).catch((err) => console.error('[discord] message', err.message)));
+  c.on(Events.MessageReactionAdd, (r, u) => handleReaction(r, u).catch((err) => console.error('[discord] reaction', err.message)));
   c.on(Events.InteractionCreate, (i) => handleInteraction(i).catch((err) => console.error('[discord] button', err.message)));
   // discord.js reconnects by itself after a drop; these only keep the status honest.
   c.on(Events.ShardDisconnect, () => { if (!stopped) setState({ status: 'connecting' }); });
@@ -136,8 +140,44 @@ async function tryPair(msg) {
   await msg.channel.send(`Hmph. Fine, ${name}, I'll talk to you here. Paired! (Only you, nobody else.) Coba chat aku kayak biasa.`);
 }
 
+// The owner can't delete the bot's messages in a DM, so she does it: a 🗑️ / ❌ reaction on one of hers.
+async function handleReaction(reaction, user) {
+  const c = cfg();
+  if (!c.ownerId || user.id !== c.ownerId) return;
+  if (reaction.partial) await reaction.fetch();
+  if (!['🗑️', '🗑', '❌', '✖️'].includes(reaction.emoji.name)) return;
+  const m = reaction.message.partial ? await reaction.message.fetch() : reaction.message;
+  if (m.author?.id === client.user.id) await m.delete();
+}
+
+// "hapus ss tadi", "hapus pesanmu barusan", "hapus 3 pesanmu", "delete your last message": her own messages in
+// this DM (not WhatsApp: anything that names WA or "ke <someone>" goes to the AI as usual). Null if not one.
+const OWN_DELETE = /^\W*(hapus|hapusin|delete|del|remove)\b/i;
+function deleteRequest(text) {
+  const t = String(text || '');
+  if (!OWN_DELETE.test(t) || /\b(wa|whatsapp|ke|to|grup|group)\b/i.test(t)) return null;
+  const shots = /\b(ss|screenshot|screen ?shot|gambar|foto|picture|image)\b/i.test(t);
+  const hers = /\b(pesan|chat|message|balasan|reply)(mu| kamu| (barusan|tadi|terakhir|di ?sini))|\b(your|kamu)\b|\b(barusan|tadi)\b/i.test(t);
+  if (!shots && !hers) return null;
+  const n = Math.max(1, Math.min(20, Number((t.match(/\b(\d{1,2})\b/) || [])[1]) || (/\b(semua|all)\b/i.test(t) ? 20 : 1)));
+  return { shots, n };
+}
+async function deleteOwn(ch, { shots, n }) {
+  const recent = await ch.messages.fetch({ limit: 50 });
+  const mine = [...recent.values()].filter((m) => m.author.id === client.user.id && (!shots || m.attachments.size > 0)).slice(0, n);
+  for (const m of mine) await m.delete().catch(() => {});
+  return mine.length;
+}
+
 async function answer(msg, c) {
   const ch = msg.channel;
+  const del = deleteRequest(msg.content);
+  if (del) {
+    const n = await deleteOwn(ch, del);
+    const note = await ch.send(n ? `🗑️ Udah aku hapus ${n} ${del.shots ? 'gambar' : 'pesan'}.` : 'Gak ada yang bisa aku hapus.');
+    setTimeout(() => note.delete().catch(() => {}), 8000);
+    return;
+  }
   const images = await imagesOf(msg).catch((err) => { console.error('[discord] image', err.message); return []; });
   const text = String(msg.content || '').trim() || (images.length ? 'Ini gambar apa? / What is in this picture?' : '');
   if (!text) { await ch.send('I can only read text and pictures here, not files or stickers. Tulis aja ya.'); return; }
@@ -266,5 +306,5 @@ function split(text, max = 1900) {
 
 module.exports = {
   start, stop, restart, unpair, dm, askOwner, dmFile, notifyAway, getState: publicState, blockReason, PC_TOOLS, DEFAULTS,
-  _test: { handleMessage, handleInteraction, ask, split, setHooks: (x) => { h = { ...h, ...x }; }, setReady: (c) => { client = c; state.status = 'ready'; }, pairing: () => pairing },
+  _test: { deleteRequest, handleMessage, handleInteraction, ask, split, setHooks: (x) => { h = { ...h, ...x }; }, setReady: (c) => { client = c; state.status = 'ready'; }, pairing: () => pairing },
 };

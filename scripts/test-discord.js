@@ -141,3 +141,11 @@ test('from Discord, the clipboard helper is blocked with screen look, and Spotif
   assert.equal(ctx.blockTool('spotify_now_playing'), null);
   assert.match(ctx.blockTool('look_at_screen'), /turned off/);
 });
+
+test('"hapus ss tadi" deletes her own messages; WhatsApp deletes are left to the AI', () => {
+  const { deleteRequest } = require('../discord')._test;
+  assert.deepStrictEqual(deleteRequest('hapus ss tadi'), { shots: true, n: 1 });
+  assert.deepStrictEqual(deleteRequest('hapus 3 pesanmu'), { shots: false, n: 3 });
+  assert.strictEqual(deleteRequest('hapus pesan terakhir aku ke Budi di WA'), null);
+  assert.strictEqual(deleteRequest('halo hana'), null);
+});
