@@ -39,21 +39,30 @@ Without any key she still runs, reacts, and handles simple commands like "open c
 Motion-capture clips can't be redistributed, so download them yourself from [mixamo.com](https://www.mixamo.com)
 (free Adobe account) on any character, **FBX Binary, 30 fps, Without Skin**, and save them as:
 
-| File | Mixamo animation |
-| --- | --- |
-| `animations/idle.fbx` | Breathing Idle |
-| `animations/walk.fbx` | Walking (tick **In Place**) |
-| `animations/wave.fbx` | Waving |
-| `animations/talk.fbx` | Talking |
-| `animations/sleep.fbx` | Sleeping Idle |
-| `animations/happy.fbx` | Happy Idle |
-| `animations/annoyed.fbx` | Annoyed Head Shake |
+| File | Mixamo animation (search term → description) | Used for |
+| --- | --- | --- |
+| `animations/idle.fbx` | Breathing Idle | standing around |
+| `animations/walk.fbx` | Walking (tick **In Place**) | walking along the taskbar |
+| `animations/wave.fbx` | Waving | greetings |
+| `animations/talk.fbx` | Talking | while she speaks |
+| `animations/happy.fbx` | Happy Idle | happy |
+| `animations/annoyed.fbx` | Annoyed Head Shake | annoyed |
+| `animations/sleep.fbx` | Kneeling Idle ("Kneeling Idle") | dozing off (head nods on top) |
+| `animations/perch.fbx` | Sitting ("Little Girl Sitting On A Bench Swinging Her Legs") | sitting on a window's title bar |
+| `animations/hop.fbx` | Jump ("Jump In Place") | hopping onto / off a window |
+| `animations/drag.fbx` | Falling Idle ("Mid-Air Falling Idle") | dangling while you drag her |
+| `animations/land.fbx` | Falling To Landing | landing after you let go |
+| `animations/stretch.fbx` | Arm Stretching | idle fidget |
+| `animations/lookaround.fbx` | Looking Around ("Idle Stand Looking Around") | idle fidget |
+| `animations/yawn.fbx` | Yawn | idle fidget (likelier when you've gone quiet) |
+| `animations/thinking.fbx` | Thinking ("Thinking While Standing") | waiting for the AI's reply |
 
 They're retargeted onto any VRM model at runtime (`src/mixamo-vrm.js`). Any other clip named after a mode
-or emotion (`sad.fbx`, `shy.fbx`, `thinking.fbx` ...) is picked up too. Without clips she uses simple procedural motion.
+or emotion (`sad.fbx`, `shy.fbx` ...) is picked up too. Missing clips are skipped (she stands on the title bar
+instead of sitting, hops procedurally, and so on); without any clips she uses simple procedural motion.
 
 ## Using her
-- Drag to move. Click to poke. **Double-click or Ctrl+Alt+H to chat**, Esc closes.
+- Drag to move (she dangles, then drops onto the taskbar when you let go). Click to poke. **Double-click or Ctrl+Alt+H to chat**, Esc closes.
 - She starts talking as soon as the first sentence of her reply is written: the reply streams in and
   each sentence is voiced while the next one is still being written and synthesized. **Esc** stops
   her mid-sentence (a second Esc closes the chat), a new message interrupts her, and turning

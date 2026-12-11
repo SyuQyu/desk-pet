@@ -141,7 +141,12 @@ const MORPH_PATTERNS = {
 // Which clip to play: walking/waving/sleeping win; otherwise talk while speaking,
 // then the current emotion's body language, then idle.
 // Emotion clips play a couple of times, then she settles back to idle (no endless head-shaking).
+// Being carried beats everything, then one-shot moves (hop, landing, idle fidgets), then sitting on a ledge.
 function chooseClip(s, actions, spent) {
+  if (s.forceClip && actions[s.forceClip]) return s.forceClip;
+  if (s.dragging && actions.drag) return 'drag';
+  if (s.oneShot && actions[s.oneShot]) return s.oneShot;
+  if (s.perched && actions.perch) return 'perch';
   if (actions[s.mode] && s.mode !== 'listen' && s.mode !== 'idle') return s.mode;
   if (s.speaking && actions.talk) return 'talk';
   if (actions[s.emotion] && !spent.has(s.emotion)) return s.emotion;
@@ -149,10 +154,22 @@ function chooseClip(s, actions, spent) {
 }
 const WAVE_FIX = Number(cfg.waveFix ?? 0.6);
 const EMOTION_CLIPS = new Set(['happy', 'annoyed', 'sad', 'shy', 'thinking', 'surprised']);
+// Played once and held on the last frame until the behavior engine moves on.
+const ONE_SHOT_CLIPS = new Set(['hop', 'land', 'stretch', 'lookaround', 'yawn']);
+const IDLE_FIDGETS = ['stretch', 'lookaround', 'yawn'];
+// Window pixels → world units (the character is framed 340 px tall at 1.6 units).
+const PX = 1.6 / 340;
+// On a title bar she sits this many px above her usual feet line, so dangling legs stay inside the window.
+const LEDGE_PX = 80;
 
 // Small per-clip corrections after retargeting, e.g. Mixamo's wave brings the hand across
 // a slim anime face: swing the upper arm outward. Euler radians in the bone's parent space.
-const CLIP_FIX = { wave: { rightUpperArm: [0, 0, WAVE_FIX] } };
+const CLIP_FIX = {
+  wave: { rightUpperArm: [0, 0, WAVE_FIX] },
+  // The jump and landing stare at the floor the whole time; lift her chin so her face stays visible.
+  hop: { neck: [-0.12, 0, 0], head: [-0.18, 0, 0] },
+  land: { neck: [-0.1, 0, 0], head: [-0.15, 0, 0] },
+};
 
 // ---------- rig: VRM ----------
 function makeVrmRig(vrm, clips = []) {
@@ -173,7 +190,9 @@ function makeVrmRig(vrm, clips = []) {
     current = actions.idle ? 'idle' : clips[0].name;
     actions[current].play();
     for (const n of Object.keys(actions)) {
-      if (EMOTION_CLIPS.has(n)) { actions[n].setLoop(THREE.LoopRepeat, 2); actions[n].clampWhenFinished = true; }
+      // Thinking keeps looping while she waits for the AI; other emotions play twice and settle.
+      if (EMOTION_CLIPS.has(n) && n !== 'thinking') { actions[n].setLoop(THREE.LoopRepeat, 2); actions[n].clampWhenFinished = true; }
+      if (ONE_SHOT_CLIPS.has(n)) { actions[n].setLoop(THREE.LoopOnce, 1); actions[n].clampWhenFinished = true; }
     }
     mixer.addEventListener('finished', (e) => { if (EMOTION_CLIPS.has(e.action.getClip().name)) spent.add(e.action.getClip().name); });
   }
@@ -181,7 +200,8 @@ function makeVrmRig(vrm, clips = []) {
   // Crossfades: every clip eases toward its target weight, and the weights are normalized so they always add up
   // to 1 (anything less lets the VRM's T-pose leak in mid-transition, which lifts the arms).
   const blend = {};
-  const FADE = { sleep: 0.45, walk: 0.14, talk: 0.22, wave: 0.2 }; // time constant in seconds (~3x = settled)
+  const FADE = { sleep: 0.45, walk: 0.14, talk: 0.22, wave: 0.2, perch: 0.2, drag: 0.08, land: 0.06, hop: 0.07,
+    stretch: 0.3, lookaround: 0.3, yawn: 0.3, thinking: 0.3 }; // time constant in seconds (~3x = settled)
   if (current) blend[current] = 1;
   function blendWeights(dt) {
     const k = 1 - Math.exp(-dt / (FADE[current] ?? (EMOTION_CLIPS.has(current) ? 0.25 : 0.18)));
@@ -201,8 +221,35 @@ function makeVrmRig(vrm, clips = []) {
   const hips = B('hips'), hipsRest = hips?.position.clone();
   const fixQ = new THREE.Quaternion(), fixE = new THREE.Euler();
   const lookQ = new THREE.Quaternion(), e = new THREE.Euler();
+  const hv = new THREE.Vector3(), bv = new THREE.Vector3();
+  // Hop timing: when the clip's hips rise above standing height (take-off) and come back (touch-down).
+  // The window's own arc carries her through the air, so the clip is time-scaled to match it.
+  let hop = null;
+  const hopTrack = actions.hop?.getClip().tracks.find((tr) => tr.name === `${hips?.name}.position`);
+  if (hopTrack && hipsRest) {
+    const T = hopTrack.times, V = hopTrack.values, up = hipsRest.y * 1.03;
+    let t1 = -1, t2 = -1;
+    for (let i = 0; i < T.length; i++) if (V[i * 3 + 1] > up) { if (t1 < 0) t1 = T[i]; t2 = T[i]; }
+    if (t1 > 0 && t2 > t1) hop = { takeoff: t1, air: t2 - t1, dur: actions.hop.getClip().duration };
+  }
+  let lift = 0, seat = 0;
+  const ARMS = ['left', 'right'].map((side) => ({
+    upper: B(`${side}UpperArm`), lower: B(`${side}LowerArm`), hand: B(`${side}Hand`), tip: B(`${side}MiddleProximal`) || B(`${side}Hand`),
+  }));
+  const hc = new THREE.Vector3(), pt = new THREE.Vector3(), sh = new THREE.Vector3(), aq = new THREE.Quaternion(),
+    pq = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), lo = new THREE.Vector3();
+  const HEAD_R = 0.14; // head radius + a hand's thickness, in world units (the character is 1.6 tall)
+  const w = (n) => (actions[n]?.isRunning() ? actions[n].getEffectiveWeight() : 0);
   return {
     hasClip: (m) => !!actions[m],
+    clipDuration: (m) => (actions[m] ? actions[m].getClip().duration / actions[m].timeScale : 0),
+    // Start the hop clip so it leaves the ground `lead` seconds from now and spends `air` seconds airborne.
+    hopTiming(air) {
+      if (!hop) return null;
+      const scale = hop.air / air;
+      actions.hop.timeScale = scale;
+      return { lead: hop.takeoff / scale, dur: hop.dur / scale };
+    },
     pose(s, t, dt) {
       if (mixer) {
         if (s.emotion !== lastEmotion) { spent.delete(s.emotion); lastEmotion = s.emotion; }
@@ -214,9 +261,23 @@ function makeVrmRig(vrm, clips = []) {
           current = want;
         }
         blendWeights(dt);
-        mixer.update(dt);
+        if (s.forceTime != null && actions[current]) { actions[current].time = s.forceTime; actions[current].weight = 1; }
+        mixer.update(s.forceTime != null ? 0 : dt);
         // Keep her standing on the same spot: cancel the clip's sideways hip drift.
         if (hips && hipsRest) { hips.position.x = hipsRest.x; hips.position.z = hipsRest.z; }
+        // The window's arc does the jumping: keep the crouch and landing squash, drop the clip's own rise.
+        // Same while dangling from the cursor: the hanging clip hoists her up, which would push her hands out the top.
+        for (const n of ['hop', 'drag']) {
+          if (hips && hipsRest && w(n) > 0.01) hips.position.y = Math.min(hips.position.y, lerp(hips.position.y, hipsRest.y, w(n)));
+        }
+        // On a ledge: lift her so the title bar is her floor, and drop the sitting clip's chair height onto it.
+        lift = lerp(lift, s.perched ? LEDGE_PX * PX : 0, Math.min(1, dt * 6));
+        if (hips && w('perch') > 0.01) {
+          vrm.scene.updateMatrixWorld(true);
+          const hy = hips.getWorldPosition(hv).y - body.getWorldPosition(bv).y; // hip height above her floor
+          seat = lerp(seat, (0.1 - hy) * w('perch'), Math.min(1, dt * 10)); // hip joint ~0.1 above the seat
+        } else seat = lerp(seat, 0, Math.min(1, dt * 10));
+        body.position.y = lift + seat;
         for (const [clip, fix] of Object.entries(CLIP_FIX)) {
           // An action that never played reports weight 1, so only count clips that are actually running.
           const w = actions[clip]?.isRunning() ? actions[clip].getEffectiveWeight() : 0;
@@ -227,7 +288,16 @@ function makeVrmRig(vrm, clips = []) {
         }
         // Turn the head toward the cursor on top of the clip.
         if (bones.head && s.mode !== 'sleep') {
-          bones.head.quaternion.multiply(lookQ.setFromEuler(e.set(s.lookPitch * 0.4, s.lookYaw * 0.6, 0)));
+          const g = s.lookGain ?? 1;
+          bones.head.quaternion.multiply(lookQ.setFromEuler(e.set(s.lookPitch * 0.4 * g, s.lookYaw * 0.6 * g, 0)));
+        }
+        keepHandsOffFace();
+        // Dozing: head drops forward and slowly nods.
+        const sw = w('sleep');
+        if (sw > 0.01) {
+          const nod = sw * (0.42 + Math.sin(t * 0.9) * 0.06 + Math.max(0, Math.sin(t * 0.23)) ** 8 * 0.18);
+          bones.neck?.quaternion.multiply(lookQ.setFromEuler(e.set(nod * 0.45, 0, sw * 0.08)));
+          bones.head?.quaternion.multiply(lookQ.setFromEuler(e.set(nod * 0.55, 0, sw * 0.12)));
         }
       } else {
         poseProcedural(s, t);
@@ -235,6 +305,33 @@ function makeVrmRig(vrm, clips = []) {
       faceAndUpdate(s, t, dt);
     },
   };
+  // Retargeted clips were made for a man with a small head: a hand meant to sit at the mouth or chin can sink
+  // into a big anime head. Swing the upper arm just far enough that the hand and forearm stay outside it.
+  function keepHandsOffFace() {
+    if (!bones.head) return;
+    vrm.scene.updateMatrixWorld(true);
+    bones.head.getWorldQuaternion(pq);
+    for (const a of ARMS) {
+      if (!a.upper || !a.hand) continue;
+      for (let iter = 0; iter < 2; iter++) {
+        hc.set(0, 0.085, 0.025).applyQuaternion(pq).add(bones.head.getWorldPosition(v1));
+        // Deepest of: fingers, wrist, middle of the forearm.
+        let worst = null, depth = 0;
+        a.lower.getWorldPosition(lo);
+        for (const p of [a.tip.getWorldPosition(new THREE.Vector3()), a.hand.getWorldPosition(new THREE.Vector3()),
+          a.hand.getWorldPosition(new THREE.Vector3()).add(lo).multiplyScalar(0.5)]) {
+          const d = HEAD_R - p.distanceTo(hc);
+          if (d > depth) { depth = d; worst = p; }
+        }
+        if (!worst) break;
+        a.upper.getWorldPosition(sh);
+        pt.copy(worst).sub(hc).normalize().multiplyScalar(HEAD_R + 0.005).add(hc); // pushed out to the surface
+        aq.setFromUnitVectors(v1.copy(worst).sub(sh).normalize(), v2.copy(pt).sub(sh).normalize());
+        rotateWorld(a.upper, aq);
+        a.upper.updateMatrixWorld(true);
+      }
+    }
+  }
   function poseProcedural(s, t) {
       const walk = s.mode === 'walk' ? 1 : 0;
       const sw = Math.sin(t * 9) * 0.5 * walk;
@@ -484,6 +581,19 @@ function makePlaceholderRig() {
   };
 }
 
+// Some Mixamo clips start turned away (e.g. "Jump" faces the back): turn the whole clip so it starts facing
+// the camera. Turning within the clip (looking around, walking) is kept.
+function faceForward(clip, hips) {
+  const tr = clip.tracks.find((x) => x.name === `${hips?.name}.quaternion`);
+  if (!tr) return;
+  const q0 = new THREE.Quaternion().fromArray(tr.values, 0);
+  const yaw = new THREE.Euler().setFromQuaternion(q0, 'YXZ').y;
+  if (Math.abs(yaw) < 0.35) return;
+  const fix = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw), q = new THREE.Quaternion();
+  for (let i = 0; i < tr.values.length; i += 4) q.fromArray(tr.values, i).premultiply(fix).toArray(tr.values, i);
+  console.log(`[vrm] ${clip.name}: turned ${Math.round((-yaw * 180) / Math.PI)} deg to face forward`);
+}
+
 // ---------- load ----------
 async function loadModel(url) {
   const loader = new GLTFLoader();
@@ -498,6 +608,7 @@ async function loadModel(url) {
     vrm.scene.updateMatrixWorld(true);
     const clips = (await Promise.all(Object.entries(cfg.animations || {}).map(([name, u]) =>
       loadMixamoClip(u, vrm, name).catch((err) => { console.error('clip failed', name, err); return null; })))).filter(Boolean);
+    for (const c of clips) faceForward(c, vrm.humanoid.getNormalizedBoneNode('hips'));
     console.log('[vrm] clips:', clips.map((c) => c.name).join(', ') || 'none');
     body.add(vrm.scene);
     frameModel(vrm.scene, 1.6, vrm.humanoid.getNormalizedBoneNode('hips'));
@@ -518,6 +629,12 @@ try {
 // ---------- state ----------
 const S = {
   mode: 'idle',          // idle | walk | wave | sleep | listen
+  modeSince: 0,
+  perched: false,        // sitting on another window's title bar
+  dragging: false,       // being carried (or falling after being let go)
+  oneShot: null, oneShotUntil: 0, // a clip that plays once: hop, land, idle fidgets
+  forceClip: null,       // selftest only
+  lookGain: 1,           // >1 while the user is typing: she watches the cursor more closely
   modeUntil: 0,
   emotion: 'neutral', emotionUntil: 0,
   talking: false,
@@ -532,7 +649,18 @@ const S = {
   busy: false,
 };
 const now = () => performance.now() / 1000;
-function setMode(m, secs = 0) { S.mode = m; S.modeUntil = secs ? now() + secs : 0; }
+function setMode(m, secs = 0) {
+  if (m !== S.mode) S.modeSince = now();
+  if (m !== 'idle' && IDLE_FIDGETS.includes(S.oneShot)) S.oneShot = null; // a fidget never holds up real moves
+  S.mode = m; S.modeUntil = secs ? now() + secs : 0;
+}
+// Play a one-shot clip (hop, land, stretch...). Returns its length in seconds, 0 if this rig doesn't have it.
+function playOnce(name) {
+  const d = rig?.clipDuration?.(name) || 0;
+  if (!d) return 0;
+  S.oneShot = name; S.oneShotUntil = now() + d - 0.12;
+  return d;
+}
 function setEmotion(e, secs = 6) { S.emotion = e; S.emotionUntil = now() + secs; }
 window.pet.onSetWalk((on) => { S.walkEnabled = on; if (!on && S.mode === 'walk') setMode('idle'); });
 
@@ -552,6 +680,7 @@ function alphaAt(x, y) {
 function setIgnore(v) { if (v !== ignoring) { ignoring = v; window.pet.setIgnoreMouse(v); } }
 
 window.pet.onCursor((c) => {
+  if (c.x !== cursor.x || c.y !== cursor.y) cursor.movedAt = now();
   cursor.x = c.x; cursor.y = c.y; cursor.idle = c.idle;
   if (dragging || S.chatOpen || asking) return;
   overPet = alphaAt(c.x, c.y) > 10 || overMore(c.x, c.y);
@@ -571,10 +700,35 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const dx = e.screenX - last.x, dy = e.screenY - last.y;
   if (dx || dy) window.pet.drag(dx, dy);
   last = { x: e.screenX, y: e.screenY };
+  // Picked up: legs dangle, and she's no longer sitting on whatever window she was on.
+  if (!S.dragging && Math.hypot(e.screenX - downAt.x, e.screenY - downAt.y) >= 6) {
+    S.dragging = true; S.oneShot = null; S.perched = false; perch = null;
+    if (S.mode === 'sleep') hideBubble();
+    if (S.mode !== 'listen') setMode('idle');
+    setEmotion('surprised', 30);
+  }
 });
+// Let go: drop to the taskbar, land, and complain about it.
+const DROP_LINES = {
+  en: ['Hey! Put me down gently next time!', 'Ow... warn me before you drop me!', 'I-I can walk by myself, you know!'],
+  id: ['Ih! Turunin pelan-pelan dong!', 'Aduh... bilang dulu kalau mau dilepas!', 'A-aku bisa jalan sendiri tau!'],
+};
+async function letGo() {
+  let fell = false;
+  try { fell = await window.pet.fall(); } finally { S.dragging = false; }
+  playOnce('land');
+  if (!fell) { setEmotion('neutral', 1); return; }
+  setEmotion('annoyed', 5);
+  if (Math.random() < 0.5) {
+    const langs = cfg.languages || ['en'];
+    const lines = DROP_LINES[langs[Math.floor(Math.random() * langs.length)]] || DROP_LINES.en;
+    say(lines[Math.floor(Math.random() * lines.length)]);
+  }
+}
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!dragging) return;
   dragging = false;
+  if (S.dragging) { letGo(); return; }
   if (Math.hypot(e.screenX - downAt.x, e.screenY - downAt.y) >= 4) return;
   const t = now();
   if (t - lastClick < 0.35) openChat(); else poke();
@@ -1227,7 +1381,12 @@ function think(t) {
   if (cfg.selftestMode) {
     const [k, v] = cfg.selftestMode.split(':');
     if (k === 'fg') { if (!S.fgLogged) { S.fgLogged = true; window.pet.foreground().then((f) => console.log('[selftest] fg', JSON.stringify(f))); } return; }
-    if (k === 'emotion') setEmotion(v, 99); else if (S.mode !== k) setMode(k);
+    if (k === 'emotion') setEmotion(v, 99);
+    else if (k === 'clip') { const [c, at] = v.split('@'); S.forceClip = c; S.forceTime = at ? Number(at) : null; } // clip:yawn@1.5
+    else if (k === 'perch') S.perched = true;          // sitting on a title bar
+    else if (k === 'drag') S.dragging = true;          // being carried
+    else if (k === 'busy') { S.busy = true; setEmotion('thinking', 99); } // waiting for the AI
+    else if (S.mode !== k) setMode(k);
     return;
   }
   // Focus mode: stay put and quiet. Reading counts as working, so no dozing off either.
@@ -1240,6 +1399,7 @@ function think(t) {
   }
   // Sleep when the user has been away; wake when they come back.
   if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep') {
+    if (perch) { if (!roamBusy) roamDown(); return; } // doze on the taskbar, not on a window's edge
     setMode('sleep'); S.facing = 0; if (!QUIET) say('Zzz...', { ms: 0, typewriter: false }); zzzShown = true;
   }
   if (S.mode === 'sleep') {
@@ -1253,12 +1413,22 @@ function think(t) {
   }
   if (S.emotion !== 'neutral' && t > S.emotionUntil && !S.busy) S.emotion = 'neutral';
   if (S.modeUntil && t > S.modeUntil) setMode('idle');
-  if (S.chatOpen || dragging || S.busy) return;
+  if (S.chatOpen || dragging || S.dragging || S.busy) return;
 
   if (S.mode === 'idle' && t > nextDecision && !roamBusy) {
     if (t > nextMischief && cursor.idle < 90) { mischief(t); nextDecision = t + 6; return; }
-    if (perch) { if (t > perch.until) roamDown(); else { checkPerch(); } }
+    if (perch) {
+      if (t > perch.until) roamDown(); else checkPerch();
+      nextDecision = t + 5 + Math.random() * 8;
+      return; // sitting on a window: no walking or waving off the edge
+    }
     const r = Math.random();
+    // Standing around for a while: stretch, look around, or yawn (more likely when you've gone quiet).
+    if (!S.oneShot && t - S.modeSince > 12 && r > 0.6) {
+      const tired = cursor.idle > 40;
+      const pick = tired && Math.random() < 0.6 ? 'yawn' : IDLE_FIDGETS[Math.floor(Math.random() * IDLE_FIDGETS.length)];
+      if (playOnce(pick)) { S.modeSince = t; nextDecision = t + rig.clipDuration(pick) + 3 + Math.random() * 5; return; }
+    }
     if (cfg.roam !== false && !perch && r < 0.18) { roamUp(t); nextDecision = t + 8; return; }
     if (S.walkEnabled && r < 0.55) {
       walkDir = Math.random() < 0.5 ? -1 : 1;
@@ -1279,14 +1449,26 @@ async function roamUp(t) {
     // Only real, floating windows with room above them (not maximized/fullscreen, not ourselves).
     if (!f || f.own || f.maximized || f.fullscreen || f.w < 360 || f.y < 380) return;
     const fx = f.x + 80 + Math.random() * (f.w - 160);
-    S.facing = 0; hopT = 1; setEmotion('happy', 3);
-    await window.pet.hopTo(fx, f.y + 4, { minX: f.x + 40, maxX: f.x + f.w - 40 });
+    S.facing = 0; setEmotion('happy', 3);
+    if (S.mode === 'walk') setMode('idle');
+    await hop();
+    // With a sitting clip she sits on the bar with her legs over the edge: the window goes lower so they fit.
+    const sits = !!rig.hasClip?.('perch');
+    S.perched = sits;
+    await window.pet.hopTo(fx, f.y + 4 + (sits ? LEDGE_PX : 0), { minX: f.x + 40, maxX: f.x + f.w - 40 });
     perch = { hwnd: f.hwnd, y: f.y, x: f.x, until: t + 25 + Math.random() * 45 };
   } finally { roamBusy = false; }
 }
 async function roamDown() {
   roamBusy = true; perch = null;
-  try { hopT = 1; await window.pet.hopDown(); } finally { roamBusy = false; }
+  try { await hop(); S.perched = false; await window.pet.hopDown(); } finally { roamBusy = false; }
+}
+// Crouch and spring with the hop clip so she leaves the ground as the window starts its arc.
+async function hop() {
+  const tm = rig.hopTiming?.(0.68);
+  if (!tm) { hopT = 1; return; }
+  S.oneShot = 'hop'; S.oneShotUntil = now() + tm.dur - 0.1;
+  await new Promise((r) => setTimeout(r, tm.lead * 1000));
 }
 // Window moved, closed or covered by another → get off it.
 async function checkPerch() {
@@ -1360,6 +1542,9 @@ function tick() {
   const calm = S.focus.phase === 'focus' ? 0.35 : 1; // focusing: only glances, slowly
   const yaw = looking ? clamp((cursor.x - innerWidth / 2) / 600, -0.7, 0.7) * calm : 0;
   const pitch = looking ? clamp((cursor.y - innerHeight * 0.36) / 600, -0.4, 0.4) * calm : 0;
+  // Typing (keys keep the system awake while the mouse sits still): she watches the cursor more closely.
+  const typing = looking && cursor.idle < 1.5 && now() - (cursor.movedAt || 0) > 2;
+  S.lookGain = lerp(S.lookGain, typing ? 1.5 : 1, Math.min(1, dt * 2));
   S.lookYaw = lerp(S.lookYaw, yaw, Math.min(1, dt * 8 * calm));
   S.lookPitch = lerp(S.lookPitch, pitch, Math.min(1, dt * 8 * calm));
 
@@ -1373,8 +1558,7 @@ function tick() {
   const breathe = S.mode === 'sleep' ? Math.sin(t * 1.2) * 0.012 : Math.sin(t * 2) * 0.008;
   root.position.y = breathe + (hopT > 0 ? Math.sin((1 - hopT) * Math.PI) * 0.12 : 0);
   if (S.mode !== 'walk') { body.rotation.z = lerp(body.rotation.z, 0, dt * 6); }
-  // Lying-down sleep clips are wider than the window: shrink a little while asleep.
-  root.scale.setScalar(lerp(root.scale.x, S.mode === 'sleep' && rig.hasClip?.('sleep') ? 0.78 : 1, Math.min(1, dt * 4)));
+  if (S.oneShot && now() > S.oneShotUntil) S.oneShot = null;
 
   const amp = voiceAmplitude();
   S.mouthOpen = voiceActive() ? lerp(S.mouthOpen, amp, Math.min(1, dt * 18))

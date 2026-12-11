@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('pet', {
   foreground: () => ipcRenderer.invoke('foreground'),
   hopTo: (x, y, perch) => ipcRenderer.invoke('hop-to', x, y, perch),
   hopDown: () => ipcRenderer.invoke('hop-down'),
+  fall: () => ipcRenderer.invoke('fall'),
   perched: () => ipcRenderer.invoke('perched'),
   mischief: (kind) => ipcRenderer.invoke('mischief', kind),
   chat: (text) => ipcRenderer.invoke('chat', text),
