@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const actions = require('./actions');
+const store = require('./store');
 const memory = require('./memory');
 const screenLook = require('./screen');
 const usage = require('./usage');
@@ -38,7 +39,8 @@ function systemPrompt(userText, ctx) {
     `Current local time: ${new Date().toLocaleString()}.`,
     ...((() => { const n = require('./wawatch').notesFor(userText); return n ? [n] : []; })()),
     ...(ctx?.statusLines?.length ? [`Status right now (this is true, whatever earlier messages said): ${ctx.statusLines.join(' ')}`] : []),
-    ...(ctx?.server ? ['The user is chatting with you through Discord DMs. You run on a small server that is always on, and you share your memory and chat history with yourself on their PC. Remembering things, timers, WhatsApp, calendar and mail all work from here; PC things (apps, screen, screenshots, media keys) are done on their PC when it is on. Lines starting with "(di PC)" happened at the PC.']
+    ...(ctx?.via === 'pc' ? ['The user is talking to you at their PC, where you live as the desktop pet. Your mind (memory, chat history, WhatsApp, reminders) lives on their always-on server, the same one that answers them on Discord, so everything said in either place is one conversation. PC things (apps, screen, media keys, clipboard) are done on the PC. Lines starting with "(di PC)" were said at the PC while the server couldn\'t be reached.']
+      : ctx?.server ? ['The user is chatting with you through Discord DMs. You run on a small server that is always on, and you share your memory and chat history with yourself on their PC. Remembering things, timers, WhatsApp, calendar and mail all work from here; PC things (apps, screen, screenshots, media keys) are done on their PC when it is on. Lines starting with "(di PC)" happened at the PC.']
       : ctx?.remote === 'discord' ? ['The user is away from the PC, chatting with you from their phone through Discord DMs. You still live on the PC; timers you set ring there and in Discord.']
         : ['Lines starting with "(lewat Discord)" are things the user told you through Discord on their phone; you remember them.']),
     ...(remembered ? [remembered] : []),
@@ -53,7 +55,7 @@ function init(config, rootDir) {
   dataDir = path.join(rootDir, 'data');
   require('./wawatch').init(rootDir); // WhatsApp watch rules and notes live in this data folder too
   historyFile = path.join(dataDir, `history-${config.characterKey || 'default'}.json`);
-  try { history = JSON.parse(fs.readFileSync(historyFile, 'utf8')); } catch { history = []; }
+  history = store.read(historyFile) || [];
   // Long-term memory (memory.js) extracts facts with the cheap tool model.
   memory.init({
     dir: rootDir, cfg: config,
@@ -66,10 +68,7 @@ function init(config, rootDir) {
   });
 }
 
-function save() {
-  fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(historyFile, JSON.stringify(history.slice(-MAX_HISTORY), null, 1));
-}
+function save() { store.write(historyFile, history.slice(-MAX_HISTORY)); }
 
 function reset() { history = []; save(); }
 
@@ -196,8 +195,11 @@ function noticeMsg() {
 function remember(userText, reply) {
   history.push({ role: 'user', content: userText }, { role: 'assistant', content: `[${reply.emotion}] ${reply.text}` });
   save();
-  try { onTurn?.({ user: userText, assistant: `[${reply.emotion}] ${reply.text}`, at: Date.now() }); } catch {}
+  try { onTurn?.({ user: userText, assistant: `[${reply.emotion}] ${reply.text}`, at: Date.now(), via: turnVia.getStore() || null }); } catch {}
 }
+// Where the exchange running now came from ('pc' for the pet talking through the server), for sync.
+const turnVia = new (require('async_hooks').AsyncLocalStorage)();
+const runAs = (via, fn) => turnVia.run(via, fn);
 
 // Sync (main/relay-client.js, server.js): every exchange is handed to onTurn; a turn from the other side
 // (Discord on the server, or the pet on the PC) joins this history marked with where it happened.
@@ -205,7 +207,8 @@ let onTurn = null;
 function setOnTurn(fn) { onTurn = fn; }
 function addTurn(t, via) {
   if (!t?.user || !t?.assistant) return;
-  history.push({ role: 'user', content: `(${via}) ${String(t.user).slice(0, 1000)}` }, { role: 'assistant', content: String(t.assistant).slice(0, 2000) });
+  // The pet's own conversation, held by the server: no label, it happened right here.
+  history.push({ role: 'user', content: t.via === 'pc' ? String(t.user).slice(0, 1000) : `(${via}) ${String(t.user).slice(0, 1000)}` }, { role: 'assistant', content: String(t.assistant).slice(0, 2000) });
   save();
 }
 
@@ -252,6 +255,11 @@ async function chatTurn(userText, ctx, stream) {
   // 1c) Clipboard helper ("terjemahin", "rangkumin ini", "benerin grammar-nya"): the copied text,
   // checked for secrets first, on the cheap tool model (clipboard.js).
   const clip = clipboard.parseRequest(userText);
+  if (clip && ctx?.runClip) { // a pet turn held by the server: the clipboard is on the PC, so it runs there
+    const reply = await ctx.runClip({ ...clip, lang: clipboard.commandLang(userText) });
+    if (!reply.error) remember(userText, reply);
+    return reply;
+  }
   if (clip && ctx?.server) { // the clipboard is on the PC, the server can't read it
     const reply = { ...(await narrate(userText, 'Failed: the clipboard helper only works at the PC, not from the server.', key, ctx)), action: 'clipboard' };
     remember(userText, reply);
@@ -276,14 +284,14 @@ async function chatTurn(userText, ctx, stream) {
     remember(userText, reply);
     return reply;
   }
-  if (screenLook.wantsLook(userText) && ctx?.delegate?.has('look_at_screen')) {
+  // At the pet a picture can't be sent back, so "screenshot layarku" / "capture screen" means: look and say.
+  const shotHere = !ctx?.sendImage && (!ctx?.server || ctx?.via === 'pc') && screenLook.SHOT.test(userText) && !/\b(ini|this|itu|that)\b/i.test(userText.replace(screenLook.SHOT, ''));
+  if ((screenLook.wantsLook(userText) || shotHere) && ctx?.delegate?.has('look_at_screen')) {
     const result = await actions.execute('look_at_screen', { question: userText, scope: screenLook.scopeFor(userText) }, { ...ctx, userText });
     const reply = { emotion: /^failed/i.test(result) ? 'annoyed' : 'thinking', text: result.replace(/^Failed:\s*/i, ''), action: 'look_at_screen' };
     remember(userText, reply);
     return reply;
   }
-  // At the PC a picture can't be sent back, so "screenshot layarku" / "capture screen" means: look and say.
-  const shotHere = !ctx?.sendImage && !ctx?.server && screenLook.SHOT.test(userText) && !/\b(ini|this|itu|that)\b/i.test(userText.replace(screenLook.SHOT, ''));
   if (screenLook.wantsLook(userText) || shotHere) {
     const blocked = ctx?.blockTool?.('look_at_screen'); // off for Discord unless allowed (discord.js)
     if (blocked) {
@@ -443,4 +451,4 @@ async function draftReply({ name, conversation }) {
   } catch (err) { console.error('[brain] draft', err.message); return null; }
 }
 
-module.exports = { setOnTurn, addTurn, looksLikeAction, claimsAction, init, chat, reset, parse, draftReply };
+module.exports = { setOnTurn, addTurn, runAs, looksLikeAction, claimsAction, init, chat, reset, parse, draftReply };

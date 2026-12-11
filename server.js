@@ -49,12 +49,15 @@ const blockTool = (name) => {
 const delegate = {
   has: (name) => PC_TOOLS.has(name) && relay.connected(),
   async run(name, args, ctx) {
-    const r = await relay.call(name, args, ctx.userText);
+    const r = await relay.call(name, args, ctx.userText, 90000, ctx.via || 'discord');
     if (r.image && ctx.sendImage) await ctx.sendImage(Buffer.from(r.image, 'base64'), 'screen.jpg');
     return String(r.result || 'Done.');
   },
 };
 
+// One database for everything she knows (store.js): memory, chat history, WhatsApp watch rules and notes.
+require('./store').useSqlite(path.join(DIR, 'data', 'hana.db'));
+log('[store] database:', path.join(DIR, 'data', 'hana.db'));
 brain.init(active(), DIR);
 briefing.init({ getConfig: active, userDir: DIR, brain, whatsapp: wa });
 google.init(DIR, { stateChanged: (s) => log('[google]', s.status || JSON.stringify(s)) });
@@ -65,6 +68,32 @@ const sync = require('./sync').create({ dir: DIR, send: (m) => relay.send(m), ot
 relay.on('memory', (m) => sync.handle(m));
 relay.on('turns', (m) => sync.handle(m));
 relay.on('wawatch', (m) => sync.handle(m));
+// ---------- the pet's conversation (the PC sends every chat turn here; one mind for both places) ----------
+const pcChats = new Map(); // id -> AbortController
+relay.on('chat', async (m) => {
+  const id = m.id, ac = new AbortController();
+  pcChats.set(id, ac);
+  const images = (Array.isArray(m.images) ? m.images : []).filter((u) => typeof u === 'string' && /^data:image\//.test(u)).slice(0, 3);
+  const ctx = {
+    via: 'pc', server: true, delegate, remind: remindUser, statusLines: statusLines(),
+    ...(images.length ? { images } : {}),
+    // Yes/No goes to the pet's bubble; no answer (or no PC) is a No.
+    confirm: async (text, ms = 60000) => !!(await relay.request({ type: 'confirm', text: String(text) }, ms + 5000))?.yes,
+    status: (text) => relay.send({ type: 'chat-status', id, text: String(text) }),
+    runClip: async (clip) => (await relay.request({ type: 'clip', clip }, 120000))?.reply || { emotion: 'sad', text: 'Clipboard-nya gak bisa aku baca sekarang.', error: true },
+  };
+  let reply;
+  try {
+    reply = await brain.runAs('pc', () => brain.chat(String(m.text || '').slice(0, 4000), ctx, {
+      onDelta: (d) => relay.send({ type: 'chat-delta', id, d }), signal: ac.signal,
+    }));
+  } catch (err) {
+    log('[pet chat]', err.message);
+    reply = { emotion: 'sad', text: err.name === 'AbortError' ? '' : `Error: ${err.message}`, error: true };
+  } finally { pcChats.delete(id); }
+  relay.send({ type: 'chat-done', id, reply });
+});
+relay.on('chat-cancel', (m) => pcChats.get(m.id)?.abort());
 relay.on('dm', (m) => discord.dm(`⏰ ${String(m.text || '').slice(0, 1500)}`).catch(() => {})); // PC timer, user away
 // A reminder rings once: on the PC when the user is at it, otherwise as a Discord DM.
 async function remindUser(text) {

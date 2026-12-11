@@ -16,8 +16,8 @@ function settings() {
   const c = getConfig() || {};
   return { enabled: true, time: '05:00', city: '', language: 'auto', ...(c.briefing || {}) };
 }
-function readState() { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { return {}; } }
-function writeState(s) { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(s, null, 1)); }
+function readState() { return require('./store').read(stateFile) || {}; }
+function writeState(s) { require('./store').write(stateFile, s); }
 
 // ---------- reminders: set_timer records its timers here so the briefing can mention today's ----------
 const reminders = []; // { at: ms, message }
@@ -35,7 +35,7 @@ function pickLanguage() {
   // auto: whatever the user has been writing to the pet lately, else the system language.
   try {
     const c = getConfig();
-    const hist = JSON.parse(fs.readFileSync(path.join(dataDir, `history-${c.characterKey || c.character || 'default'}.json`), 'utf8'));
+    const hist = require('./store').read(path.join(dataDir, `history-${c.characterKey || c.character || 'default'}.json`)) || [];
     const said = hist.filter((m) => m.role === 'user').slice(-6).map((m) => m.content).join(' ');
     if (said.trim()) return (said.match(ID_WORDS) || []).length >= 2 ? 'id' : 'en';
   } catch {}

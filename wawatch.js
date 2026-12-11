@@ -4,19 +4,19 @@
 // Rules live in data/wa-watch.json and sync between the PC and the server (sync.js); notes stay where taken.
 const fs = require('fs');
 const path = require('path');
+const store = require('./store');
 
 const NOTES_MAX = 500;
 let dir = null, rules = [], updated = 0, notes = [], onChange = null;
 
 const file = (n) => path.join(dir, 'data', n);
 function load() {
-  try { const j = JSON.parse(fs.readFileSync(file('wa-watch.json'), 'utf8')); rules = j.rules || []; updated = j.updated || 0; } catch { rules = []; updated = 0; }
-  try { notes = JSON.parse(fs.readFileSync(file('wa-notes.json'), 'utf8')); } catch { notes = []; }
+  const j = store.read(file('wa-watch.json')) || {}; rules = j.rules || []; updated = j.updated || 0;
+  notes = store.read(file('wa-notes.json')) || [];
 }
 function init(userDir) { if (dir !== userDir) { dir = userDir; load(); } }
 function saveRules(silent) {
-  fs.mkdirSync(path.dirname(file('wa-watch.json')), { recursive: true });
-  fs.writeFileSync(file('wa-watch.json'), JSON.stringify({ updated, rules }, null, 1));
+  store.write(file('wa-watch.json'), { updated, rules });
   if (!silent) onChange?.(exportRules());
 }
 const norm = (s) => String(s || '').toLowerCase().replace(/^[~+]/, '').trim();
@@ -51,7 +51,7 @@ const list = () => rules.slice();
 function note(rule, { name, text, at }) {
   notes.push({ who: rule.who, from: name, text: String(text || '').slice(0, 2000), at: at || Date.now() });
   if (notes.length > NOTES_MAX) notes = notes.slice(-NOTES_MAX);
-  try { fs.mkdirSync(path.dirname(file('wa-notes.json')), { recursive: true }); fs.writeFileSync(file('wa-notes.json'), JSON.stringify(notes, null, 1)); } catch {}
+  try { store.write(file('wa-notes.json'), notes); } catch (e) { console.error('[wawatch] notes', e.message); }
 }
 function readNotes(who, max = 20) {
   const k = norm(who);

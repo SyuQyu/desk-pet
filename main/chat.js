@@ -64,7 +64,13 @@ ipcMain.handle('chat-stream', async (e, id, text, images) => {
   const ac = new AbortController();
   chatStreams.set(id, ac);
   const onDelta = (d) => { if (!e.sender.isDestroyed()) e.sender.send('chat-delta', id, d); };
-  try { return await brain.chat(text, { ...actionCtx, statusLines: statusLines(), ...(images.length ? { images } : {}) }, { onDelta, signal: ac.signal }); }
+  try {
+    // Connected to the server: it holds her mind (one memory and history with Discord). Otherwise she
+    // answers here, and the exchange goes to the server once it's back (sync.js).
+    const remote = await require('./relay-client').chat(text, { images, onDelta, signal: ac.signal });
+    if (remote) { if (remote.text) remote.model ||= 'server'; return remote; }
+    return await brain.chat(text, { ...actionCtx, statusLines: statusLines(), ...(images.length ? { images } : {}) }, { onDelta, signal: ac.signal });
+  }
   finally { chatStreams.delete(id); }
 });
 ipcMain.on('chat-cancel', (_e, id) => chatStreams.get(id)?.abort());

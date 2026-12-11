@@ -88,9 +88,9 @@ function send(msg) {
 const on = (type, fn) => { handlers[type] = fn; };
 
 // Run a tool on the PC. Resolves { result, image? (base64 jpeg) }.
-async function call(name, args, userText, ms = 90000) {
+async function call(name, args, userText, ms = 90000, via = 'discord') {
   if (!connected()) return { result: 'Failed: the Desk Pet app on the PC is not running (or not connected), so PC things can\'t be done right now.' };
-  return (await request({ type: 'tool', name, args, userText: String(userText || '').slice(0, 500) }, ms)) || { result: 'Failed: the PC did not answer in time.' };
+  return (await request({ type: 'tool', name, args, via, userText: String(userText || '').slice(0, 500) }, ms)) || { result: 'Failed: the PC did not answer in time.' };
 }
 
 module.exports = { start, connected, call, request, send, on, pcName: () => pc?.name || null };

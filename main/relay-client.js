@@ -48,6 +48,8 @@ function connect(url, token, ca) {
   sock.on('close', (code) => {
     if (ws === sock) ws = null;
     state.status = 'off';
+    // A reply that was on its way is lost with the connection.
+    for (const [id, c] of chats) { chats.delete(id); c.resolve({ emotion: 'sad', text: 'Koneksi ke server putus di tengah jalan. Coba bilang lagi ya.', error: true }); }
     if (stopped || code === 4000) return; // replaced by another connection from this PC: let that one be
     timer = setTimeout(() => connect(url, token, ca), retryMs);
     retryMs = Math.min(retryMs * 2, 120000);
@@ -58,6 +60,28 @@ async function handle(sock, data) {
   let m;
   try { m = JSON.parse(data); } catch { return; }
   if (sync?.handle(m)) return;
+  // The pet's conversation, held by the server: the reply streaming in, status lines, the end.
+  if (m.type === 'chat-delta' || m.type === 'chat-status' || m.type === 'chat-done') {
+    const c = chats.get(m.id);
+    if (!c) return;
+    if (m.type === 'chat-delta') c.onDelta?.(String(m.d || ''));
+    else if (m.type === 'chat-status') actionCtx.status(String(m.text || ''));
+    else { chats.delete(m.id); c.resolve(m.reply || { emotion: 'sad', text: 'Server gak ngasih jawaban.', error: true }); }
+    return;
+  }
+  // The server asks the user something before an action: the pet's Yes/No bubble.
+  if (m.type === 'confirm' && m.id) {
+    const yes = await actionCtx.confirm(String(m.text || ''), 60000);
+    sock.send(JSON.stringify({ id: m.id, yes: !!yes }));
+    return;
+  }
+  // The clipboard helper for a pet turn: the clipboard is here.
+  if (m.type === 'clip' && m.id) {
+    const { active } = require('./context');
+    const reply = await require('../clipboard').run(m.clip || {}, actionCtx, { cfg: active() }).catch((e) => ({ emotion: 'sad', text: e.message, error: true }));
+    sock.send(JSON.stringify({ id: m.id, reply }));
+    return;
+  }
   // A reminder from the server (Discord timer, calendar): ring here if the user is at the PC, else it DMs.
   if (m.type === 'remind' && m.id) {
     const here = powerMonitor.getSystemIdleTime() < AWAY_S;
@@ -68,7 +92,7 @@ async function handle(sock, data) {
   if (m.type !== 'tool' || !m.id || !m.name) return;
   let image = null;
   const ctx = {
-    remote: 'discord',
+    remote: m.via === 'pc' ? undefined : 'discord',
     userText: m.userText,
     confirm: async () => true, // already a Yes in Discord (actions.execute on the server asked first)
     remind: (text) => petRemind(text),
@@ -76,9 +100,26 @@ async function handle(sock, data) {
     focus: actionCtx.focus,
     sendImage: async (buf) => { image = buf.toString('base64'); },
   };
-  note(`Dari Discord: ${m.name.replace(/_/g, ' ')}`);
+  if (m.via !== 'pc') note(`Dari Discord: ${m.name.replace(/_/g, ' ')}`);
   const result = await actions.execute(m.name, m.args || {}, ctx);
   sock.send(JSON.stringify({ id: m.id, result: String(result), image }));
+}
+
+// ---------- the pet's conversation on the server ----------
+// One mind for the PC and Discord: every chat turn goes to the server's brain (memory, history, WhatsApp
+// live there). PC tools, the Yes/No bubble and the clipboard come back here. Not connected = null, and
+// the caller answers locally instead.
+const chats = new Map(); // id -> { resolve, onDelta }
+let chatSeq = 0;
+function chat(text, { images, onDelta, signal } = {}) {
+  if (!isOpen()) return null;
+  const id = `c${Date.now().toString(36)}${++chatSeq}`;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { if (chats.delete(id)) resolve({ emotion: 'sad', text: 'Server-nya kelamaan jawab. Coba lagi ya.', error: true }); }, 5 * 60000);
+    chats.set(id, { onDelta, resolve: (r) => { clearTimeout(timer); resolve(r); } });
+    signal?.addEventListener('abort', () => { send({ type: 'chat-cancel', id }); if (chats.delete(id)) { clearTimeout(timer); resolve({ emotion: 'neutral', text: '', error: true }); } });
+    if (!send({ type: 'chat', id, text, images: images || [] })) { chats.delete(id); clearTimeout(timer); resolve(null); }
+  });
 }
 
 // A reminder that rang on the PC while the user is away: also a Discord DM through the server.
@@ -90,4 +131,4 @@ const configured = () => !!(process.env.DESKPET_RELAY_URL && process.env.DESKPET
 
 function stop() { stopped = true; clearTimeout(timer); try { ws?.close(); } catch {} ws = null; state.status = 'off'; }
 
-module.exports = { start, stop, awayDm, configured, getState: () => ({ ...state }) };
+module.exports = { start, stop, awayDm, configured, chat, connected: isOpen, getState: () => ({ ...state }) };

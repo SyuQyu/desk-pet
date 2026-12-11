@@ -64,7 +64,8 @@ ipcMain.handle('focus-state', () => focus.publicState());
 app.whenReady().then(() => {
   win32.warmup();
   applyAutoStart();
-  if (waCfg().enabled && !process.env.PET_SELFTEST) waStart();
+  // With the server set up, WhatsApp lives there (one account, one mind); the pet reaches it through the server.
+  if (waCfg().enabled && !process.env.PET_SELFTEST && !require('./main/relay-client').configured()) waStart();
   brain.init(active(), USER_DIR);
   voice.init(active());
   if (!process.env.PET_SELFTEST) startHabits();

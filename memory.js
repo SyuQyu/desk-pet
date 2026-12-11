@@ -7,6 +7,7 @@
 // brain.js puts the relevant facts into the system prompt. Tools let the user say "inget ya …",
 // "lupain itu", "kamu inget apa tentang aku?".
 const fs = require('fs');
+const store = require('./store');
 const path = require('path');
 
 const CATEGORIES = ['identity', 'preference', 'people', 'project', 'deadline', 'routine', 'health', 'other'];
@@ -36,15 +37,14 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 function init(opts) {
   cfg = opts.cfg; call = opts.call;
   file = path.join(opts.dir, 'data', 'memory.json');
-  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); facts = j.facts || []; removed = j.removed || {}; } catch { facts = []; removed = {}; }
+  const j = store.read(file) || {}; facts = j.facts || []; removed = j.removed || {};
   turns = []; sinceExtract = 0;
 }
 
 function save() {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
   const cut = Date.now() - TOMBSTONE_DAYS * 86400000;
   for (const [id, t] of Object.entries(removed)) if (t < cut) delete removed[id];
-  fs.writeFileSync(file, JSON.stringify({ version: 1, facts, removed }, null, 1));
+  store.write(file, { version: 1, facts, removed });
   if (!merging && onChange) { clearTimeout(changeTimer); changeTimer = setTimeout(() => onChange(exportState()), 1500); }
 }
 
