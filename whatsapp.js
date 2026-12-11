@@ -58,7 +58,6 @@ async function start(userDir, on) {
       if (/@(newsletter|broadcast)$/.test(msg.from) || !CONTENT.has(msg.type)) return;
       if (msg.type === 'chat' && !String(msg.body || '').trim()) return;
       const chat = await msg.getChat();
-      if (chat.isMuted || chat.archived) return;
       const contact = await msg.getContact();
       const saved = !!contact.isMyContact;
       // Saved name first. Someone not in the contacts shows as their WhatsApp name (~Name) or number;
@@ -67,13 +66,17 @@ async function start(userDir, on) {
       const name = contact.name || (contact.pushname ? `~${contact.pushname}` : number ? `+${number}` : 'nomor gak dikenal');
       chatsById.set(chat.id._serialized, { name, isGroup: chat.isGroup });
       // Watched sender ("catat aja terus hapus"): into the notes, not announced; deleted on this account if asked.
-      const rule = wawatch.match({ name: contact.name || contact.pushname || name, number, groupName: chat.isGroup ? chat.name : null });
+      // Checked before the mute/archive skip, so a muted chat is still watched. A person's rule covers their own
+      // chat with the user; in a group only a rule naming the group itself applies.
+      const rule = chat.isGroup ? wawatch.match({ name: '', number: null, groupName: chat.name })
+        : wawatch.match({ name: contact.name || contact.pushname || name, number });
       if (rule) {
         wawatch.note(rule, { name, text: msg.type === 'chat' ? msg.body : `[${msg.type}]${msg.body ? ` ${msg.body}` : ''}`, at: msg.timestamp * 1000 });
         if (rule.delete) await msg.delete(false).catch((e) => console.error('[wa] watch delete', e.message));
         console.log('[wa] watched message noted', rule.delete ? 'and deleted' : '');
         return;
       }
+      if (chat.isMuted || chat.archived) return;
       handlers.message({
         chatId: chat.id._serialized, name, isGroup: chat.isGroup, groupName: chat.isGroup ? chat.name : null,
         text: msg.type === 'chat' ? msg.body : `[${msg.type}]`, number, saved,

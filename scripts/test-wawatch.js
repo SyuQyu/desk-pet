@@ -16,6 +16,8 @@ test('a watched contact matches by name or number, others do not', () => {
   assert.strictEqual(w.match({ name: 'Andi', number: '628999' }), null);
   w.note(w.match({ name: 'Budi' }), { name: 'Budi', text: 'halo' });
   assert.strictEqual(w.readNotes('budi').length, 1);
+  assert.match(w.notesFor('budi chat apa aja hari ini?'), /halo/);
+  assert.strictEqual(w.notesFor('halo hana'), '');
   assert.ok(w.remove('budi'));
   assert.strictEqual(w.match({ name: 'Budi' }), null);
 });

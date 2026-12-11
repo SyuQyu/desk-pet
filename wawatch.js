@@ -58,6 +58,21 @@ function readNotes(who, max = 20) {
   return notes.filter((x) => !k || norm(x.who).includes(k) || norm(x.from).includes(k)).slice(-max);
 }
 
+// For the system prompt: when the user's message names a watched contact, that contact's latest notes,
+// so she remembers what they sent (their messages are gone from WhatsApp, the notes are her memory of them).
+function notesFor(userText, max = 12) {
+  const t = norm(userText);
+  const hit = rules.filter((r) => { const k = norm(r.who); return k.length >= 2 && t.includes(k); });
+  const lines = [];
+  for (const r of hit) {
+    const n = readNotes(r.who, max);
+    lines.push(n.length
+      ? `WhatsApp messages from ${r.who} that you noted${r.delete ? ' (and deleted from the user\'s WhatsApp)' : ''}, oldest first:\n${n.map((x) => `- ${new Date(x.at).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}: ${x.text}`).join('\n')}`
+      : `You watch ${r.who} on WhatsApp${r.delete ? ' (note + delete)' : ''}, but no messages from them have come in since.`);
+  }
+  return lines.join('\n');
+}
+
 // ---------- sync: the whole rule list, the newer one wins ----------
 const exportRules = () => ({ updated, rules });
 function mergeRules(state) {
@@ -68,4 +83,4 @@ function mergeRules(state) {
 }
 const setOnChange = (fn) => { onChange = fn; };
 
-module.exports = { init, match, add, remove, list, note, readNotes, exportRules, mergeRules, setOnChange };
+module.exports = { init, match, add, remove, list, note, readNotes, notesFor, exportRules, mergeRules, setOnChange };
