@@ -126,6 +126,35 @@ const TIKTOK_HINT = /\b(tiktok|fyp|viral|video\w*|rangkum\w*|ringkas\w*|summari[
 // Calendar / mail questions also need the tool model (google.js).
 const GOOGLE_HINT = /\b(meeting|rapat|jadwal|agenda|acara|kalender|calendar|schedule|event|email|e-mail|mail|gmail|inbox|surel)\b/i;
 
+// Typo-tolerant check on top of the hint regexes: "ingetrin", "bukaain", "remnd me" still read as a request
+// to do something, so they go to the tool model instead of being chatted about.
+const ACTION_WORDS = ['ingetin', 'ingatkan', 'ingetkan', 'bukain', 'tutupin', 'matiin', 'matikan', 'cariin', 'puterin',
+  'setelin', 'kirimin', 'balesin', 'kunciin', 'remind', 'reminder', 'timer', 'alarm', 'open', 'close', 'search', 'launch',
+  'lock', 'shutdown', 'restart', 'spotify', 'whatsapp', 'youtube', 'pomodoro'];
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  }
+  return d[a.length][b.length];
+}
+function looksLikeAction(text) {
+  if (ACTION_HINT.test(text) || TIKTOK_HINT.test(text) || GOOGLE_HINT.test(text) || usage.ASK.test(text)) return true;
+  return String(text).toLowerCase().split(/[^a-z]+/).some((w) => w.length >= 4
+    && ACTION_WORDS.some((v) => Math.abs(v.length - w.length) <= 1 && editDistance(w, v) <= 1));
+}
+// When no tool ran, a reply must not say something was done. Catches "udah aku set", "sudah kubuka", "done!", "I've opened it".
+const CLAIM = /\b(udah|sudah|dah|beres|done|selesai)\b.{0,40}\b(aku|ku|kok|ya|tuh|nih|set|pasang|buka|tutup|kirim|putar|puter|ingetin|ingatkan|kunci|matiin)|\b(aku|ku)\s?(udah|sudah)?\s?(set|pasang|buka|tutup|kirim|putar|puter|kunci|matiin|ingetin)\w*\b|\bI(?:'ve| have)?\s+(set|opened|sent|closed|started|played|locked|scheduled|reminded|added)\b/i;
+// Questions ("mau aku ingetin jam berapa?") are offers, not claims.
+const claimsAction = (text) => String(text).split(/(?<=[.!?])\s+/).some((x) => !x.trim().endsWith('?') && CLAIM.test(x));
+const NOTHING_DONE = 'Nothing was done for the user\'s latest message: no tool ran. Do not say or imply you did, set, opened, sent, played or scheduled anything (earlier messages in the history do not count for this one). If they asked you to do something, say plainly you could not do it this time and ask them to say it again more clearly.';
+const HONEST = {
+  id: ['Hmm, aku belum ngapa-ngapain, perintahnya nggak kebaca. Coba bilang sekali lagi yang jelas?', 'Eh, itu belum aku lakuin ya. Ulangi dong, yang jelas.'],
+  en: ["Hm, I didn't actually do anything, I couldn't tell what you wanted. Say it again?", "That didn't go through. Try saying it again, clearly."],
+};
+const isIndonesian = (t) => /\b(aku|kamu|dong|nya|yang|ini|itu|udah|tolong|bisa|gak|nggak|ga|mau|buat|jam|menit|lagi)\b/i.test(t);
+
 const DONE_LINES = {
   ok: ['Hmph. Done. {r}', 'There. {r} Not that I did it for you.', 'Fine, fine. {r}'],
   fail: ['Ugh... {r}', 'Hmph, that didn\'t work. {r}'],
@@ -230,15 +259,23 @@ async function chatTurn(userText, ctx, stream) {
     { role: 'user', content: userText },
   ];
   // 2) Sounds like a PC task → tool-calling model, up to 3 rounds of tool use.
-  if (cfg.ai.toolModel && (ACTION_HINT.test(userText) || TIKTOK_HINT.test(userText) || GOOGLE_HINT.test(userText) || usage.ASK.test(userText))) {
+  const actionish = looksLikeAction(userText);
+  if (cfg.ai.toolModel && actionish) {
     try {
-      const msgs = [...messages];
+      // Only recent history: a long run of "udah!" replies teaches the model to answer "udah" again without calling a tool.
+      const recent = [{ role: 'system', content: systemPrompt(userText, ctx) }, ...history.slice(-4), ...noticeMsg(),
+        { role: 'system', content: 'Earlier replies saying something was done refer to earlier requests only. If this new message asks for an action, call the tool for it now.' },
+        { role: 'user', content: userText }];
+      const fresh = [{ role: 'system', content: systemPrompt(userText, ctx) }, { role: 'user', content: userText }];
+      let msgs = [...recent];
       if (TIKTOK_HINT.test(userText)) msgs.splice(-1, 0, { role: 'system', content: 'For anything about TikTok videos, comments or accounts, call the tiktok_* tools; never make up TikTok numbers, comments or profiles. "Nomor 2" / "the second one" means result #2 of the last tiktok_search.' });
       const done = [];
       const tctx = { ...ctx, userText };
       for (let round = 0; round < 3; round++) {
         const msg = await callModel(cfg.ai.toolModel, msgs, key, actions.schema, { feature: TIKTOK_HINT.test(userText) ? 'tiktok' : 'tools' });
         if (!msg.tool_calls?.length) {
+          // First try made no tool call: ask once more without any history, which is what usually tricked it.
+          if (!done.length && round === 0 && msgs !== fresh) { msgs = fresh; round = -1; continue; }
           if (!done.length) break; // no tool needed after all → normal chat below
           const reply = { ...parse(msg.content || ''), model: cfg.ai.toolModel, action: done.join(',') };
           if (!reply.text) Object.assign(reply, await narrate(userText, done.join(' '), key, ctx));
@@ -273,6 +310,18 @@ async function chatTurn(userText, ctx, stream) {
   // 3) Normal conversation: personality model first, tool model as fallback.
   // Past the daily cap (usage.js) the cheaper model stands in for the personality model.
   const models = [usage.chatModel(cfg.ai.chatModel), cfg.ai.toolModel].filter(Boolean);
+  // It sounded like a request but no tool ran: tell the chat model so, and don't stream, so a reply that still
+  // claims "udah aku set" can be caught before it is shown or spoken.
+  if (actionish && cfg.ai.toolModel) {
+    messages.splice(-1, 0, { role: 'system', content: NOTHING_DONE });
+    stream = null;
+  }
+  const honest = (raw) => {
+    if (!actionish || !claimsAction(parse(raw).text)) return raw;
+    console.log('[brain] reply claimed an action that never ran; replaced');
+    const lines = HONEST[isIndonesian(userText) ? 'id' : 'en'];
+    return `[shy] ${lines[Math.floor(Math.random() * lines.length)]}`;
+  };
   let lastErr;
   for (const model of models) {
     if (stream?.onDelta) {
@@ -293,7 +342,7 @@ async function chatTurn(userText, ctx, stream) {
       }
     }
     try {
-      const raw = (await callModel(model, messages, key)).content;
+      const raw = honest((await callModel(model, messages, key)).content);
       history.push({ role: 'user', content: userText }, { role: 'assistant', content: raw });
       save();
       return { ...parse(raw), model };
@@ -327,4 +376,4 @@ async function draftReply({ name, conversation }) {
   } catch (err) { console.error('[brain] draft', err.message); return null; }
 }
 
-module.exports = { init, chat, reset, parse, draftReply };
+module.exports = { looksLikeAction, claimsAction, init, chat, reset, parse, draftReply };
