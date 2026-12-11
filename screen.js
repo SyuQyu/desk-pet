@@ -9,6 +9,7 @@ const { desktopCapturer, screen, BrowserWindow } = require('electron');
 const win32 = require('./win32');
 const { isIgnored } = require('./habits');
 const guard = require('./secretguard');
+const usage = require('./usage');
 
 const EMOTIONS = ['happy', 'annoyed', 'shy', 'sad', 'surprised', 'thinking', 'neutral'];
 const DEFAULT_MODEL = 'google/gemini-2.5-flash-lite';
@@ -176,23 +177,16 @@ function parseAnswer(raw) {
 }
 
 async function ask(model, key, system, question, jpeg) {
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Desk Pet' },
-    body: JSON.stringify({
-      model, max_tokens: 700, temperature: 0.4,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: [
-          { type: 'text', text: question },
-          { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpeg.toString('base64')}` } },
-        ] },
-      ],
-    }),
-    signal: AbortSignal.timeout(60000),
-  });
-  if (!res.ok) throw new Error(`${model}: HTTP ${res.status} ${(await res.text()).slice(0, 160)}`);
-  const json = await res.json();
+  const json = await usage.complete('screen', {
+    model, max_tokens: 700, temperature: 0.4,
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: [
+        { type: 'text', text: question },
+        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpeg.toString('base64')}` } },
+      ] },
+    ],
+  }, { key, timeout: 60000 });
   const content = json.choices?.[0]?.message?.content;
   if (!content) throw new Error(`${model}: empty reply`);
   return content;
@@ -209,6 +203,7 @@ async function look({ question, scope } = {}, ctx = {}) {
   }
   const key = process.env[cfg.ai?.apiKeyEnv || 'OPENROUTER_API_KEY'];
   if (!key) return refuse('I need an OpenRouter key to see anything.');
+  if (!usage.allows('screen')) return refuse('Hmph. Today\'s AI budget is used up, so no screen looks until midnight. Raise the cap in Settings if you really need it.');
   // The AI can't widen the look by itself: the whole display only when the user's own words ask for it.
   scope = scope === 'screen' && WHOLE.test(String(ctx.userText ?? '')) ? 'screen' : 'window';
 

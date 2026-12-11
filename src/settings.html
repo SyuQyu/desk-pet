@@ -88,6 +88,18 @@
     .note { margin: 18px 0 0; padding: 14px 16px; border-radius: 16px; background: var(--cream); border: 2px solid var(--line); }
     .note .lab { margin: 0; }
     code { font-size: 12px; background: #fffaf3; border-radius: 6px; padding: 1px 5px; }
+    /* AI cost */
+    .spend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 12px; }
+    .spend div { padding: 12px 14px; border-radius: 14px; background: #fffaf3; border: 2px solid var(--line); }
+    .spend .lab { margin: 0 0 2px; font-size: 12px; color: var(--ink-soft); }
+    .spend strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+    .spend small { display: block; font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+    .spend div.over { border-color: var(--blossom); background: var(--cream); }
+    #costTable { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; margin: 0 0 14px; }
+    #costTable th, #costTable td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+    #costTable th:first-child, #costTable td:first-child { text-align: left; }
+    #costTable thead th { font-size: 12px; color: var(--ink-soft); font-weight: 700; border-bottom: 2px solid var(--line); }
+    #costTable td.zero { color: var(--ink-soft); }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
@@ -308,6 +320,24 @@
   <label><span class="lab">Screen-reading model</span><input type="text" id="visionModel" placeholder="google/gemini-2.5-flash-lite" /></label>
   <span class="hint">OpenRouter model IDs. The chat model gives her personality; the PC-control model needs tool support;
     the screen-reading model must take images. It's only used when you ask her to look at your screen.</span>
+
+  <h2>AI cost</h2>
+  <div class="spend" aria-live="polite">
+    <div id="spendToday"><span class="lab">Today</span><strong>–</strong><small></small></div>
+    <div id="spendWeek"><span class="lab">This week</span><strong>–</strong><small></small></div>
+    <div id="spendMonth"><span class="lab">This month</span><strong>–</strong><small></small></div>
+  </div>
+  <table id="costTable" aria-label="Cost per feature">
+    <thead><tr><th scope="col">Feature</th><th scope="col">Today</th><th scope="col">Week</th><th scope="col">Month</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="two">
+    <label><span class="lab">Daily cap (US$)</span><input type="number" id="costCap" min="0" max="100" step="0.05" /></label>
+    <label><span class="lab">Cheaper chat model</span><input type="text" id="cheapModel" placeholder="google/gemini-2.5-flash-lite" /></label>
+  </div>
+  <span class="hint">What every OpenRouter call cost, as OpenRouter reports it, kept in data/usage on this computer.
+    At 80% of the cap she tells you once. Past it, chat moves to the cheaper model and memory notes, WhatsApp
+    reply drafts and screen looks pause until midnight. 0 means no cap. Ask her "habis berapa hari ini?" any time.</span>
 
   <h2>Keys</h2>
   <label><span class="lab">OpenRouter <span class="state" data-key="OPENROUTER_API_KEY"></span></span>

@@ -5,6 +5,7 @@ const path = require('path');
 const actions = require('./actions');
 const memory = require('./memory');
 const screenLook = require('./screen');
+const usage = require('./usage');
 
 const EMOTIONS = ['happy', 'annoyed', 'shy', 'sad', 'surprised', 'thinking', 'neutral'];
 const MAX_HISTORY = 24; // messages kept for context
@@ -41,6 +42,7 @@ function init(config, rootDir) {
   cfg = config;
   loadEnv(rootDir);
   history = [];
+  usage.init({ userDir: rootDir, getConfig: () => cfg });
   dataDir = path.join(rootDir, 'data');
   historyFile = path.join(dataDir, `history-${config.characterKey || 'default'}.json`);
   try { history = JSON.parse(fs.readFileSync(historyFile, 'utf8')); } catch { history = []; }
@@ -50,7 +52,8 @@ function init(config, rootDir) {
     call: async (messages) => {
       const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
       if (!key) throw new Error('no key');
-      return (await callModel(cfg.ai.toolModel || cfg.ai.chatModel, messages, key, null, { max_tokens: 400, temperature: 0.1 })).content;
+      if (!usage.allows('memory')) throw new Error('memory notes paused: daily AI budget reached, back after midnight');
+      return (await callModel(cfg.ai.toolModel || cfg.ai.chatModel, messages, key, null, { max_tokens: 400, temperature: 0.1, feature: 'memory' })).content;
     },
   });
 }
@@ -69,19 +72,10 @@ function parse(raw) {
   return { emotion, text };
 }
 
+// opts.feature names the usage bucket (usage.js); the rest goes into the request body.
 async function callModel(model, messages, key, tools, opts = {}) {
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-      'X-Title': 'Desk Pet',
-    },
-    body: JSON.stringify({ model, messages, max_tokens: 220, temperature: tools ? 0.4 : 0.85, ...(tools ? { tools } : {}), ...opts }),
-    signal: AbortSignal.timeout(45000),
-  });
-  if (!res.ok) throw new Error(`${model}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-  const json = await res.json();
+  const { feature = tools ? 'tools' : 'chat', ...body } = opts;
+  const json = await usage.complete(feature, { model, messages, max_tokens: 220, temperature: tools ? 0.4 : 0.85, ...(tools ? { tools } : {}), ...body }, { key });
   const msg = json.choices?.[0]?.message;
   if (!msg || (!msg.content && !msg.tool_calls?.length)) throw new Error(`${model}: empty reply`);
   return msg;
@@ -90,13 +84,7 @@ async function callModel(model, messages, key, tools, opts = {}) {
 // Same request with stream: true. Calls onDelta(text) for every piece as it arrives (SSE) and
 // returns the whole reply. Throws like callModel; err.partial says whether any text got out first.
 async function streamModel(model, messages, key, onDelta, signal) {
-  const timeout = AbortSignal.timeout(45000);
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Desk Pet' },
-    body: JSON.stringify({ model, messages, max_tokens: 220, temperature: 0.85, stream: true }),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
+  const { res, tracker } = await usage.stream('chat', { model, messages, max_tokens: 220, temperature: 0.85 }, { key, signal });
   if (!res.ok) throw new Error(`${model}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
   const reader = res.body.getReader();
   const dec = new TextDecoder();
@@ -115,6 +103,7 @@ async function streamModel(model, messages, key, onDelta, signal) {
         if (data === '[DONE]') { finished = true; break; }
         let j;
         try { j = JSON.parse(data); } catch { continue; }
+        tracker.chunk(j); // usage + cost come in a last chunk of their own, just before [DONE]
         if (j.error) throw new Error(`${model}: ${j.error.message || 'stream error'}`);
         const piece = j.choices?.[0]?.delta?.content;
         if (piece) { full += piece; onDelta(piece); }
@@ -123,7 +112,7 @@ async function streamModel(model, messages, key, onDelta, signal) {
   } catch (err) {
     err.partial = full;
     throw err;
-  } finally { reader.cancel().catch(() => {}); }
+  } finally { reader.cancel().catch(() => {}); tracker.done(full); }
   if (!full) throw new Error(`${model}: empty reply`);
   return full;
 }
@@ -146,16 +135,24 @@ async function narrate(userText, result, key) {
   const failed = /^(failed|no app|not a valid|unknown|only|i can only|the user said no)/i.test(result);
   if (key) {
     try {
-      const msg = await callModel(cfg.ai.chatModel || cfg.ai.toolModel, [
+      const msg = await callModel(usage.chatModel(cfg.ai.chatModel) || cfg.ai.toolModel, [
         { role: 'system', content: systemPrompt(userText) },
         ...history.slice(-6),
         { role: 'user', content: userText },
-        { role: 'system', content: `You just ran the action. Result: "${result}". Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}.` },
+        ...noticeMsg(),
+        { role: 'system', content: `You just ran the action. Result: "${result}". Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}, in the language the user wrote in.` },
       ], key);
       if (msg.content) return parse(msg.content);
     } catch (err) { console.error('[brain]', err.message); }
   }
   return { emotion: failed ? 'annoyed' : 'happy', text: pick(DONE_LINES[failed ? 'fail' : 'ok']).replace('{r}', result) };
+}
+
+// The budget line (usage.js: 80% of the daily cap, or past it), once a day each, as its own system
+// message right before the user's turn so the model actually says it.
+function noticeMsg() {
+  const n = usage.takeNotice();
+  return n ? [{ role: 'system', content: n }] : [];
 }
 
 function remember(userText, reply) {
@@ -176,8 +173,9 @@ async function chat(userText, ctx, stream) {
 async function chatTurn(userText, ctx, stream) {
   const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
 
-  // 1) Simple commands ("open chrome", "buka youtube") run instantly, no AI needed.
-  const quick = actions.quickCommand(userText);
+  // 1) Simple commands ("open chrome", "buka youtube") run instantly, no AI needed. A plain cost question
+  // ("habis berapa hari ini?") reads the usage logs straight away, so old amounts in the history never leak in.
+  const quick = actions.quickCommand(userText) || (usage.isCostQuestion(userText) ? { name: 'get_ai_cost', args: { period: usage.periodFor(userText) } } : null);
   if (quick) {
     const result = await actions.execute(quick.name, quick.args, ctx);
     const reply = { ...(await narrate(userText, result, key)), action: quick.name, result };
@@ -205,17 +203,18 @@ async function chatTurn(userText, ctx, stream) {
   const messages = [
     { role: 'system', content: systemPrompt(userText) },
     ...history.slice(-MAX_HISTORY),
+    ...noticeMsg(),
     { role: 'user', content: userText },
   ];
   // 2) Sounds like a PC task → tool-calling model, up to 3 rounds of tool use.
-  if (cfg.ai.toolModel && (ACTION_HINT.test(userText) || TIKTOK_HINT.test(userText) || GOOGLE_HINT.test(userText))) {
+  if (cfg.ai.toolModel && (ACTION_HINT.test(userText) || TIKTOK_HINT.test(userText) || GOOGLE_HINT.test(userText) || usage.ASK.test(userText))) {
     try {
       const msgs = [...messages];
       if (TIKTOK_HINT.test(userText)) msgs.splice(-1, 0, { role: 'system', content: 'For anything about TikTok videos, comments or accounts, call the tiktok_* tools; never make up TikTok numbers, comments or profiles. "Nomor 2" / "the second one" means result #2 of the last tiktok_search.' });
       const done = [];
       const tctx = { ...ctx, userText };
       for (let round = 0; round < 3; round++) {
-        const msg = await callModel(cfg.ai.toolModel, msgs, key, actions.schema);
+        const msg = await callModel(cfg.ai.toolModel, msgs, key, actions.schema, { feature: TIKTOK_HINT.test(userText) ? 'tiktok' : 'tools' });
         if (!msg.tool_calls?.length) {
           if (!done.length) break; // no tool needed after all → normal chat below
           const reply = { ...parse(msg.content || ''), model: cfg.ai.toolModel, action: done.join(',') };
@@ -249,7 +248,8 @@ async function chatTurn(userText, ctx, stream) {
   }
 
   // 3) Normal conversation: personality model first, tool model as fallback.
-  const models = [cfg.ai.chatModel, cfg.ai.toolModel].filter(Boolean);
+  // Past the daily cap (usage.js) the cheaper model stands in for the personality model.
+  const models = [usage.chatModel(cfg.ai.chatModel), cfg.ai.toolModel].filter(Boolean);
   let lastErr;
   for (const model of models) {
     if (stream?.onDelta) {
@@ -286,6 +286,7 @@ async function chatTurn(userText, ctx, stream) {
 async function draftReply({ name, conversation }) {
   const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
   if (!key) return null;
+  if (!usage.allows('whatsapp')) { console.log('[brain] WhatsApp draft skipped: daily AI budget reached'); return null; }
   const transcript = conversation.map((m) => `${m.fromMe ? 'Me' : name}: ${m.text}`).join('\n');
   const messages = [
     { role: 'system', content: [
@@ -298,7 +299,7 @@ async function draftReply({ name, conversation }) {
     { role: 'user', content: transcript },
   ];
   try {
-    const msg = await callModel(cfg.ai.toolModel || cfg.ai.chatModel, messages, key);
+    const msg = await callModel(cfg.ai.toolModel || cfg.ai.chatModel, messages, key, null, { feature: 'whatsapp' });
     return (msg.content || '').trim().replace(/^["']|["']$/g, '') || null;
   } catch (err) { console.error('[brain] draft', err.message); return null; }
 }

@@ -103,6 +103,10 @@
     "visionModel": "google/gemini-2.5-flash-lite",
     "apiKeyEnv": "OPENROUTER_API_KEY"
   },
+  "cost": {
+    "dailyCap": 0.5,
+    "cheapModel": "google/gemini-2.5-flash-lite"
+  },
   "memory": {
     "enabled": true,
     "maxFacts": 80

@@ -276,6 +276,23 @@ This goes through [Monid](https://monid.ai)'s free TikTok endpoints (provider `s
 official TikTok API**, so results are best effort. Only free calls are made (`maxCost: 0`); the free tier
 allows 50 lookups an hour and 200 a day, and she tells you when it's used up.
 
+### What her AI costs (`usage.js`)
+Every OpenRouter call (chat, PC control, memory notes, WhatsApp drafts, briefing, screen look, TikTok) goes
+through `usage.js`, which records the model, tokens and cost in `data/usage/<date>.json`, grouped by feature.
+The cost is the one OpenRouter reports for that call (`usage.cost`, the same number as `total_cost` on its
+generation page); if a reply has none, for example a stream you cut off, it is estimated from OpenRouter's
+price list (`/api/v1/models`, fetched once a day into `data/usage/prices.json`) and marked `est`.
+
+Settings → **AI cost** shows today, this week (since Monday) and this month, a small per-feature table, and:
+- **Daily cap** (US$, default 0.50, 0 = no cap). At 80% she mentions it once, in character. Past the cap,
+  chat and the briefing switch to the **cheaper chat model** (default `google/gemini-2.5-flash-lite`,
+  $0.10 / $0.40 per million tokens against $1 / $3 for Hermes 4 405B), and memory notes, WhatsApp reply drafts
+  and screen looks pause until midnight; she says so when one is skipped (memory skips only show in the log).
+  PC control keeps its own model, which is already cheap.
+
+Ask her **"habis berapa hari ini?"**, **"kemarin habis berapa?"** or **"how much did you cost this week?"** and
+the `get_ai_cost` tool answers from the logs.
+
 ### PC actions (`actions.js`)
 Works without an AI key: "open chrome", "buka youtube", "buka folder downloads", "cari resep rendang",
 "search lofi on youtube", "open github.com". With a key the AI also handles free-form requests
@@ -340,6 +357,7 @@ checks the title list, the key patterns and the whole-screen wording on fake OCR
 10. ✅ Focus mode: Pomodoro with a quiet pet, held WhatsApp, distraction teasing, today's sessions
 11. ✅ Looking at your screen when asked (vision model, private windows refused, keys blacked out by on-device OCR, nothing stored)
 12. ✅ Google Calendar & Gmail, read-only: "besok ada meeting apa?", "ada email penting?", spoken reminders before meetings
+13. ✅ AI cost: every call logged with its cost, a daily cap with a cheaper fallback model, "habis berapa hari ini?"
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)

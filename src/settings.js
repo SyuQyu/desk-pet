@@ -52,6 +52,27 @@ function showKeys() {
   });
 }
 
+// AI cost (usage.js): today / week / month and a per-feature table.
+const FEATURE_NAMES = { chat: 'Chat', tools: 'PC control', memory: 'Memory notes', whatsapp: 'WhatsApp drafts', briefing: 'Briefing', screen: 'Screen look', tiktok: 'TikTok' };
+const usd = (v) => (v > 0 && v < 0.01 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`);
+function showCost(s) {
+  const box = (id, p, extra) => {
+    const el = $(id);
+    el.querySelector('strong').textContent = usd(p.cost);
+    el.querySelector('small').textContent = extra || `${p.calls} calls`;
+  };
+  const cap = s.dailyCap;
+  box('spendToday', s.today, cap > 0 ? (s.overCap ? `over the ${usd(cap)} cap` : `${Math.round((s.today.cost / cap) * 100)}% of ${usd(cap)}`) : `${s.today.calls} calls, no cap`);
+  $('spendToday').classList.toggle('over', !!s.overCap);
+  box('spendWeek', s.week);
+  box('spendMonth', s.month);
+  const rows = s.features.filter((f) => s.month.features[f] || s.week.features[f] || s.today.features[f]);
+  const cell = (p, f) => { const v = p.features[f]?.cost || 0; return `<td class="${v ? '' : 'zero'}">${usd(v)}</td>`; };
+  $('costTable').querySelector('tbody').innerHTML = rows.length
+    ? rows.map((f) => `<tr><td>${FEATURE_NAMES[f] || f}</td>${cell(s.today, f)}${cell(s.week, f)}${cell(s.month, f)}</tr>`).join('')
+    : '<tr><td class="zero" colspan="4">No AI calls logged yet.</td></tr>';
+}
+
 async function load() {
   ({ config: cfg, keys } = await window.settings.load());
   for (const [k, c] of Object.entries(cfg.characters)) {
@@ -66,6 +87,9 @@ async function load() {
   $('autoStart').checked = !!cfg.autoStart;
   $('memOn').checked = cfg.memory?.enabled !== false;
   showMemory(await window.settings.memoryList());
+  $('costCap').value = cfg.cost?.dailyCap ?? 0.5;
+  $('cheapModel').value = cfg.cost?.cheapModel || '';
+  showCost(await window.settings.usageSummary());
   $('autoUpdate').checked = cfg.autoUpdate !== false;
   const info = await window.settings.info();
   $('animHint').hidden = info.animations > 0;
@@ -140,6 +164,7 @@ $('save').addEventListener('click', async () => {
       longEvery: num('focusEvery', 2, 12, 4), autoStart: $('focusAuto').checked, nudges: $('focusNudge').checked,
       distractions: list('focusApps'), letThrough: list('focusLet') },
     sleepAfterSec: sleepMin * 60,
+    cost: { dailyCap: Math.min(100, Math.max(0, Number($('costCap').value) || 0)), cheapModel: $('cheapModel').value.trim() || 'google/gemini-2.5-flash-lite' },
     ai: { ...(cfg.ai || {}), chatModel: $('chatModel').value.trim() || cfg.ai.chatModel, toolModel: $('toolModel').value.trim() || cfg.ai.toolModel,
       visionModel: $('visionModel').value.trim() || cfg.ai.visionModel || 'google/gemini-2.5-flash-lite' },
   };

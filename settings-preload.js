@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('settings', {
   onGoogleState: (fn) => ipcRenderer.on('google-state', (_e, s) => fn(s)),
   openLink: (url) => ipcRenderer.invoke('settings-open-link', url),
   memoryList: () => ipcRenderer.invoke('memory-list'),
+  usageSummary: () => ipcRenderer.invoke('usage-summary'),
   memoryDelete: (id) => ipcRenderer.invoke('memory-delete', id),
   memoryClear: () => ipcRenderer.invoke('memory-clear'),
   habitsOpen: () => ipcRenderer.invoke('habits-open'),

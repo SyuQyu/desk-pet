@@ -5,6 +5,7 @@
 // Network calls (weather, OpenRouter) run here in the main process; the renderer's CSP blocks them.
 const fs = require('fs');
 const path = require('path');
+const usage = require('./usage');
 
 let getConfig = () => ({}), dataDir = null, stateFile = null, brain = null, wa = null;
 
@@ -176,16 +177,10 @@ async function compose(facts, lang) {
     'Start with exactly one emotion tag: [happy] [annoyed] [shy] [surprised] [neutral].',
   ].join(' ');
   const user = `Facts:\n${facts.map((x) => `- ${x.text}`).join('\n')}`;
-  for (const model of [c.ai?.chatModel, c.ai?.toolModel].filter(Boolean)) {
+  for (const model of [usage.chatModel(c.ai?.chatModel), c.ai?.toolModel].filter(Boolean)) {
     try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Desk Pet' },
-        body: JSON.stringify({ model, max_tokens: 260, temperature: 0.8, messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] }),
-        signal: AbortSignal.timeout(30000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const raw = (await res.json()).choices?.[0]?.message?.content;
+      const json = await usage.complete('briefing', { model, max_tokens: 260, temperature: 0.8, messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] }, { key, timeout: 30000 });
+      const raw = json.choices?.[0]?.message?.content;
       if (raw?.trim()) return { ...brain.parse(raw), model };
     } catch (err) { console.error('[briefing]', model, err.message); }
   }
