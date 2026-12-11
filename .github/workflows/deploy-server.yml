@@ -7,18 +7,9 @@ on:
   push:
     branches: [main]
     paths:
-      - 'server.js'
+      # Every root .js (server mode loads most of them; a missed one meant a stale server), plus:
+      - '*.js'
       - 'server/**'
-      - 'brain.js'
-      - 'actions.js'
-      - 'discord.js'
-      - 'whatsapp.js'
-      - 'google.js'
-      - 'briefing.js'
-      - 'usage.js'
-      - 'memory.js'
-      - 'spotify.js'
-      - 'tiktok.js'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/deploy-server.yml'
