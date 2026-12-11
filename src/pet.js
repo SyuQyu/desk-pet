@@ -981,8 +981,8 @@ function voiceAmplitude() {
 // ---------- voice: listen (mic → Groq Whisper) with auto-stop on silence ----------
 let rec = null;
 // ---------- wake word: always listening for her name, quiet otherwise ----------
-// Speech segments are cut out locally (level detector with a short pre-roll) and only those are
-// transcribed. If the transcript contains her name she answers; everything else is dropped.
+// Speech segments are cut out locally (level detector with a short pre-roll). Only segments with her
+// name in them are transcribed (see WAKE_LOCAL below); everything else is dropped.
 const WAKE = cfg.wake || {};
 const QUIET = WAKE.enabled !== false; // no unprompted greetings while she waits to be called
 const WAKE_NAMES = (cfg.wakeNames?.length ? cfg.wakeNames : [cfg.name]).map((n) => n.toLowerCase());
@@ -998,7 +998,8 @@ function afterName(text) {
   const words = text.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f ]/g, ' ').split(/\s+/).filter(Boolean);
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
-    const hit = WAKE_NAMES.some((n) => w === n || (n.length >= 4 && Math.abs(w.length - n.length) <= 1 && lev(w, n) <= 1));
+    // Fuzzy only for long names: one letter off "hana" is "hand", and off "hanna" is "hanya" ("only").
+    const hit = WAKE_NAMES.some((n) => w === n || (n.length >= 6 && Math.abs(w.length - n.length) <= 1 && lev(w, n) <= 1));
     if (hit) {
       const orig = text.split(/\s+/).filter(Boolean);
       return orig.slice(i + 1).join(' ').replace(/^[,.!?\s]+/, '').trim();
@@ -1016,21 +1017,38 @@ function wavFromFloat(samples, rate) {
   for (let i = 0; i < samples.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
   return out.buffer;
 }
-let wakeOn = false, mutedUntil = 0;
+// Two ways to hear her name (Settings → Listening):
+//  "local" (default): an offline keyword spotter (sherpa-onnx, kws-worker.js) checks each speech
+//    segment on this PC; only segments where it heard a name go to Groq, to read the command.
+//  "cloud": every speech segment goes to Groq and the transcript is searched for her name.
+const WAKE_LOCAL = (WAKE.engine || 'local') !== 'cloud';
+const wakeStats = { segments: 0, localHits: 0, groq: 0 };
+let wakeOn = false, mutedUntil = 0, wakeLang = cfg.languages?.includes('id') ? 'id' : 'en';
 async function startWake() {
   if (wakeOn || WAKE.enabled === false || !cfg.hasKeys?.groq) return;
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-  catch { console.error('[wake] no microphone'); return; }
   wakeOn = true;
-  const ctx = new AudioContext({ sampleRate: 16000 });
-  const src = ctx.createMediaStreamSource(stream);
-  const proc = ctx.createScriptProcessor(2048, 1, 1);
-  const RATE = ctx.sampleRate, PRE = Math.round(RATE * 0.5), MAX = RATE * 8;
+  let local = WAKE_LOCAL;
+  if (local) {
+    const names = [...WAKE_NAMES, ...(cfg.wakeSounds || []).map((n) => n.toLowerCase())];
+    const r = await window.pet.kwsStart(names, { threshold: WAKE.kwsThreshold, boost: WAKE.kwsBoost })
+      .catch((err) => ({ type: 'error', message: String(err) }));
+    if (r.type === 'ready') console.log('[wake] on this PC, listening for:', r.keywords.replace(/\n/g, ' | '));
+    else { console.error('[wake] offline detector failed, falling back to Groq:', r.message); local = false; }
+  } else window.pet.kwsStop();
+  // She looks up the moment the detector hears her name, before the command is transcribed.
+  if (local) window.pet.onKwsHit(() => { if (!S.speaking && !S.busy) { setEmotion('surprised', 1.5); hopT = 1; } });
+
+  // PET_SELFTEST_WAKE: play WAV files through the same path instead of the microphone.
+  const test = cfg.selftestWake ? await window.pet.selftestWakeAudio() : null;
+  let stream = null;
+  if (!test) {
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch { console.error('[wake] no microphone'); wakeOn = false; return; }
+  }
+  const RATE = 16000, PRE = Math.round(RATE * 0.5), MAX = RATE * 8;
   const threshold = WAKE.threshold ?? 0.03;
   let ring = [], ringLen = 0, seg = null, segLen = 0, loudFor = 0, quietFor = 0, sending = false;
-  proc.onaudioprocess = (e) => {
-    const x = new Float32Array(e.inputBuffer.getChannelData(0));
+  const block = (x) => {
     const blockSec = x.length / RATE;
     // Don't listen to herself, or while the normal mic button is recording.
     if (S.speaking || S.listening || performance.now() < mutedUntil || sending) { seg = null; ring = []; ringLen = 0; return; }
@@ -1040,36 +1058,79 @@ async function startWake() {
       ring.push(x); ringLen += x.length;
       while (ringLen - ring[0].length > PRE) ringLen -= ring.shift().length;
       loudFor = level > threshold ? loudFor + blockSec : 0;
-      if (loudFor >= 0.12) { seg = [...ring]; segLen = ringLen; ring = []; ringLen = 0; quietFor = 0; }
+      if (loudFor >= 0.12) {
+        seg = [...ring]; segLen = ringLen; ring = []; ringLen = 0; quietFor = 0;
+        if (local) for (const c of seg) window.pet.kwsAudio(c); // the spotter only ever sees speech
+      }
       return;
     }
     seg.push(x); segLen += x.length;
+    if (local) window.pet.kwsAudio(x);
     quietFor = level > threshold * 0.7 ? 0 : quietFor + blockSec;
     if (quietFor > 0.7 || segLen > MAX) {
       const pcm = new Float32Array(segLen); let o = 0;
       for (const c of seg) { pcm.set(c, o); o += c.length; }
       seg = null;
       if (segLen / RATE >= 0.6) handleWake(pcm, RATE);
+      else if (local) window.pet.kwsEnd(); // too short to matter: just reset the spotter
+    }
+  };
+  const called = async (rest, lang) => {
+    if (S.mode === 'sleep') setMode('idle');
+    setEmotion('surprised', 2); hopT = 1;
+    if (rest.split(/\s+/).filter(Boolean).length >= 2) send(rest, lang);
+    else {
+      const line = lang === 'id' ? 'Hm? Apa?' : 'Hm? What?';
+      if (S.speak) await speak(line, lang); else say(line);
+      toggleListen();
     }
   };
   async function handleWake(pcm, rate) {
     sending = true;
     try {
-      const r = await window.pet.stt(wavFromFloat(pcm, rate), 'audio/wav', cfg.name);
-      if (r.error || !r.text) return;
-      const rest = afterName(r.text);
-      console.log('[wake] heard:', r.text, rest === null ? '' : '-> called');
-      if (rest === null) return;
-      if (S.mode === 'sleep') setMode('idle');
-      setEmotion('surprised', 2); hopT = 1;
-      if (rest.split(/\s+/).filter(Boolean).length >= 2) send(rest, r.lang);
-      else {
-        const line = r.lang === 'id' ? 'Hm? Apa?' : 'Hm? What?';
-        if (S.speak) await speak(line, r.lang); else say(line);
-        toggleListen();
+      wakeStats.segments++;
+      let hits = null;
+      if (local) {
+        hits = await window.pet.kwsEnd();
+        if (hits.length) wakeStats.localHits++;
+        console.log(hits.length ? `[wake] heard "${hits[0].name}" on this PC (${(pcm.length / rate).toFixed(1)} s)` : `[wake] no name in ${(pcm.length / rate).toFixed(1)} s of speech, dropped`);
+        if (!hits.length) return;
+        // Just the name ("Hana?"): nothing to transcribe, ask what she's wanted for. The segment ends
+        // with 0.7 s of quiet, so less than ~0.4 s of sound after the name means there was no command.
+        if (pcm.length / rate - 0.7 - hits[0].at < 0.4) return await called('', wakeLang);
       }
-    } finally { sending = false; }
+      wakeStats.groq++;
+      const r = await window.pet.stt(wavFromFloat(pcm, rate), 'audio/wav', cfg.name);
+      if (r.error || !r.text) { console.error('[wake] transcription failed:', r.error || 'empty'); return; }
+      if (r.lang) wakeLang = r.lang;
+      let rest = afterName(r.text);
+      // The detector heard her name but the transcript spelled it some other way: if it's only a
+      // word or two, treat it as the name alone. Longer, it isn't run, so a misheard name can't fire a command.
+      if (rest === null && hits?.length && r.text.split(/\s+/).filter(Boolean).length <= 2) rest = '';
+      console.log('[wake] transcript:', r.text, rest === null ? '(not called)' : '-> called');
+      if (rest !== null) await called(rest, r.lang);
+    } finally {
+      sending = false;
+      console.log(`[wake] speech segments ${wakeStats.segments}, ${local ? `name heard on this PC ${wakeStats.localHits}, ` : ""}sent to Groq ${wakeStats.groq}`);
+    }
   }
+  if (test) {
+    // Real-time pace, one file after another, waiting until she's done with the last one.
+    const gap = new Float32Array(RATE * 1.5);
+    for (const { file, samples } of test) {
+      while (S.speaking || S.busy || S.listening || sending || performance.now() < mutedUntil) await new Promise((r) => setTimeout(r, 200));
+      console.log('[selftest] wake audio:', file);
+      const all = new Float32Array(samples.length + gap.length); all.set(samples);
+      for (let i = 0; i < all.length; i += 2048) { block(all.slice(i, i + 2048)); await new Promise((r) => setTimeout(r, 128)); }
+    }
+    while (sending) await new Promise((r) => setTimeout(r, 200));
+    console.log('[selftest] wake done', JSON.stringify(wakeStats));
+    return;
+  }
+  const ctx = new AudioContext({ sampleRate: RATE });
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(2048, 1, 1);
+  proc.onaudioprocess = (e) => block(new Float32Array(e.inputBuffer.getChannelData(0)));
   src.connect(proc); proc.connect(ctx.destination);
 }
 

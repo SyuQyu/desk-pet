@@ -73,6 +73,9 @@
       "wakeNames": [
         "ren",
         "wren"
+      ],
+      "wakeSounds": [
+        "ran"
       ]
     }
   },
@@ -123,7 +126,10 @@
   },
   "wake": {
     "enabled": true,
-    "threshold": 0.03
+    "engine": "local",
+    "threshold": 0.03,
+    "kwsThreshold": 0.2,
+    "kwsBoost": 1.5
   },
   "roam": true,
   "mischief": "sometimes",
