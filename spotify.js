@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { sleep } = require('./util');
 
 const SCOPES = [
   'user-read-playback-state', 'user-modify-playback-state', 'user-read-currently-playing',
@@ -34,7 +35,6 @@ let opener = (url) => require('electron').shell.openExternal(url);
 
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const clientId = () => (process.env.SPOTIFY_CLIENT_ID || '').trim();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function setState(s) { state = s; onState(getState()); }
 function getState() {

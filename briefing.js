@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const usage = require('./usage');
+const { dateKey: today } = require('./util');
 
 let getConfig = () => ({}), dataDir = null, stateFile = null, brain = null, wa = null;
 
@@ -15,7 +16,6 @@ function settings() {
   const c = getConfig() || {};
   return { enabled: true, time: '05:00', city: '', language: 'auto', ...(c.briefing || {}) };
 }
-const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function readState() { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { return {}; } }
 function writeState(s) { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(s, null, 1)); }
 

@@ -1,6 +1,8 @@
 // TikTok lookups through Monid (monid.ai), a pay-per-call API marketplace. Only its free TikTok
 // endpoints are used, so a key costs nothing (free tier: 50 calls/hour, 200/day). This is not an
 // official TikTok API: Monid gets the data from its own source, so treat results as best effort.
+const { sleep } = require('./util');
+
 const API = 'https://api.monid.ai';
 
 class QuotaError extends Error {}
@@ -19,7 +21,7 @@ async function run(endpoint, input) {
   let body = await res.json().catch(() => ({}));
   check(res, body);
   for (let i = 0; i < 30 && !isDone(body.status); i++) {
-    await new Promise((r) => setTimeout(r, 2000));
+    await sleep(2000);
     res = await fetch(`${API}/v1/runs/${encodeURIComponent(body.runId)}`, { headers, signal: AbortSignal.timeout(20000) });
     body = await res.json().catch(() => ({}));
     check(res, body);

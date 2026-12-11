@@ -7,6 +7,7 @@ const memory = require('./memory');
 const screenLook = require('./screen');
 const usage = require('./usage');
 const clipboard = require('./clipboard');
+const { pick } = require('./util');
 
 const EMOTIONS = ['happy', 'annoyed', 'shy', 'sad', 'surprised', 'thinking', 'neutral'];
 const MAX_HISTORY = 24; // messages kept for context
@@ -159,7 +160,6 @@ const DONE_LINES = {
   ok: ['Hmph. Done. {r}', 'There. {r} Not that I did it for you.', 'Fine, fine. {r}'],
   fail: ['Ugh... {r}', 'Hmph, that didn\'t work. {r}'],
 };
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 // Turns a tool result into an in-character reply. Uses the personality model when there's a key.
 async function narrate(userText, result, key, ctx) {
