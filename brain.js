@@ -127,7 +127,7 @@ async function streamModel(model, messages, key, onDelta, signal) {
 // Words that suggest the user wants the PC to do something → use the tool-capable model.
 // "chat Aizu bilang ...", "bilangin ke mama ...", "WA-in Budi": a WhatsApp message to send.
 const WA_HINT = /\b(wa|whatsapp|wa-?in|chat(?:in)?|bilang(?:in)?|kirim(?:in)?|pesan(?:in)?|message|text)\b.*\b(ke|to|bilang|bilangin|that|kalo|kalau)\b|\bbilangin\b/i;
-const ACTION_HINT = /\b(wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal|fokus|focus|pomodoro|spotify|musik|music|songs?|playlist|puterin|puter|setel|setelin|lofi|lo-fi|kecilin|gedein|ulang|ulangin|simpan|save|like)\b/i;
+const ACTION_HINT = /\b(hapus|hapusin|delete|bersihin|bersihkan|obrolan|pantau|pantauin|catat|catetin|wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal|fokus|focus|pomodoro|spotify|musik|music|songs?|playlist|puterin|puter|setel|setelin|lofi|lo-fi|kecilin|gedein|ulang|ulangin|simpan|save|like)\b/i;
 
 const TIKTOK_HINT = /\b(tiktok|fyp|viral|video\w*|rangkum\w*|ringkas\w*|summari[sz]e|komen\w*|comments?|profil\w*|profile)\b/i;
 // Calendar / mail questions also need the tool model (google.js).
@@ -177,7 +177,7 @@ async function narrate(userText, result, key, ctx) {
         ...history.slice(-6),
         { role: 'user', content: userText },
         ...noticeMsg(),
-        { role: 'system', content: `You just ran the action. Result: "${result}". Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}, in the language the user wrote in.` },
+        { role: 'system', content: `You just ran the action. Result: "${result}". Say only what this result says was done, nothing more: if the user asked for something this result doesn't cover, say plainly that part isn't done. Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}, in the language the user wrote in.` },
       ], key);
       if (msg.content) return parse(msg.content);
     } catch (err) { console.error('[brain]', err.message); }

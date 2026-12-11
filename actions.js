@@ -208,6 +208,25 @@ const TOOLS = {
       return `Sent to ${c.name}.`;
     },
   },
+  whatsapp_delete_chat: {
+    description: 'Delete a whole WhatsApp conversation (all messages, theirs and the user\'s) on the user\'s WhatsApp: "hapus obrolan sama X", "hapus chat X", "bersihin chat X". clear=true empties it but keeps the chat in the list. Not for future messages (that is whatsapp_watch). The user is always asked first.',
+    params: {
+      chat: { type: 'string', description: 'Contact or group name' },
+      clear: { type: 'boolean', description: 'true = empty the chat but keep it; false (default) = delete the chat' },
+    },
+    optional: ['clear'],
+    async confirm({ chat, clear }) {
+      const c = await wa.findChat(chat);
+      if (!c) return null; // run() reports it
+      return `${clear ? 'Kosongin' : 'Hapus'} seluruh obrolan WA sama ${c.name}? Ini cuma di WA kamu, di HP dia tetap ada, dan gak bisa dibalikin.`;
+    },
+    async run({ chat, clear }) {
+      const c = await wa.findChat(chat);
+      if (!c) return `No WhatsApp chat named "${chat}".`;
+      await wa.deleteChat(c.chatId, { clear: !!clear });
+      return `${clear ? 'Emptied' : 'Deleted'} the whole WhatsApp chat with ${c.name} on the user's WhatsApp.`;
+    },
+  },
   whatsapp_watch: {
     description: 'Watch a WhatsApp contact: from now on every message from them is written to your WhatsApp notes instead of being announced, and (delete=true, the default) deleted on the user\'s WhatsApp. For "setiap pesan dari X catat aja terus hapus", "pantau chat X". action=remove stops watching, action=list shows who is watched.',
     params: {

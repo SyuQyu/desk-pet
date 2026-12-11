@@ -145,4 +145,14 @@ async function deleteMine(chatId, opts) {
   return msgs.map((m) => (m.type === 'chat' ? m.body : `[${m.type}]`));
 }
 
-module.exports = { start, stop, logout, send, findChat, unread, recent, mine, deleteMine, getState: () => state };
+// The whole conversation with one chat, on the user's WhatsApp: clear = empty it but keep the chat in the list,
+// otherwise delete the chat too. Other people's phones keep their copy (WhatsApp can't remove that).
+async function deleteChat(chatId, { clear = false } = {}) {
+  if (state.status !== 'ready') throw new Error('WhatsApp is not connected');
+  const chat = await client.getChatById(chatId);
+  const ok = clear ? await chat.clearMessages() : await chat.delete();
+  if (ok === false) throw new Error('WhatsApp refused');
+  return true;
+}
+
+module.exports = { start, stop, logout, send, findChat, unread, recent, mine, deleteMine, deleteChat, getState: () => state };
