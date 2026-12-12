@@ -24,7 +24,7 @@ export function afterName(text, WAKE_NAMES) {
 // "oke stop", "udah ngobrolnya", "sudah dulu ya", "that's all": ends the conversation. The whole sentence
 // must be made of these words, so "stop lagunya" (a Spotify command) is not mistaken for it.
 const STOP_KEY = new Set(['stop', 'berhenti', 'cukup', 'udahan', 'sudahan', 'selesai', 'bye', 'dadah', 'ngobrolnya', 'ngobrol', 'dulu', 'enough', 'all']);
-const STOP_FILL = new Set(['oke', 'ok', 'okay', 'okey', 'oh', 'ya', 'yah', 'yaudah', 'udah', 'sudah', 'deh', 'aja', 'dong', 'hana', 'ren', 'makasih', 'thanks', 'thank', 'you', 'kita', 'kamu', 'that', 'thats', 's', 'is', 'for', 'now', 'listening', 'mendengar', 'dengerin', 'itu']);
+const STOP_FILL = new Set(['voice', 'suara', 'mic', 'command', 'oke', 'ok', 'okay', 'okey', 'oh', 'ya', 'yah', 'yaudah', 'udah', 'sudah', 'deh', 'aja', 'dong', 'hana', 'ren', 'makasih', 'thanks', 'thank', 'you', 'kita', 'kamu', 'that', 'thats', 's', 'is', 'for', 'now', 'listening', 'mendengar', 'dengerin', 'itu']);
 export function isStop(text) {
   const w = String(text || '').toLowerCase().replace(/[^a-z' ]/g, ' ').replace(/'/g, '').split(/\s+/).filter(Boolean);
   if (!w.length || w.length > 7) return false;

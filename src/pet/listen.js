@@ -49,6 +49,7 @@ function wavFromFloat(samples, rate) {
 //  "cloud": every speech segment goes to Groq and the transcript is searched for her name.
 const WAKE_LOCAL = (WAKE.engine || 'local') !== 'cloud';
 const wakeStats = { segments: 0, localHits: 0, groq: 0 };
+let convoCtl = null; // the voice conversation, for the mic button
 let wakePaused = false; // "matiin voice command": the mic stays open but nothing is heard or sent
 // Turned on or off by voice_control (actions.js) or Settings, without a restart.
 window.pet.onSetWake?.((on) => {
@@ -85,20 +86,28 @@ export async function startWake() {
   // "udah ngobrolnya", or CONVO_MS with nobody talking. Her own speaking and thinking count as activity.
   const CONVO_MS = (WAKE.convoSeconds ?? 20) * 1000;
   let convo = false, lastActive = 0;
+  // While it's on, the mic button stays lit (the chat box opens to show it); clicking it ends the conversation.
+  const setConvo = (on) => {
+    convo = on;
+    micEl.classList.toggle('convo', on);
+    if (on && !S.chatOpen) openChat();
+  };
   const inConvo = () => {
-    if (convo && Date.now() - lastActive > CONVO_MS) { convo = false; console.log('[wake] conversation ended (quiet)'); }
+    if (convo && Date.now() - lastActive > CONVO_MS) { setConvo(false); console.log('[wake] conversation ended (quiet)'); }
     return convo;
   };
+  setInterval(inConvo, 1000); // the light goes off on time, not only when someone speaks
   const endConvo = async (lang) => {
-    convo = false;
+    setConvo(false);
     console.log('[wake] conversation ended (asked)');
     const line = lang === 'en' ? 'Okay. Call me if you need me.' : 'Oke. Panggil aja kalau butuh.';
     setEmotion('happy', 2);
     if (S.speak) await speak(line, lang); else say(line);
   };
+  convoCtl = { active: () => convo, end: () => endConvo(wakeLang) };
   const block = (x) => {
     const blockSec = x.length / RATE;
-    if (wakePaused) { convo = false; seg = null; ring = []; ringLen = 0; return; }
+    if (wakePaused) { if (convo) setConvo(false); seg = null; ring = []; ringLen = 0; return; }
     if (convo && (S.speaking || S.busy)) lastActive = Date.now();
     if (convo && S.busy) { seg = null; ring = []; ringLen = 0; return; } // she's thinking: wait for her answer
     // Don't listen to herself, or while the normal mic button is recording.
@@ -127,14 +136,14 @@ export async function startWake() {
     }
   };
   const called = async (rest, lang) => {
-    convo = true; lastActive = Date.now();
+    lastActive = Date.now(); setConvo(true);
     if (S.mode === 'sleep') setMode('idle');
     setEmotion('surprised', 2); hopInPlace();
     if (rest.split(/\s+/).filter(Boolean).length >= 2) send(rest, lang);
     else {
       const line = lang === 'id' ? 'Hm? Apa?' : 'Hm? What?';
       if (S.speak) await speak(line, lang); else say(line);
-      toggleListen();
+      lastActive = Date.now(); // the conversation is open: what's said next goes to her, no name needed
     }
   };
   async function handleWake(pcm, rate) {
@@ -207,6 +216,7 @@ export async function startWake() {
 let rec = null;
 async function toggleListen() {
   if (rec) { rec.stop(); return; }
+  if (convoCtl?.active()) { convoCtl.end(); return; } // the lit mic: end the voice conversation
   if (S.busy) return;
   if (!S.chatOpen) openChat();
   let stream;
