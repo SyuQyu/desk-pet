@@ -69,6 +69,16 @@ async function handle(sock, data) {
     else { chats.delete(m.id); c.resolve(m.reply || { emotion: 'sad', text: 'Server gak ngasih jawaban.', error: true }); }
     return;
   }
+  // The server's nightly database backup: kept in data/backups, the newest 7.
+  if (m.type === 'backup' && /^hana-\d{4}-\d{2}-\d{2}\.db$/.test(String(m.name || '')) && m.data) {
+    const dir = path.join(USER_DIR, 'data', 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, m.name), Buffer.from(m.data, 'base64'));
+    const all = fs.readdirSync(dir).filter((f) => /^hana-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
+    for (const f of all.slice(0, Math.max(0, all.length - 7))) fs.unlinkSync(path.join(dir, f));
+    console.log('[relay] backup saved:', m.name);
+    return;
+  }
   // The server asks the user something before an action: the pet's Yes/No bubble.
   if (m.type === 'confirm' && m.id) {
     const yes = await actionCtx.confirm(String(m.text || ''), 60000);

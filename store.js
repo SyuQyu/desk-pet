@@ -39,4 +39,10 @@ function write(file, value) {
   fs.writeFileSync(file, JSON.stringify(value, null, 1));
 }
 
-module.exports = { useSqlite, read, write, usingDb: () => dbFile };
+// A consistent copy of the whole database in one file (server/watchdog.js makes the nightly backup).
+function backup(file) {
+  if (!db) throw new Error('no database (JSON files mode)');
+  db.exec(`VACUUM INTO '${String(file).replace(/'/g, "''")}'`);
+}
+
+module.exports = { useSqlite, read, write, backup, usingDb: () => dbFile };

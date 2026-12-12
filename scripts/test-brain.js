@@ -21,3 +21,9 @@ test('honest or chatty replies are left alone', () => {
   for (const t of ['Hmph, aku nggak ngerti maksud kamu.', 'Kamu mau aku ingetin jam berapa?', 'I like blue, obviously.',
     'Capek ya? Istirahat dulu sana.']) assert.ok(!claimsAction(t), t);
 });
+
+test('claimsDone: a reply saying a failed action worked is caught', () => {
+  const { claimsDone } = require('../brain');
+  for (const t of ['Voice command udah mati kok.', 'Notepad sudah terbuka, Kamu.', 'Pesannya udah terkirim!', "Done, I've turned it off."]) assert.ok(claimsDone(t), t);
+  for (const t of ['Maaf, aku belum bisa matiin voice command.', 'Gagal, WhatsApp-nya gak nyambung.', "I couldn't open it.", 'Mau aku matiin sekarang?']) assert.ok(!claimsDone(t), t);
+});

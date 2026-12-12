@@ -169,9 +169,33 @@ const DONE_LINES = {
   fail: ['Ugh... {r}', 'Hmph, that didn\'t work. {r}'],
 };
 
-// Turns a tool result into an in-character reply. Uses the personality model when there's a key.
-async function narrate(userText, result, key, ctx) {
-  const failed = /^(failed|no app|not a valid|unknown|only|i can only|the user said no)/i.test(result);
+// A tool result that means nothing happened (failed, refused, not reachable, the user said No).
+const FAILED_RESULT = /^(failed|error|no app|not a valid|unknown|only|i can only|the user said no|no whatsapp chat named|no file|wasn't watching)/i;
+// A sentence saying something got done, with no "not / belum / gagal" in it.
+const SAYS_DONE = /\b(udah|sudah|dah|berhasil|beres|sukses|done|selesai|okay done)\b|\b(ter|di|ke)(buka|kirim|hapus|tutup|matiin|mati|nyala|set|pasang|simpan|putar|puter)\w*\b|\bI(?:'ve| have)?\s+(set|opened|sent|closed|started|played|locked|turned|deleted|saved|added)\b|\b(is|are) (now )?(off|on|done|open|sent)\b/i;
+const SAYS_NOT = /\b(belum|gak|ga|nggak|enggak|tidak|gagal|gabisa|ditolak|can'?t|couldn'?t|didn'?t|not|no|failed|unable)\b/i;
+const claimsDone = (text) => String(text).split(/(?<=[.!?])\s+/).some((x) => !x.trim().endsWith('?') && SAYS_DONE.test(x) && !SAYS_NOT.test(x));
+const FAIL_LINES = {
+  id: ['Hmph, itu gagal, belum kejadian: {r}', 'Belum bisa, gagal: {r}'],
+  en: ['Hmph, that failed, nothing happened: {r}', "That didn't go through: {r}"],
+};
+
+// Turns tool results into an in-character reply. Uses the personality model when there's a key.
+// results: one string per tool that ran. When every one of them failed she must say so: the reply is
+// checked, and one that still claims it worked is replaced by a plain "it failed" line.
+async function narrate(userText, results, key, ctx) {
+  const list = Array.isArray(results) ? results : [String(results)];
+  const result = list.join(' ');
+  const failed = list.length > 0 && list.every((r) => FAILED_RESULT.test(String(r).trim()));
+  const someFailed = list.some((r) => FAILED_RESULT.test(String(r).trim()));
+  const honest = failed
+    ? ' It FAILED: nothing was done and nothing changed. Say plainly that it did not happen and, briefly, why. Never say or imply it is done.'
+    : someFailed ? ' Part of it FAILED: say which part did not happen.' : '';
+  const fallback = () => {
+    const why = result.replace(/^(failed|error):\s*/i, '');
+    if (failed) return { emotion: 'annoyed', text: pick(FAIL_LINES[isIndonesian(userText) ? 'id' : 'en']).replace('{r}', why) };
+    return { emotion: 'happy', text: pick(DONE_LINES.ok).replace('{r}', result) };
+  };
   if (key) {
     try {
       const msg = await callModel(usage.chatModel(cfg.ai.chatModel) || cfg.ai.toolModel, [
@@ -179,12 +203,19 @@ async function narrate(userText, result, key, ctx) {
         ...history.slice(-6),
         { role: 'user', content: userText },
         ...noticeMsg(),
-        { role: 'system', content: `You just ran the action. Result: "${result}". Say only what this result says was done, nothing more: if the user asked for something this result doesn't cover, say plainly that part isn't done. Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}, in the language the user wrote in.` },
+        { role: 'system', content: `You just ran the action. Result: "${result}".${honest} Say only what this result says was done, nothing more: if the user asked for something this result doesn't cover, say plainly that part isn't done. Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}, in the language the user wrote in.` },
       ], key);
-      if (msg.content) return parse(msg.content);
+      if (msg.content) {
+        const reply = parse(msg.content);
+        if (failed && claimsDone(reply.text)) {
+          console.log('[brain] reply claimed a failed action worked; replaced:', reply.text);
+          return fallback();
+        }
+        return reply;
+      }
     } catch (err) { console.error('[brain]', err.message); }
   }
-  return { emotion: failed ? 'annoyed' : 'happy', text: pick(DONE_LINES[failed ? 'fail' : 'ok']).replace('{r}', result) };
+  return fallback();
 }
 
 // The budget line (usage.js: 80% of the daily cap, or past it), once a day each, as its own system
@@ -353,7 +384,7 @@ async function chatTurn(userText, ctx, stream) {
         }
       }
       if (done.length) {
-        const reply = { ...(await narrate(userText, msgs.filter((m) => m.role === 'tool').map((m) => m.content).join(' '), key, ctx)), action: done.join(',') };
+        const reply = { ...(await narrate(userText, msgs.filter((m) => m.role === 'tool').map((m) => m.content), key, ctx)), action: done.join(',') };
         remember(userText, reply);
         return reply;
       }
@@ -453,4 +484,4 @@ async function draftReply({ name, conversation }) {
   } catch (err) { console.error('[brain] draft', err.message); return null; }
 }
 
-module.exports = { setOnTurn, addTurn, runAs, looksLikeAction, claimsAction, init, chat, reset, parse, draftReply };
+module.exports = { setOnTurn, addTurn, runAs, looksLikeAction, claimsAction, claimsDone, init, chat, reset, parse, draftReply };

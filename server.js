@@ -144,6 +144,13 @@ function statusLines() {
   ];
 }
 
+// ---------- watchdog: Discord alerts when something breaks, and the nightly database backup ----------
+var watchdog = require('./server/watchdog').start({
+  dir: DIR, log, store: require('./store'), relay,
+  dm: (text) => discord.dm(text),
+  ready: () => discord.getState().status === 'ready',
+});
+
 // ---------- WhatsApp ----------
 const waCfg = () => ({ enabled: false, notify: true, ignoreGroups: true, autoReply: [], ...(config.whatsapp || {}) });
 const waPending = new Map();
@@ -179,6 +186,7 @@ function waRun() {
   return wa.start(DIR, {
     status: (s) => {
       log('[wa]', s.status, s.me ? `as ${s.me}` : '', s.error || '');
+      watchdog?.waState(s);
       waQr = s.qr || null;
       if (s.status === 'ready') waLinked();
       // The saved login was refused: start over in a few seconds with a clean session and a new QR.
@@ -226,10 +234,10 @@ const gc = { reminders: true, remindMinutes: 10, mailPrivacy: true, mailHide: []
 google.configure(gc);
 if (gc.reminders && google.isConnected()) google.startReminders(remindUser, { leadMin: gc.remindMinutes });
 
-relay.start({ dir: DIR, port: Number(process.env.DESKPET_RELAY_PORT) || 8787, token: process.env.DESKPET_RELAY_TOKEN, logger: log, connected: () => sync.connected() });
+relay.start({ dir: DIR, port: Number(process.env.DESKPET_RELAY_PORT) || 8787, token: process.env.DESKPET_RELAY_TOKEN, logger: log, connected: () => { sync.connected(); watchdog?.pcConnected(); } });
 
 log(`[server] Desk Pet server mode (${config.characters[config.character].name}), data in ${DIR}`);
-const quit = async () => { log('[server] stopping'); await wa.stop().catch(() => {}); await discord.stop?.().catch(() => {}); process.exit(0); };
+const quit = async () => { log('[server] stopping'); watchdog?.stopped(); await wa.stop().catch(() => {}); await discord.stop?.().catch(() => {}); process.exit(0); };
 process.on('SIGINT', quit);
 process.on('SIGTERM', quit);
 process.on('unhandledRejection', (e) => log('[server] unhandled', e?.message || e));
