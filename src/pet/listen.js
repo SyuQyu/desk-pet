@@ -49,6 +49,13 @@ function wavFromFloat(samples, rate) {
 //  "cloud": every speech segment goes to Groq and the transcript is searched for her name.
 const WAKE_LOCAL = (WAKE.engine || 'local') !== 'cloud';
 const wakeStats = { segments: 0, localHits: 0, groq: 0 };
+let wakePaused = false; // "matiin voice command": the mic stays open but nothing is heard or sent
+// Turned on or off by voice_control (actions.js) or Settings, without a restart.
+window.pet.onSetWake?.((on) => {
+  wakePaused = !on; WAKE.enabled = on;
+  console.log('[wake]', on ? 'on' : 'off (asked)');
+  if (on) startWake();
+});
 let wakeOn = false, wakeLang = cfg.languages?.includes('id') ? 'id' : 'en';
 export async function startWake() {
   if (wakeOn || WAKE.enabled === false || !cfg.hasKeys?.groq) return;
@@ -76,7 +83,7 @@ export async function startWake() {
   let ring = [], ringLen = 0, seg = null, segLen = 0, loudFor = 0, quietFor = 0, sending = false;
   // Conversation mode: once called, every sentence is for her (no name needed) until "oke stop" /
   // "udah ngobrolnya", or CONVO_MS with nobody talking. Her own speaking and thinking count as activity.
-  const CONVO_MS = (WAKE.convoSeconds ?? 60) * 1000;
+  const CONVO_MS = (WAKE.convoSeconds ?? 20) * 1000;
   let convo = false, lastActive = 0;
   const inConvo = () => {
     if (convo && Date.now() - lastActive > CONVO_MS) { convo = false; console.log('[wake] conversation ended (quiet)'); }
@@ -91,6 +98,7 @@ export async function startWake() {
   };
   const block = (x) => {
     const blockSec = x.length / RATE;
+    if (wakePaused) { convo = false; seg = null; ring = []; ringLen = 0; return; }
     if (convo && (S.speaking || S.busy)) lastActive = Date.now();
     if (convo && S.busy) { seg = null; ring = []; ringLen = 0; return; } // she's thinking: wait for her answer
     // Don't listen to herself, or while the normal mic button is recording.

@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('pet', {
   selftestWakeAudio: () => ipcRenderer.invoke('selftest-wake-audio'),
   onVoiceToggle: (fn) => ipcRenderer.on('voice-toggle', () => fn()),
   onSetSpeak: (fn) => ipcRenderer.on('set-speak', (_e, on) => fn(on)),
+  onSetWake: (fn) => ipcRenderer.on('set-wake', (_e, on) => fn(on)),
   chatFocus: (on) => ipcRenderer.send('chat-focus', on),
   onCursor: (fn) => ipcRenderer.on('cursor', (_e, c) => fn(c)),
   onOpenChat: (fn) => ipcRenderer.on('open-chat', () => fn()),

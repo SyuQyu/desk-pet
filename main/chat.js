@@ -47,6 +47,20 @@ const actionCtx = {
   // Reminders and timers: the pet says it; when the user has been away a while, Discord gets a DM too.
   remind(text) { petRemind(text); discord.notifyAway(text); require('./relay-client').awayDm(text); }, // lazy: relay-client needs this file
   focus: { start: (m) => focus.start(m, true), stop: () => focus.stop(true), status: () => focus.status() },
+  // voice_control: listening for her name, and speaking replies out loud. Saved, and applied at once.
+  voiceControl(what, on) {
+    const { saveConfigKey } = require('./context');
+    const win = ui.win && !ui.win.isDestroyed() ? ui.win : null;
+    if (what === 'speak') {
+      config.speak = on; saveConfigKey('speak', on);
+      win?.webContents.send('set-speak', on);
+      return on ? 'Speaking replies out loud again.' : 'Replies are text only now (not spoken).';
+    }
+    const wake = { ...(config.wake || {}), enabled: on };
+    config.wake = wake; saveConfigKey('wake', wake);
+    win?.webContents.send('set-wake', on);
+    return on ? 'Listening for your name again (voice command on).' : 'Voice command off: no longer listening for your name. The mic button and Ctrl+Alt+Space still work.';
+  },
 };
 ipcMain.on('confirm-reply', (_e, id, yes) => {
   const r = pendingConfirms.get(id);

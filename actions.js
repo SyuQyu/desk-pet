@@ -190,6 +190,14 @@ const TOOLS = {
       return ctx.focus.status();
     },
   },
+  voice_control: {
+    description: 'Turn your voice features at the PC on or off. what=wake: always listening for your name ("voice command", "hai Hana", "wake word", "dengerin aku"). what=speak: saying your replies out loud. Examples: "matiin voice command" = wake off; "nyalain voice command lagi" = wake on; "jangan ngomong dulu, teks aja" / "mode bisu" / "stop talking" = speak off; "ngomong lagi" / "suaranya nyalain" = speak on. Always call this for such requests; don\'t just agree.',
+    params: { what: { type: 'string', enum: ['wake', 'speak'] }, on: { type: 'boolean' } },
+    async run({ what, on }, ctx) {
+      if (!ctx?.voiceControl) return 'Failed: that is a setting of the Desk Pet app on the PC, which isn\'t reachable right now.';
+      return ctx.voiceControl(what === 'speak' ? 'speak' : 'wake', on !== false);
+    },
+  },
   run_code: {
     description: 'Run a script on your own sandbox computer: a throwaway Linux box (bash; python3 with requests, pandas, bs4, matplotlib; node; curl, git, jq) with internet, but no access to the user\'s files, accounts or keys, nor to your memory. Files saved in /work stay for next time. Use it to calculate, process data, call a public API, scrape a page, or make a file (then box_file sends it). Keep scripts short and print what you need. The user sees the code and says Yes first.',
     params: {

@@ -98,6 +98,7 @@ async function handle(sock, data) {
     remind: (text) => petRemind(text),
     status() {},
     focus: actionCtx.focus,
+    voiceControl: actionCtx.voiceControl,
     sendImage: async (buf) => { image = buf.toString('base64'); },
   };
   if (m.via !== 'pc') note(`Dari Discord: ${m.name.replace(/_/g, ' ')}`);

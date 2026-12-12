@@ -33,7 +33,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(0, 19), ...a);
 // Tools that run here. PC things go to the Desk Pet app on the PC through the relay when it is connected.
 const SERVER_TOOLS = new Set(['set_timer', 'whatsapp_unread', 'whatsapp_send', 'whatsapp_delete', 'daily_briefing',
   'get_ai_cost', 'calendar_upcoming', 'gmail_unread_summary']);
-const PC_TOOLS = new Set([...discord.PC_TOOLS, 'look_at_screen', 'pc_screenshot', 'focus_mode', 'habits_summary']
+const PC_TOOLS = new Set([...discord.PC_TOOLS, 'look_at_screen', 'pc_screenshot', 'focus_mode', 'habits_summary', 'voice_control']
   .filter((n) => !/^spotify_/.test(n))); // Spotify works from here (Web API), music still plays on the PC
 // Everything that isn't a PC thing runs here (memory, timers, WhatsApp, calendar, mail, TikTok, Spotify...).
 const serverOk = (name) => SERVER_TOOLS.has(name) || !PC_TOOLS.has(name);
