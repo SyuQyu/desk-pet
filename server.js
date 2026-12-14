@@ -289,6 +289,19 @@ async function waHandle(chatId, p) {
   catch (e) { await discord.dm(`Gagal kirim: ${e.message}`); }
 }
 if (waCfg().enabled) waRun();
+// WhatsApp sometimes hangs in "connecting"/"starting" after a restart: past 5 minutes, start it again
+// (at most once per 15 minutes). A QR waiting for a scan is not a hang.
+let waStuckSince = 0, waLastKick = 0;
+setInterval(async () => {
+  const st = wa.getState().status;
+  if (!waCfg().enabled || st === 'ready' || st === 'qr' || st === 'off') { waStuckSince = 0; return; }
+  if (!waStuckSince) { waStuckSince = Date.now(); return; }
+  if (Date.now() - waStuckSince < 5 * 60000 || Date.now() - waLastKick < 15 * 60000) return;
+  waLastKick = Date.now(); waStuckSince = 0;
+  log(`[wa] stuck in "${st}" for 5 min: starting it again`);
+  await wa.stop().catch(() => {});
+  waRun();
+}, 30000).unref();
 
 // ---------- Google Calendar reminders ----------
 const gc = { reminders: true, remindMinutes: 10, mailPrivacy: true, mailHide: [], ...(config.google || {}) };
