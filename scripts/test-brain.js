@@ -27,3 +27,9 @@ test('claimsDone: a reply saying a failed action worked is caught', () => {
   for (const t of ['Voice command udah mati kok.', 'Notepad sudah terbuka, Kamu.', 'Pesannya udah terkirim!', "Done, I've turned it off."]) assert.ok(claimsDone(t), t);
   for (const t of ['Maaf, aku belum bisa matiin voice command.', 'Gagal, WhatsApp-nya gak nyambung.', "I couldn't open it.", 'Mau aku matiin sekarang?']) assert.ok(!claimsDone(t), t);
 });
+
+test('soundsLikeRequest: requests without known keywords get a tool check; small talk does not', () => {
+  const { soundsLikeRequest } = require('../brain');
+  for (const t of ['tidurin dia dong', 'yuk rebahan', 'pelanin suaranya', 'istirahat dulu gih', 'duduk di pouf sana']) assert.ok(soundsLikeRequest(t), t);
+  for (const t of ['hai apa kabar', 'aku lagi capek banget', 'kemarin aku makan bakso', 'kamu suka warna apa?', 'mungkin nanti aja']) assert.ok(!soundsLikeRequest(t), t);
+});

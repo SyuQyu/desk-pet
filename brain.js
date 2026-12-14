@@ -172,6 +172,20 @@ function editDistance(a, b) {
   }
   return d[a.length][b.length];
 }
+// Sounds like a request even without a known keyword ("tidurin dia dong", "bisa gak kamu gedein dikit",
+// "yuk mulai"): the tool model gets a look, and if it calls no tool the message is just chat (no retry,
+// no "nothing was done" note). Indonesian -in/-kan verbs count, minus common words that only end that way.
+const REQUEST_HINT = /\b(dong|donk|tolong|coba|cobain|bisa(kah)? (gak|ga|nggak|enggak|ngga|kamu|ga sih)|bisakah|can you|could you|would you|please|pls|plis|yuk|ayo|ayok|minta|mintain|kasih|bikin|bikinin|buatin|buatkan|jadiin|jadikan|ganti|gantiin|pindah|pindahin|pasang|pasangin|nyalain|nyalakan|matiin|stop|berhenti|udahan|mulai|lanjut|lanjutin|go|let'?s|turn (on|off)|set|gih|sana|deh)\b|^\s*(duduk|istirahat|bangun|tidur|diam|diem|lompat|joget|nari|dance|jalan|pergi|sini|kesini|minggir|turun|naik|sembunyi|tunggu|lihat|liat|dengerin|baca|tulis|kirim|cari|putar|puter)\b/i;
+const VERB_IN = /\b([a-z]{4,})(in|kan)\b/gi;
+const NOT_VERB = /^(ingin|mungkin|kemarin|lain|main|bukan|makan|akan|dingin|angin|miskin|yakin|kawin|cermin|kain|batin|lagian|kemarinan|harian|bulanan|mingguan|tahunan|ringkasan|sekalian|kebanyakan|pertanyaan|kenyataan|kesehatan|perasaan|kebiasaan|kegiatan|keadaan|pekerjaan|pikiran|tulisan|jualan|mainan|makanan|minuman|duluan|beneran|bareng|tadinya)$/i;
+const soundsLikeRequest = (text) => {
+  const t = String(text || '');
+  if (t.length > 200 || /\?\s*$/.test(t) && !/\b(bisa|can|could|would|mau)\b/i.test(t)) return false;
+  if (REQUEST_HINT.test(t)) return true;
+  for (const m of t.matchAll(VERB_IN)) if (!NOT_VERB.test(m[0])) return true;
+  return false;
+};
+
 function looksLikeAction(text) {
   if (ACTION_HINT.test(text) || TIKTOK_HINT.test(text) || GOOGLE_HINT.test(text) || usage.ASK.test(text)) return true;
   return String(text).toLowerCase().split(/[^a-z]+/).some((w) => w.length >= 4
@@ -196,8 +210,10 @@ const DONE_LINES = {
 // A tool result that means nothing happened (failed, refused, not reachable, the user said No).
 const FAILED_RESULT = /^(failed|error|no app|not a valid|unknown|only|i can only|the user said no|no whatsapp chat named|no file|wasn't watching)/i;
 // A sentence saying something got done, with no "not / belum / gagal" in it.
-const SAYS_DONE = /\b(udah|sudah|dah|berhasil|beres|sukses|done|selesai|okay done)\b|\b(ter|di|ke)(buka|kirim|hapus|tutup|matiin|mati|nyala|set|pasang|simpan|putar|puter)\w*\b|\bI(?:'ve| have)?\s+(set|opened|sent|closed|started|played|locked|turned|deleted|saved|added)\b|\b(is|are) (now )?(off|on|done|open|sent)\b/i;
+const SAYS_DONE = /\b(udah|sudah|dah|berhasil|beres|sukses|done|selesai|okay done)\b|\b(ter|di|ke)(buka|kirim|hapus|tutup|matiin|mati|nyala|set|pasang|simpan|putar|puter)\w*\b|\bI(?:'ve| have)?\s+(set|opened|sent|closed|started|played|locked|turned|deleted|saved|added)\b|\b(is|are) (now )?(off|on|done|open|sent)\b|\b(aku|ku) (tidur|tiduran|rebahan|duduk|nonton|ngintip)\b|\b(tidur|tiduran|rebahan) dulu\b/i;
 const SAYS_NOT = /\b(belum|gak|ga|nggak|enggak|tidak|gagal|gabisa|ditolak|can'?t|couldn'?t|didn'?t|not|no|failed|unable)\b/i;
+// A promise of something that wasn't set up ("aku tetap ingetin kamu stretching", "I'll remind you").
+const PROMISES = /\b(akan|bakal|nanti|tetap|tetep)\s+(tetap\s+|tetep\s+)?(aku\s+)?(ingetin|ingatkan|ngingetin|remind|kabarin|kirimin|setel|pasang)\w*|\bI'?ll (still )?(remind|ping|text|send|set)\b/i;
 const claimsDone = (text) => String(text).split(/(?<=[.!?])\s+/).some((x) => !x.trim().endsWith('?') && SAYS_DONE.test(x) && !SAYS_NOT.test(x));
 const FAIL_LINES = {
   id: ['Hmph, itu gagal, belum kejadian: {r}', 'Belum bisa, gagal: {r}'],
@@ -213,7 +229,7 @@ async function narrate(userText, results, key, ctx) {
   const failed = list.length > 0 && list.every((r) => FAILED_RESULT.test(String(r).trim()));
   const someFailed = list.some((r) => FAILED_RESULT.test(String(r).trim()));
   const honest = failed
-    ? ' It FAILED: nothing was done and nothing changed. Say plainly that it did not happen and, briefly, why. Never say or imply it is done.'
+    ? ' It FAILED: nothing was done and nothing changed. Say plainly that it did not happen and, briefly, why. Never say or imply it is done, and don\'t promise or offer anything else (no reminders, no "I\'ll do X instead") that wasn\'t done.'
     : someFailed ? ' Part of it FAILED: say which part did not happen.' : '';
   const fallback = () => {
     const why = result.replace(/^(failed|error):\s*/i, '');
@@ -231,7 +247,7 @@ async function narrate(userText, results, key, ctx) {
       ], key);
       if (msg.content) {
         const reply = parse(msg.content);
-        if (failed && claimsDone(reply.text)) {
+        if (failed && (claimsDone(reply.text) || PROMISES.test(reply.text))) {
           console.log('[brain] reply claimed a failed action worked; replaced:', reply.text);
           return fallback();
         }
@@ -387,7 +403,8 @@ async function chatTurn(userText, ctx, stream) {
   ];
   // 2) Sounds like a PC task → tool-calling model, up to 3 rounds of tool use.
   const actionish = looksLikeAction(userText) || WA_HINT.test(userText) || VOICE_HINT.test(userText) || PET_HINT.test(userText);
-  if (cfg.ai.toolModel && actionish) {
+  const soft = !actionish && soundsLikeRequest(userText); // a request, maybe, in words the hints don't know
+  if (cfg.ai.toolModel && (actionish || soft)) {
     try {
       // Only recent history: a long run of "udah!" replies teaches the model to answer "udah" again without calling a tool.
       const recent = [{ role: 'system', content: systemPrompt(userText, ctx) }, ...history.slice(-4), ...noticeMsg(),
@@ -403,10 +420,16 @@ async function chatTurn(userText, ctx, stream) {
         const msg = await callModel(cfg.ai.toolModel, msgs, key, actions.schema, { feature: TIKTOK_HINT.test(userText) ? 'tiktok' : 'tools' });
         if (!msg.tool_calls?.length) {
           // First try made no tool call: ask once more without any history, which is what usually tricked it.
-          if (!done.length && round === 0 && msgs !== fresh) { msgs = fresh; round = -1; continue; }
+          if (!done.length && round === 0 && msgs !== fresh && actionish) { msgs = fresh; round = -1; continue; }
           if (!done.length) break; // no tool needed after all → normal chat below
-          const reply = { ...parse(msg.content || ''), model: cfg.ai.toolModel, action: done.join(',') };
-          if (!reply.text) Object.assign(reply, await narrate(userText, done.join(' '), key, ctx));
+          let reply = { ...parse(msg.content || ''), model: cfg.ai.toolModel, action: done.join(',') };
+          // Its own words after the tools: when every tool failed, they must not say it worked.
+          const results = msgs.filter((m) => m.role === 'tool').map((m) => String(m.content));
+          const allFailed = results.length && results.every((r) => FAILED_RESULT.test(r.trim()));
+          if (!reply.text || (allFailed && (claimsDone(reply.text) || PROMISES.test(reply.text)))) {
+            if (reply.text) console.log('[brain] tool model claimed a failed action worked; narrating instead:', reply.text);
+            reply = { ...(await narrate(userText, results, key, ctx)), action: done.join(',') };
+          }
           remember(userText, reply);
           return reply;
         }
@@ -526,4 +549,4 @@ async function draftReply({ name, conversation }) {
   } catch (err) { console.error('[brain] draft', err.message); return null; }
 }
 
-module.exports = { setOnTurn, addTurn, runAs, looksLikeAction, claimsAction, claimsDone, init, chat, reset, parse, draftReply };
+module.exports = { setOnTurn, addTurn, runAs, looksLikeAction, soundsLikeRequest, claimsAction, claimsDone, init, chat, reset, parse, draftReply };
