@@ -14,6 +14,7 @@ const habits = require('./habits');
 const screenLook = require('./screen');
 const google = require('./google');
 const usage = require('./usage');
+const commands = require('./commands');
 
 // Apps launched by name: either a Windows "start" target (App Paths / URI) or an exe name for closing.
 const APPS = {
@@ -472,14 +473,16 @@ Object.assign(TOOLS, require('./memory').tools);
 Object.assign(TOOLS, require('./tiktok').tools); // TikTok via Monid
 const spotify = require('./spotify');
 Object.assign(TOOLS, spotify.tools); // Spotify (falls back to media keys when not connected / no Premium)
+Object.assign(TOOLS, require('./pcctl').tools({ findApp, shell })); // exact volume, brightness, windows, files
+// The action log, undo, standing permissions, routines and scheduled tasks (commands.js).
+Object.assign(TOOLS, commands.tools(execute, TOOLS));
 
 // OpenAI-style tool schema for the model.
 const schema = Object.entries(TOOLS).map(([name, t]) => ({
   type: 'function',
   function: {
     name, description: t.description,
-    parameters: { type: 'object', properties: t.params, required: Object.keys(t.params).filter((k) => k !== 'times' && k !== 'site' && !(t.optional || []).includes(k)) },
-    parameters: { type: 'object', properties: t.params, required: t.required || Object.keys(t.params).filter((k) => k !== 'times' && k !== 'site') },
+    parameters: { type: 'object', properties: t.params, required: t.required || Object.keys(t.params).filter((k) => k !== 'times' && k !== 'site' && !(t.optional || []).includes(k)) },
   },
 }));
 
@@ -491,17 +494,21 @@ async function execute(name, args, ctx) {
     const blocked = ctx?.blockTool?.(name); // e.g. PC control turned off for Discord (discord.js)
     if (blocked) return blocked;
     const q = await t.confirm?.(args || {});
-    if (q && !(await ctx.confirm(q))) return 'The user said no, so nothing was done.';
+    // A Yes is skipped only when the user said so for this kind of action ("gak usah nanya lagi").
+    if (q && !commands.trusted(name) && !(await ctx.confirm(q))) { commands.record(name, args, 'The user said no.', ctx?.via); return 'The user said no, so nothing was done.'; }
     // Server mode: PC things run on the user's PC through the relay (server/relay.js), after the yes above.
     if (ctx?.delegate?.has(name)) {
       const out = await ctx.delegate.run(name, args || {}, ctx);
       console.log('[action]', name, JSON.stringify(args), '-> (PC)', out);
+      commands.record(name, args, out, ctx?.via);
       return out;
     }
     const out = await t.run(args || {}, ctx);
     console.log('[action]', name, JSON.stringify(args), '->', out);
+    commands.record(name, args, out, ctx?.via);
     return out;
   } catch (err) {
+    commands.record(name, args, `Failed: ${err.message}`, ctx?.via);
     return `Failed: ${err.message}`;
   }
 }
@@ -513,6 +520,8 @@ function quickCommand(text) {
   let m;
   const fq = focusCommand(text);
   if (fq) return fq;
+  const routine = commands.routineFor(text); // "mode kerja": a routine the user saved
+  if (routine) return { name: 'routine', args: { action: 'run', name: routine } };
   const pq = petCommand(text);
   if (pq) return pq;
   const sq = spotify.quickCommand(text); // "skip", "lagu apa ini?", "kecilin volume", "simpan lagu ini"

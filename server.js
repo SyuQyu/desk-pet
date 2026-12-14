@@ -151,6 +151,19 @@ discord.start({
   focus: null,
 });
 
+// ---------- scheduled tasks ("tiap pagi jam 8 rangkum email"): run as a Discord turn, the result DMed ----------
+require('./commands').startScheduler(async (s) => {
+  log('[schedule] running', s.id, JSON.stringify(s.task));
+  const ctx = {
+    remote: 'discord', via: 'jadwal', server: true, delegate, blockTool, remind: remindUser, statusLines: statusLines(),
+    confirm: (text) => discord.askOwner(`🗓️ (jadwal) ${text}`, 10 * 60000),
+    sendImage: (buffer, name) => discord.dmFile('', buffer, name),
+    status() {}, focus: null, images: [],
+  };
+  const r = await brain.runAs('jadwal', () => brain.chat(`[Scheduled task the user set earlier (${s.days} ${s.time}); do it now and report the result] ${s.task}`, ctx));
+  await discord.dm(`🗓️ ${s.task}\n${String(r.text || '').slice(0, 1800)}`);
+});
+
 // What she knows for sure about her connections, so she never guesses them from old messages.
 function statusLines() {
   const w = wa.getState();
