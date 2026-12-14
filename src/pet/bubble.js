@@ -6,7 +6,9 @@ import { $ } from './config.js';
 import { S } from './state.js';
 
 export const bubbleEl = $('bubble'), textEl = $('text');
-let bubbleTimer, typeTimer, typeDone = null, typeTarget = '';
+let bubbleTimer, typeTimer, typeDone = null, typeTarget = '', sayHook = null;
+/** Runs `fn` whenever she is about to say something (activities.js: a peek ends so the bubble can be read). */
+export function onSay(fn) { sayHook = fn; }
 
 /** Cancels the pending auto-hide. */
 export function clearBubbleTimer() { clearTimeout(bubbleTimer); }
@@ -50,6 +52,7 @@ export function holdBubble(ms) {
   if (ms > 0) bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), ms);
 }
 export function say(text, { ms, typewriter = true, thinking = false, cps } = {}) {
+  sayHook?.();
   showBubble(thinking);
   stopTyping();
   textEl.classList.remove('more');
@@ -59,6 +62,7 @@ export function say(text, { ms, typewriter = true, thinking = false, cps } = {})
 }
 /** Adds one more sentence of a reply that is still being spoken. */
 export function sayMore(text, { cps, first } = {}) {
+  sayHook?.();
   showBubble();
   return typeInto(first ? '' : `${typeTarget} `, text, cps);
 }

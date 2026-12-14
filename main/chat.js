@@ -47,6 +47,8 @@ const actionCtx = {
   // Reminders and timers: the pet says it; when the user has been away a while, Discord gets a DM too.
   remind(text) { petRemind(text); discord.notifyAway(text); require('./relay-client').awayDm(text); }, // lazy: relay-client needs this file
   focus: { start: (m) => focus.start(m, true), stop: () => focus.stop(true), status: () => focus.status() },
+  // pet_activity: watch TV, lie on the bed, peek, sit on a window, glitch (main/activities.js, src/pet/activities.js).
+  petActivity: (activity, opts) => require('./activities').petActivity(activity, opts),
   // voice_control: listening for her name, and speaking replies out loud. Saved, and applied at once.
   voiceControl(what, on) {
     const { saveConfigKey } = require('./context');

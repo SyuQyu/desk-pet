@@ -100,6 +100,17 @@ function petSnapshot() {
         waIncoming({ chatId: `fake-${name}`, name, text, isGroup: false });
       }, 3000 + i * 500));
     }
+    // PET_SELFTEST_ACT=tv | bed | bed:sleep | peek:left|right|top|window | sit_window | glitch | stop,
+    // several with "," (PET_SELFTEST_ACT_EVERY ms apart): asks her like the pet_activity tool does and logs her answer.
+    if (process.env.PET_SELFTEST_ACT) {
+      const every = Number(process.env.PET_SELFTEST_ACT_EVERY || 4000);
+      process.env.PET_SELFTEST_ACT.split(',').forEach((a, i) => setTimeout(() => {
+        const [kind, arg] = a.trim().split(':');
+        const opts = kind === 'bed' && arg === 'sleep' ? { sleep: true } : arg ? { where: arg } : {};
+        const name = { tv: 'watch_tv' }[kind] || kind;
+        require('./activities').petActivity(name, opts).then((r) => console.log('[selftest] activity', a, '->', r));
+      }, 2500 + i * every));
+    }
     if (process.env.PET_SELFTEST_CHAT) {
       const t = process.env.PET_SELFTEST_CHAT;
       // "!confirm question" shows the Yes/No bubble instead of chatting.

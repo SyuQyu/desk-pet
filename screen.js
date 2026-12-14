@@ -307,4 +307,7 @@ async function prepare(scope, ctx, why0) {
   return { shot, w, scope, redacted, key };
 }
 
-module.exports = { init, look, snapshot, SHOT, wantsLook, scopeFor, moreFor, remember, DEFAULT_MODEL };
+/** The last window the user was in that isn't the pet (her chat box takes the focus when they talk to her). */
+const lastWindow = () => lastOther?.hwnd || null;
+
+module.exports = { init, look, snapshot, SHOT, wantsLook, scopeFor, moreFor, remember, lastWindow, DEFAULT_MODEL };

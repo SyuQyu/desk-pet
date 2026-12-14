@@ -12,6 +12,7 @@ import { speak } from './speech.js';
 import { hopInPlace } from './loop.js';
 import { cursor, dragging } from './pointer.js';
 import { QUIET } from './listen.js';
+import { tickActivity, maybeActivity, sleepInBed } from './activities.js';
 
 let nextDecision = now() + 3, walkPending = false;
 /** -1 walking left, 1 walking right. */
@@ -57,6 +58,12 @@ export function think(t) {
   }
   // Focus mode: stay put and quiet. Reading counts as working, so no dozing off either.
   if (S.hanging) return; // holding on to a window's edge (pointer.js decides when she lets go)
+  // Watching TV, on the bed, peeking (activities.js): that runs things until it ends.
+  if (tickActivity(t)) {
+    if (S.emotion !== 'neutral' && t > S.emotionUntil && !S.busy) S.emotion = 'neutral';
+    if (S.modeUntil && t > S.modeUntil) setMode('idle');
+    return;
+  }
   if (S.focus.phase === 'focus') {
     if (S.mode === 'sleep') { setMode('idle'); hideBubble(); }
     if (S.mode === 'walk' || S.mode === 'wave') setMode('idle');
@@ -67,6 +74,7 @@ export function think(t) {
   // Sleep when the user has been away; wake when they come back.
   if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep') {
     if (perch) { if (!roamBusy) roamDown(); return; } // doze on the taskbar, not on a window's edge
+    if (!roamBusy && sleepInBed()) return; // in her bed (always at night)
     setMode('sleep'); S.facing = 0; if (!QUIET) say('Zzz...', { ms: 0, typewriter: false });
   }
   if (S.mode === 'sleep') {
@@ -83,12 +91,14 @@ export function think(t) {
   if (view.covered) return; // a game or video is fullscreen: stand still, don't wander over it
 
   if (S.mode === 'idle' && t > nextDecision && !roamBusy) {
+    if (cfg.selftestAct) { nextDecision = t + 999; return; } // PET_SELFTEST_ACT: only what the test asks for
     if (t > nextMischief && cursor.idle < 90) { mischief(t); nextDecision = t + 6; return; }
     if (perch) {
       if (t > perch.until) roamDown(); else checkPerch();
       nextDecision = t + 5 + Math.random() * 8;
       return; // sitting on a window: no walking or waving off the edge
     }
+    if (maybeActivity(t)) { nextDecision = t + 12; return; } // peek, glitch, watch along with the user
     const r = Math.random();
     // Standing around for a while: stretch, look around, or yawn (more likely when you've gone quiet).
     if (!S.oneShot && t - S.modeSince > 12 && r > 0.6) {
@@ -112,19 +122,24 @@ export function think(t) {
 export let roamBusy = false;
 let perch = null;
 /** She was picked up: she is no longer sitting on that window. */
-export function forgetPerch() { perch = null; }
+export function forgetPerch() { if (perch) window.pet.perchOff(); perch = null; }
+/** True while she sits on a window. */
+export const isPerched = () => !!perch;
+// The window she sits on closed, minimized or maximized (main/roaming.js): hop down.
+window.pet.onPerchLost(() => { if (perch && !roamBusy) roamDown(); });
 /** From hanging: pull herself up onto that window's title bar, if there is room above it. */
 export async function climbOnto(f) {
   if (roamBusy || f.y < 380 || f.w < 360) return false;
   await roamUp(now(), f);
   return true;
 }
-async function roamUp(t, known = null) {
+/** Hops onto window `known` (or the one in front) and sits on its title bar for `stay` seconds. True if she did. */
+export async function roamUp(t, known = null, stay = 0) {
   roamBusy = true;
   try {
     const f = known || await window.pet.foreground();
     // Only real, floating windows with room above them (not maximized/fullscreen, not ourselves).
-    if (!f || f.own || f.maximized || f.fullscreen || f.w < 360 || f.y < 380) return;
+    if (!f || f.own || f.maximized || f.fullscreen || f.w < 360 || f.y < 380) return false;
     const fx = f.x + 80 + Math.random() * (f.w - 160);
     S.facing = 0; setEmotion('happy', 3);
     if (S.mode === 'walk') setMode('idle');
@@ -132,11 +147,18 @@ async function roamUp(t, known = null) {
     // With a sitting clip she sits on the bar with her legs over the edge: the window goes lower so they fit.
     const sits = !!rig.hasClip?.('perch');
     S.perched = sits;
-    await window.pet.hopTo(fx, f.y + 4 + (sits ? LEDGE_PX : 0), { minX: f.x + 40, maxX: f.x + f.w - 40 });
-    perch = { hwnd: f.hwnd, y: f.y, x: f.x, until: t + 25 + Math.random() * 45 };
+    // She rides along when the window is dragged (main/roaming.js follows it by its handle).
+    await window.pet.hopTo(fx, f.y + 4 + (sits ? LEDGE_PX : 0), { minX: f.x + 40, maxX: f.x + f.w - 40, hwnd: f.hwnd });
+    perch = { hwnd: f.hwnd, until: t + (stay || 25 + Math.random() * 45) };
+    return true;
   } finally { roamBusy = false; }
 }
-async function roamDown() {
+/** Hops along the taskbar so she lands at screen x = fx (DIP). */
+export async function hopGround(fx) {
+  roamBusy = true;
+  try { S.facing = 0; await hop(); await window.pet.hopGround(fx); } finally { roamBusy = false; }
+}
+export async function roamDown() {
   roamBusy = true; perch = null;
   try { await hop(); S.perched = false; await window.pet.hopDown(); } finally { roamBusy = false; }
 }
@@ -147,12 +169,12 @@ async function hop() {
   S.oneShot = 'hop'; S.oneShotUntil = now() + tm.dur - 0.1;
   await wait(tm.lead * 1000);
 }
-// Window moved, closed or covered by another → get off it.
+// The user went to another window → get off this one. (When it is moved she rides along, see roamUp.)
 async function checkPerch() {
   const f = await window.pet.foreground();
   if (!perch) return;
   if (!f || f.own) return;
-  if (f.hwnd !== perch.hwnd || Math.abs(f.y - perch.y) > 4 || Math.abs(f.x - perch.x) > 4) roamDown();
+  if (f.hwnd !== perch.hwnd) roamDown();
 }
 
 // ---------- mischief: small, harmless pranks every few minutes ----------

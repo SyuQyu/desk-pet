@@ -4,6 +4,7 @@
 //   models.js       finding/seeding/downloading models and clips, 'get-config'
 //   windows.js      pet + Settings windows, render budget, shared foreground lookup
 //   roaming.js      walking, hopping onto windows, falling, mischief
+//   activities.js   watching TV, bed, peeking, glitching: windows for them and the pet_activity tool
 //   chat.js         chat stream, confirm, reminders, clipboard helper, briefing, habits
 //   voice-ipc.js    TTS / STT and the offline wake word
 //   connectors.js   WhatsApp, Google, Spotify, Discord
@@ -32,6 +33,7 @@ const { USER_DIR, ENV_FILE, config, active, applyAutoStart, HOTKEY, VOICE_HOTKEY
 const { seedFromInstall, fetchMissingModels } = require('./main/models');
 const { createWindow, openSettings, openChat, foregroundShared, stopTimers } = require('./main/windows');
 require('./main/roaming');
+require('./main/activities');
 const { actionCtx, clipMenu, startBriefing, startHabits } = require('./main/chat');
 require('./main/voice-ipc');
 const { waCfg, waStart, waIncoming, googleReminders, focusMusicOffer, discordCfg, discordStart } = require('./main/connectors');

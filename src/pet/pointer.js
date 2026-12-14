@@ -10,6 +10,7 @@ import { say, hideBubble } from './bubble.js';
 import { kick, hopInPlace, frameNo } from './loop.js';
 import { openChat, overMore, asking, picking } from './chat.js';
 import { forgetPerch, climbOnto } from './behavior.js';
+import { activity, endActivity, pokeActivity, hiddenAt } from './activities.js';
 
 /** Where the cursor is (window px), how long the system has been idle (s), when it last moved. */
 export const cursor = { x: innerWidth / 2, y: innerHeight / 2, idle: 0 };
@@ -21,6 +22,7 @@ let overPet = false, ignoring = true;
 const px = new Uint8Array(4);
 
 function alphaAt(x, y) {
+  if (hiddenAt(x, y)) return 0; // clipped away while peeking: clicks there belong to what's underneath
   const gl = renderer.getContext();
   const r = renderer.getPixelRatio();
   const gx = Math.floor(x * r), gy = Math.floor((innerHeight - y) * r);
@@ -60,6 +62,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   last = { x: e.screenX, y: e.screenY };
   // Picked up: legs dangle, and she's no longer sitting on whatever window she was on.
   if (!S.dragging && Math.hypot(e.screenX - downAt.x, e.screenY - downAt.y) >= 6) {
+    if (activity()) endActivity('drag');
     S.dragging = true; S.oneShot = null; S.perched = false; forgetPerch();
     if (S.hanging) { S.hanging = false; clearTimeout(hangTimer); window.pet.hangOff(); }
     if (S.mode === 'sleep') hideBubble();
@@ -135,6 +138,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 });
 
 function poke() {
+  if (activity() && pokeActivity()) return;
   if (S.mode === 'sleep') { setMode('idle'); setEmotion('surprised', 2); say('H-huh?! I wasn\'t sleeping!'); hopInPlace(); return; }
   const langs = cfg.languages || ['en'];
   const lang = langs[lineIdx++ % langs.length];

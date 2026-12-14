@@ -33,3 +33,19 @@ test('ordinary talk must not trigger', () => {
     assert.strictEqual(q(t), null, JSON.stringify(t));
   }
 });
+test('asking her to do things with her body (pet_activity)', () => {
+  const a = (t) => q(t)?.name === 'pet_activity' ? q(t).args : null;
+  assert.deepStrictEqual(a('tiduran dong'), { activity: 'bed' });
+  assert.deepStrictEqual(a('Hana, rebahan di kasur yuk'), { activity: 'bed' });
+  assert.deepStrictEqual(a('tidur sana'), { activity: 'bed', sleep: true });
+  assert.deepStrictEqual(a('nonton tv yuk'), { activity: 'watch_tv' });
+  assert.deepStrictEqual(a("let's watch tv"), { activity: 'watch_tv' });
+  assert.deepStrictEqual(a('ngintip dong'), { activity: 'peek' });
+  assert.deepStrictEqual(a('ngintip dari atas'), { activity: 'peek', where: 'top' });
+  assert.deepStrictEqual(a('intip dari balik jendela'), { activity: 'peek', where: 'window' });
+  assert.deepStrictEqual(a('duduk di atas jendela dong'), { activity: 'sit_window' });
+  assert.deepStrictEqual(a('glitch dong'), { activity: 'glitch' });
+  assert.deepStrictEqual(a('bangun!'), { activity: 'stop' });
+  assert.deepStrictEqual(a('udahan nontonnya'), { activity: 'stop' });
+  for (const t of ['aku mau tidur', 'kemarin aku nonton film', 'tv nya rusak', 'jendelanya kebuka', 'I watched tv yesterday', 'ngantuk banget']) assert.strictEqual(q(t), null, JSON.stringify(t));
+});

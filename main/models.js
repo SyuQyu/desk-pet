@@ -38,6 +38,19 @@ function findAnimations() {
   return out;
 }
 
+// Optional prop models (e.g. from Sketchfab) for her activities: models/props/tv.glb, bed.glb, pouf.glb.
+// Without them she uses the built-in ones (src/pet/props.js). The user's own folder wins.
+function findProps() {
+  const out = {};
+  for (const dir of [path.join(APP_DIR, 'models', 'props'), path.join(MODELS_DIR, 'props')]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir).filter((x) => /^(tv|bed|pouf)\.(glb|gltf)$/i.test(x))) {
+      out[path.basename(f, path.extname(f)).toLowerCase()] = pathToFileURL(path.join(dir, f)).href;
+    }
+  }
+  return out;
+}
+
 // Installed app: models and clips that came with the installer (personal build) are copied to USER_DIR once,
 // because an update replaces the install folder with the public build, which has none.
 // A character is only seeded when the user has no model of their own for it.
@@ -70,7 +83,7 @@ async function fetchMissingModels() {
 }
 
 // Everything the pet page needs to start: the active character, test switches, which keys exist, model and clips.
-ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, perfLog: !!process.env.PET_PERF_LOG, selftestWake: !!process.env.PET_SELFTEST_WAKE, selftestHang: process.env.PET_SELFTEST_HANG,
-  hasKeys: { openrouter: !!process.env.OPENROUTER_API_KEY, groq: !!process.env.GROQ_API_KEY, fish: !!process.env.FISH_API_KEY }, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), hotkey: HOTKEY }));
+ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, perfLog: !!process.env.PET_PERF_LOG, selftestWake: !!process.env.PET_SELFTEST_WAKE, selftestHang: process.env.PET_SELFTEST_HANG, selftestAct: process.env.PET_SELFTEST_ACT,
+  hasKeys: { openrouter: !!process.env.OPENROUTER_API_KEY, groq: !!process.env.GROQ_API_KEY, fish: !!process.env.FISH_API_KEY }, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), props: findProps(), hotkey: HOTKEY }));
 
 module.exports = { findAnimations, seedFromInstall, fetchMissingModels };

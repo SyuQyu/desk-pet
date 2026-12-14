@@ -25,7 +25,7 @@ export function openChat() {
   if (!bubbleEl.classList.contains('show')) say(cfg.hello || 'W-what do you want?', { ms: 0 });
   setTimeout(() => inputEl.focus(), 30);
 }
-function closeChat() {
+export function closeChat() {
   S.chatOpen = false;
   chatEl.classList.remove('open');
   inputEl.blur();

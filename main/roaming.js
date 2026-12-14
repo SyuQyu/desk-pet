@@ -6,7 +6,39 @@ const { sleep } = require('../util');
 const { W, H, FEET, ui } = require('./context');
 const { OWN_PROC, OWN_OR_DESKTOP, BROWSERS, foregroundShared, dipRect } = require('./windows');
 
-let perch = null; // { minX, maxX } in DIP while standing on another window's title bar
+let perch = null; // { minX, maxX, hwnd } in DIP while standing on another window's title bar
+
+// ---------- riding along on a window ----------
+// Sitting on a window's title bar she moves with it when it is dragged; she hops off (perch-lost) when it
+// closes, minimizes or maximizes.
+let follow = null, followTimer = null;
+function stopFollow() { follow = null; clearInterval(followTimer); followTimer = null; }
+function startFollow(hwnd) {
+  stopFollow();
+  if (!hwnd) return;
+  follow = { hwnd, x: null, y: null };
+  followTimer = setInterval(followPerch, 300);
+}
+async function followPerch() {
+  const fw = follow;
+  if (!fw) return;
+  const i = await win32.windowInfo(fw.hwnd);
+  if (follow !== fw) return;
+  if (!i.ok || i.minimized || i.zoomed || !i.w) {
+    stopFollow(); perch = null;
+    if (ui.win && !ui.win.isDestroyed()) ui.win.webContents.send('perch-lost');
+    return;
+  }
+  const f = frameDip(i);
+  if (fw.x === null) { fw.x = f.x; fw.y = f.y; return; }
+  const dx = f.x - fw.x, dy = f.y - fw.y;
+  if (!dx && !dy) return;
+  const b = ui.win.getBounds();
+  ui.win.setPosition(Math.round(b.x + dx), Math.round(b.y + dy));
+  if (perch) { perch.minX += dx; perch.maxX += dx; }
+  fw.x = f.x; fw.y = f.y;
+  if (process.env.PET_SELFTEST) console.log('[perch] rode along to', ui.win.getBounds().x, ui.win.getBounds().y);
+}
 
 // ---------- hanging from a window's top edge ----------
 // Let go with her raised hands at a window's top edge and she grabs it instead of falling, and moves with it.
@@ -16,7 +48,7 @@ let hang = null, hangTimer = null;
 function stopHang() { hang = null; clearInterval(hangTimer); hangTimer = null; }
 const frameDip = (w) => { const f = w.frame?.w ? w.frame : w; return dipRect({ x: f.x, y: f.y, w: f.w, h: f.h }); };
 ipcMain.handle('hang-on', async () => {
-  stopHang();
+  stopHang(); stopFollow(); perch = null;
   const b = ui.win.getBounds();
   const hx = b.x + W / 2, hy = b.y + HAND_Y;
   const r = await win32.visibleWindows();
@@ -68,6 +100,7 @@ ipcMain.handle('foreground', async () => {
 // Hop so her feet land on (fx, fy) in DIP, along an arc. perchRange keeps later walking on that ledge.
 function hopTo(fx, fy, ms = 700, perchRange = null) {
   const { win } = ui;
+  stopFollow();
   const b = win.getBounds();
   const from = { x: b.x, y: b.y }, to = { x: Math.round(fx - W / 2), y: Math.round(fy - FEET) };
   const lift = Math.min(160, 60 + Math.abs(to.y - from.y) * 0.3);
@@ -76,11 +109,18 @@ function hopTo(fx, fy, ms = 700, perchRange = null) {
     const iv = setInterval(() => {
       const k = Math.min(1, (Date.now() - t0) / ms), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       win.setPosition(Math.round(from.x + (to.x - from.x) * e), Math.round(from.y + (to.y - from.y) * e - Math.sin(k * Math.PI) * lift));
-      if (k >= 1) { clearInterval(iv); perch = perchRange; resolve(true); }
+      if (k >= 1) { clearInterval(iv); perch = perchRange; if (perchRange?.hwnd) startFollow(perchRange.hwnd); resolve(true); }
     }, 16);
   });
 }
 ipcMain.handle('hop-to', (_e, fx, fy, perchRange) => hopTo(fx, fy, 700, perchRange));
+// Hop along the taskbar so her feet land at x = fx (DIP).
+ipcMain.handle('hop-ground', (_e, fx) => {
+  const b = ui.win.getBounds();
+  const { workArea } = screen.getDisplayMatching(b);
+  const x = Math.max(workArea.x + W * 0.25, Math.min(workArea.x + workArea.width - W * 0.25, fx));
+  return hopTo(x, workArea.y + workArea.height - (H - FEET), 650, null);
+});
 ipcMain.handle('hop-down', () => {
   const b = ui.win.getBounds();
   const { workArea } = screen.getDisplayMatching(b);
@@ -92,7 +132,7 @@ ipcMain.handle('fall', () => {
   const b = win.getBounds();
   const { workArea } = screen.getDisplayMatching(b);
   const toY = workArea.y + workArea.height - H;
-  perch = null; stopHang();
+  perch = null; stopHang(); stopFollow();
   if (toY - b.y < 12) return false;
   const ms = Math.min(700, 160 + Math.sqrt(toY - b.y) * 14), t0 = Date.now();
   return new Promise((resolve) => {
@@ -143,3 +183,6 @@ ipcMain.handle('mischief', async (_e, kind) => {
   }
   return false;
 });
+
+// Picked up off a window (pointer.js): stop riding along with it.
+ipcMain.on('perch-off', () => { perch = null; stopFollow(); });

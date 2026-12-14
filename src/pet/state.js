@@ -7,6 +7,7 @@ import { now } from './util.js';
 import { rig } from './model.js';
 import { IDLE_FIDGETS } from './rig-vrm.js';
 import { kick } from './loop.js';
+import { glitch } from './glitch.js';
 
 export { rig };
 
@@ -32,6 +33,17 @@ export const S = {
   chatOpen: false,
   busy: false,
   focus: { phase: 'off' }, // focus mode (Pomodoro) state from main.js, see behavior.js
+  // Activities (activities.js) pose her through these; the rig and the render loop read them.
+  activity: null,        // 'tv' | 'bed' | 'peek' | null
+  pose: null,            // a clip that wins over everything but being carried: 'perch' (sitting), 'idle', 'drag'
+  seatLift: 0,           // world units: sitting on something this high (the pouf)
+  lie: 0, lieTo: 0,      // 0 standing .. 1 lying on her side on the bed
+  lean: 0,               // radians, sideways lean of her body (peeking): + leans left
+  flip: false, rootY: 0, // upside down, hanging this far up (peeking down from the top edge)
+  rootX: 0, rootScale: 1, // where she stands in the window, and how big (the bed needs room)
+  actFacing: null,       // which way she faces during an activity (S.facing units), null: as usual
+  lookAt: null,          // { x, y } window px she looks at instead of the cursor (the TV, a video window)
+  actMoving: 0,          // until this time (s) an activity is moving: full frame rate
 };
 
 export function setMode(m, secs = 0) {
@@ -48,6 +60,10 @@ export function playOnce(name) {
   kick();
   return d;
 }
-export function setEmotion(e, secs = 6) { S.emotion = e; S.emotionUntil = now() + secs; kick(); }
+export function setEmotion(e, secs = 6) {
+  // Flustered or cross, she sometimes flickers: she's a digital being after all.
+  if (e !== S.emotion && (e === 'surprised' || e === 'annoyed') && Math.random() < 0.22) glitch(260 + Math.random() * 200, 0.7);
+  S.emotion = e; S.emotionUntil = now() + secs; kick();
+}
 
 window.pet.onSetWalk((on) => { S.walkEnabled = on; if (!on && S.mode === 'walk') setMode('idle'); });

@@ -15,6 +15,8 @@ import { S, rig } from './state.js';
 import { voiceActive, voiceAmplitude } from './speech.js';
 import { cursor, dragging } from './pointer.js';
 import { think, walkStep, walkDir, roamBusy } from './behavior.js';
+import { glitching, drawGlitch } from './glitch.js';
+import { updateProps, propsMoving } from './props.js';
 
 let loopTimer = 0, loopRaf = 0, loopStarted = false, nextFrameAt = 0, lastFrameAt = 0;
 /** Frames drawn so far (the click-through test re-reads a pixel only after a new frame). */
@@ -29,6 +31,7 @@ function busyMoving() {
   if (S.mode === 'walk' || S.mode === 'wave' || S.mode === 'listen') return true;
   if (S.speaking || S.talking || S.busy || dragging || S.dragging || S.hanging || roamBusy) return true;
   if (S.oneShot || hopT > 0 || blinkT > 0) return true;
+  if (glitching() || propsMoving() || now() < S.actMoving || Math.abs(S.lie - S.lieTo) > 0.01) return true;
   if (rig?.moving ? rig.moving() : S.emotion !== 'neutral') return true;
   // Still turning: toward where she walks, or her head toward the cursor.
   if (Math.abs(S.facing - (S.mode === 'walk' ? walkDir : 0)) > 0.02) return true;
@@ -77,17 +80,24 @@ function tick() {
 
   think(now());
 
-  // Facing direction: turn toward walking direction, otherwise face the camera.
-  const targetFacing = S.mode === 'walk' ? walkDir : 0;
+  // Facing direction: turn toward walking direction (or what an activity faces), otherwise face the camera.
+  const targetFacing = S.mode === 'walk' ? walkDir : S.actFacing ?? 0;
   S.facing = lerp(S.facing, targetFacing, Math.min(1, dt * 6));
-  root.rotation.y = S.facing * 1.1 + (S.mode === 'idle' ? Math.sin(t * 0.5) * 0.04 : 0);
+  root.rotation.y = S.facing * 1.1 + (S.mode === 'idle' && !S.activity ? Math.sin(t * 0.5) * 0.04 : 0);
   if (S.mode === 'walk') walkStep(dt);
+  // Activities: where she stands in the window, her size, lying down, upside down (activities.js).
+  root.position.x = lerp(root.position.x, S.rootX, Math.min(1, dt * 5));
+  root.scale.setScalar(lerp(root.scale.x, S.rootScale, Math.min(1, dt * 5)));
+  S.lie = lerp(S.lie, S.lieTo, Math.min(1, dt * 3.2));
+  if (Math.abs(S.lie - S.lieTo) < 0.004) S.lie = S.lieTo;
+  root.rotation.z = S.flip ? Math.PI : 0;
 
-  // Look at the cursor (not while walking or sleeping).
-  const looking = S.mode !== 'walk' && S.mode !== 'sleep';
+  // Look at the cursor (not while walking, sleeping or lying down), or at what an activity looks at.
+  const looking = S.mode !== 'walk' && S.mode !== 'sleep' && S.lie < 0.3;
   const calm = S.focus.phase === 'focus' ? 0.35 : 1; // focusing: only glances, slowly
-  const yaw = looking ? clamp((cursor.x - innerWidth / 2) / 600, -0.7, 0.7) * calm : 0;
-  const pitch = looking ? clamp((cursor.y - innerHeight * 0.36) / 600, -0.4, 0.4) * calm : 0;
+  const at = S.lookAt || cursor;
+  const yaw = looking ? clamp((at.x - innerWidth / 2) / 600, -0.7, 0.7) * calm : 0;
+  const pitch = looking ? clamp((at.y - innerHeight * 0.36) / 600, -0.4, 0.4) * calm : 0;
   S.lookYawTo = yaw; S.lookPitchTo = pitch;
   // Typing (keys keep the system awake while the mouse sits still): she watches the cursor more closely.
   const typing = looking && cursor.idle < 1.5 && now() - (cursor.movedAt || 0) > 2;
@@ -103,8 +113,8 @@ function tick() {
   // Hop (poke / happy) + breathing.
   if (hopT > 0) hopT = Math.max(0, hopT - dt * 2.5);
   const breathe = S.mode === 'sleep' ? Math.sin(t * 1.2) * 0.012 : Math.sin(t * 2) * 0.008;
-  root.position.y = breathe + (hopT > 0 ? Math.sin((1 - hopT) * Math.PI) * 0.12 : 0);
-  if (S.mode !== 'walk') { body.rotation.z = lerp(body.rotation.z, 0, dt * 6); }
+  root.position.y = S.rootY + breathe * (1 - S.lie) + (hopT > 0 ? Math.sin((1 - hopT) * Math.PI) * 0.12 : 0);
+  if (S.mode !== 'walk') { body.rotation.z = lerp(body.rotation.z, S.lean, Math.min(1, dt * 6)); }
   if (S.oneShot && now() > S.oneShotUntil) S.oneShot = null;
 
   const amp = voiceAmplitude();
@@ -112,7 +122,9 @@ function tick() {
     : S.talking ? Math.abs(Math.sin(t * 16)) * 0.7 : lerp(S.mouthOpen, 0, Math.min(1, dt * 12));
   S.speaking = voiceActive() || S.talking;
   rig.pose(S, t, dt);
+  updateProps(dt);
   renderer.render(scene, camera);
+  drawGlitch();
   frameNo++;
   const next = frameRate();
   scheduleFrame(next ? Math.max(0, 1000 / next - (performance.now() - start) - 4) : 250);

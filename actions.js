@@ -198,6 +198,19 @@ const TOOLS = {
       return ctx.voiceControl(what === 'speak' ? 'speak' : 'wake', on !== false);
     },
   },
+  pet_activity: {
+    description: 'Do something with your own body on the desktop. watch_tv: sit down and watch TV with the user (the video they have open on screen, or your own tiny TV). bed: lie down on your little bed (sleep=true to doze off right away). peek: peek out from a corner of the screen or from behind a window (where: left, right, top or window; leave it out to pick). sit_window: sit on top of the window the user is using; you ride along when they move it. glitch: flicker like a digital glitch. stretch, wave, yawn, look_around: a quick move. stop: stop what you are doing and stand up. Call it whenever the user asks for one of these ("tiduran dong", "nonton tv yuk", "ngintip dong", "duduk di atas jendela", "glitch dong", "bangun!", "go to bed"); never just say you did it.',
+    params: {
+      activity: { type: 'string', enum: ['watch_tv', 'bed', 'peek', 'sit_window', 'glitch', 'stretch', 'wave', 'yawn', 'look_around', 'stop'] },
+      where: { type: 'string', enum: ['left', 'right', 'top', 'window'], description: 'peek only: where to peek from' },
+      sleep: { type: 'boolean', description: 'bed only: fall asleep' },
+    },
+    required: ['activity'],
+    async run({ activity, where, sleep }, ctx) {
+      if (!ctx?.petActivity) return 'Failed: that is done by the Desk Pet app on the PC, which isn\'t reachable right now.';
+      return ctx.petActivity(String(activity || ''), { ...(where ? { where } : {}), ...(sleep ? { sleep: true } : {}) });
+    },
+  },
   run_code: {
     description: 'Run a script on your own sandbox computer: a throwaway Linux box (bash; python3 with requests, pandas, bs4, matplotlib; node; curl, git, jq) with internet, but no access to the user\'s files, accounts or keys, nor to your memory. Files saved in /work stay for next time. Use it to calculate, process data, call a public API, scrape a page, or make a file (then box_file sends it). Keep scripts short and print what you need. The user sees the code and says Yes first.',
     params: {
@@ -500,6 +513,8 @@ function quickCommand(text) {
   let m;
   const fq = focusCommand(text);
   if (fq) return fq;
+  const pq = petCommand(text);
+  if (pq) return pq;
   const sq = spotify.quickCommand(text); // "skip", "lagu apa ini?", "kecilin volume", "simpan lagu ini"
   if (sq) return sq;
   // TikTok requests go to the AI's TikTok tools (when there's a Monid key); plain "buka tiktok" stays quick.
@@ -535,4 +550,25 @@ function focusCommand(text) {
   return null;
 }
 
-module.exports = { schema, execute, quickCommand, TOOLS };
+// Asking her to do something with her body: "tiduran dong", "nonton tv yuk", "ngintip dari pojok", "duduk di atas
+// jendela", "glitch dong", "bangun!" (pet_activity). Anchored, so ordinary talk about TV or sleep isn't taken as one.
+const PLEASE = '(?: (?:dong|yuk|ya|yaa|ayo|deh|aja|sana|gih|please|pls|lagi|bentar|sebentar|now))*';
+const PET_CMDS = [
+  [/^(?:(?:ayo|yuk|coba|sana|go|let s) )?(?:tiduran|rebahan|bobo|bobok|bobo2|lie down|go to bed|take a nap|nap)(?: (?:di|ke|on|in) (?:kasur|ranjang|tempat tidur|bed|your bed)(?:mu|nya)?)?PLEASE$/, { activity: 'bed' }],
+  [/^(?:(?:ayo|yuk|coba|sana) )?(?:tidur|bobo|bobok)(?:(?: (?:di|ke) (?:kasur|ranjang|tempat tidur)(?:mu|nya)?)| (?:dong|sana|gih|yuk|ayo|deh))+PLEASE$/, { activity: 'bed', sleep: true }],
+  [/^(?:(?:ayo|yuk|mau|let s|lets|wanna) )?(?:nonton|nobar|watch tv|nonton tv|nonton televisi|nonton bareng|nonton youtube bareng|watch something|watch tv with me|nonton tv bareng)(?: (?:bareng|bareng aku|sama aku|with me|together))?PLEASE$/, { activity: 'watch_tv' }],
+  [/^(?:(?:ayo|yuk|coba) )?(?:ngintip|intip|intipin|peek|peekaboo|cilukba)(?: (?:dari|from|di) (?:pojok|sudut|corner|the corner|samping|side|the side)(?: (?:layar|screen|monitor))?)?PLEASE$/, { activity: 'peek' }],
+  [/^(?:(?:ayo|yuk|coba) )?(?:ngintip|intip|peek)(?: (?:dari|from))? (?:atas|the top|top)(?: (?:layar|screen|monitor))?PLEASE$/, { activity: 'peek', where: 'top' }],
+  [/^(?:(?:ayo|yuk|coba) )?(?:ngintip|intip|peek)(?: (?:dari|from))? (?:balik|belakang|behind|behind the|samping|ujung|pinggir) ?(?:jendela|window|the window)(?:nya)?PLEASE$/, { activity: 'peek', where: 'window' }],
+  [/^(?:(?:ayo|yuk|coba) )?(?:duduk|nangkring|naik|sit|climb)(?: (?:di|ke|on|onto))?(?: (?:atas|top of|the top of))? (?:jendela|window|the window|windownya|jendelanya|jendela ini|this window)PLEASE$/, { activity: 'sit_window' }],
+  [/^(?:(?:ayo|yuk|coba) )?(?:glitch|ngeglitch|nge glitch|glitching|glitchin|error(?:in)? dong)PLEASE$/, { activity: 'glitch' }],
+  [/^(?:bangun|berdiri|udahan|udah udahan|stand up|wake up|get up)(?: (?:hana|ren))?PLEASE$/, { activity: 'stop' }],
+  [/^(?:udahan|stop|berhenti|selesai) (?:nonton|nontonnya|tidur|tidurnya|tiduran|tiduranya|tiduranny|rebahan|ngintip|ngintipnya)(?:nya)?PLEASE$/, { activity: 'stop' }],
+].map(([re, args]) => [new RegExp(re.source.replace('PLEASE', PLEASE)), args]);
+function petCommand(text) {
+  const t = norm(text).replace(/^(?:hana|hanna|hannah|ren)\s+/, '').replace(/\s+(?:hana|hanna|hannah|ren)$/, '');
+  for (const [re, args] of PET_CMDS) if (re.test(t)) return { name: 'pet_activity', args: { ...args } };
+  return null;
+}
+
+module.exports = { schema, execute, quickCommand, petCommand, TOOLS };

@@ -32,6 +32,23 @@ const CLIP_FIX = {
   land: { neck: [-0.1, 0, 0], head: [-0.15, 0, 0] },
 };
 
+// Sitting on the pouf (s.seatLift): the ledge-sitting clip leans back on its hands with the legs out over
+// the edge; on a pouf she sits up straight with her feet down instead.
+const POUF_FIX = [
+  ['spine', 0.32, 0, 0], ['chest', 0.1, 0, 0], ['leftUpperLeg', 0.55, 0, -0.1], ['rightUpperLeg', 0.55, 0, 0.1],
+  ['leftLowerLeg', 0.75, 0, 0], ['rightLowerLeg', 0.75, 0, 0],
+  ['leftUpperArm', 0, 0, -0.7], ['rightUpperArm', 0, 0, 0.7],
+];
+
+// Lying on the bed (s.lie, activities.js): where her feet go and how high her side rests (world units, before
+// root's scale), and the bend on top of the idle clip: knees drawn up, head resting toward the pillow.
+const LIE_X = 0.62, LIE_Y = 0.49;
+const LIE_BEND = [
+  ['leftUpperLeg', -0.85, 0, -0.3], ['rightUpperLeg', -0.6, 0, 0],
+  ['leftLowerLeg', 1.0, 0, 0], ['rightLowerLeg', 0.9, 0, 0],
+  ['spine', 0.1, 0, 0],
+];
+
 // Walking: the Mixamo walk-in-place clip's planted foot travels ~1.1 body heights per second at normal speed,
 // and she is 340 px tall on screen, so at timeScale 1 her feet move ~375 px/s.
 // Configs saved before this change hold the old 45 px/s, which made her feet slide; treat that as unset.
@@ -46,6 +63,7 @@ const WALK_CLIP_SPEED = Math.min(1, Math.max(0.4, WALK_SPEED / (1.1 * 340)));
 function chooseClip(s, actions, spent) {
   if (s.forceClip && actions[s.forceClip]) return s.forceClip;
   if ((s.dragging || s.hanging) && actions.drag) return 'drag';
+  if (s.pose && actions[s.pose]) return s.pose; // an activity's pose: sitting, lying, hanging upside down
   if (s.oneShot && actions[s.oneShot]) return s.oneShot;
   if (s.perched && actions.perch) return 'perch';
   if (actions[s.mode] && s.mode !== 'listen' && s.mode !== 'idle') return s.mode;
@@ -96,6 +114,14 @@ export function makeVrmRig(vrm, clips = []) {
     mixer.addEventListener('finished', (e) => { if (EMOTION_CLIPS.has(e.action.getClip().name)) spent.add(e.action.getClip().name); });
   }
   const spent = new Set(); let lastEmotion = 'neutral';
+  // Bones some clip moves. A bone no clip moves keeps whatever it was given last frame, so before a bend is
+  // added on top it goes back to rest; otherwise the bend would pile up frame after frame.
+  const animated = new Set(clips.flatMap((c) => c.tracks.map((tr) => tr.name.split('.')[0])));
+  const BENT = [...new Set([...POUF_FIX, ...LIE_BEND].map(([b]) => b))].map(B).filter((b) => b && !animated.has(b.name));
+  function bend(list, k) {
+    if (k <= 0.01) return;
+    for (const [bone, x, y, z] of list) B(bone)?.quaternion.multiply(fixQ.setFromEuler(fixE.set(x * k, y * k, z * k)));
+  }
   // Crossfades: every clip eases toward its target weight, and the weights are normalized so they always add up
   // to 1 (anything less lets the VRM's T-pose leak in mid-transition, which lifts the arms).
   const blend = {};
@@ -175,13 +201,25 @@ export function makeVrmRig(vrm, clips = []) {
           if (hips && hipsRest && w(n) > 0.01) hips.position.y = Math.min(hips.position.y, lerp(hips.position.y, hipsRest.y, w(n)));
         }
         // On a ledge: lift her so the title bar is her floor, and drop the sitting clip's chair height onto it.
-        lift = lerp(lift, s.perched ? LEDGE_PX * PX : 0, Math.min(1, dt * 6));
+        lift = lerp(lift, s.perched ? LEDGE_PX * PX : s.seatLift || 0, Math.min(1, dt * 6));
         if (hips && w('perch') > 0.01) {
           vrm.scene.updateMatrixWorld(true);
           const hy = hips.getWorldPosition(hv).y - body.getWorldPosition(bv).y; // hip height above her floor
           seat = lerp(seat, (0.1 - hy) * w('perch'), Math.min(1, dt * 10)); // hip joint ~0.1 above the seat
         } else seat = lerp(seat, 0, Math.min(1, dt * 10));
         body.position.y = lift + seat;
+        const pw = s.seatLift ? w('perch') : 0;
+        for (const b of BENT) b.quaternion.identity();
+        bend(POUF_FIX, pw);
+        // On the bed: tipped over onto her right side, facing the camera, knees drawn up a little.
+        // Turning about her feet, so she is moved over to lie centred on the mattress.
+        if (s.lie > 0.001) {
+          const L = s.lie, e2 = L * L * (3 - 2 * L);
+          body.rotation.z = e2 * Math.PI / 2;
+          body.position.x = e2 * LIE_X;
+          body.position.y = lerp(body.position.y, LIE_Y, e2);
+          bend(LIE_BEND, e2);
+        } else body.position.x = 0;
         for (const [clip, fix] of Object.entries(CLIP_FIX)) {
           const cw = w(clip);
           if (cw < 0.01) continue;

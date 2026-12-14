@@ -95,6 +95,20 @@ instead of sitting, hops procedurally, and so on); without any clips she uses si
   Her name is spotted on this PC; only what you say with it goes to Groq (see [Wake word](#wake-word)).
 - She climbs onto the window you're using, and now and then pulls a prank: switches your browser tab,
   tugs a window toward her, or borrows the mouse pointer. Never in fullscreen; turn it down in Settings.
+- **Things she does on the desktop** (`src/pet/activities.js`, `main/activities.js`), on her own or when you ask:
+  - *Watch TV* ("nonton tv yuk"): with a YouTube/Netflix/VLC… window open she hops beside it, sits on her pouf
+    and watches it with you; otherwise she puts out her own tiny TV. Her reactions only show in the bubble,
+    she never talks over the video. She joins in by herself when you've gone still in front of a video.
+  - *Bed* ("tiduran dong", "tidur sana"): she lies down on her bed. When you're away she dozes off there instead
+    of standing (always at night), and gets up when you come back.
+  - *Peek* ("ngintip dong", "ngintip dari atas", "intip dari balik jendela"): from a bottom corner of the screen,
+    upside down from the top edge, or from behind the side of a window (she moves with it). Move the mouse onto
+    her and she's caught.
+  - *Sit on a window* ("duduk di atas jendela"): she sits on its title bar and rides along when you drag it.
+  - *Glitch* ("glitch dong"): a digital flicker, also now and then when she's flustered.
+  - "bangun" / "udahan" stops whatever she's doing. A poke gets a reaction; picking her up ends it.
+  - Want nicer props? Put `tv.glb`, `bed.glb` or `pouf.glb` (e.g. a free low-poly model from Sketchfab, check its
+    licence) in `models/props/`; they're scaled to fit and replace the built-in ones. Not committed.
 - **Tray → Settings…** for character, personality, voice (with a sample button), wake word, roaming,
   mischief, sleep time, performance, morning briefing, AI models and keys.
 - **Light on your PC.** She is drawn at full speed (30 fps) only while she moves: walking, talking, a gesture,
@@ -427,6 +441,9 @@ or `PET_SELFTEST_CLIP_MENU=2500` (or press Ctrl+Alt+C) with `PET_SELFTEST_CLIP_P
 `PET_PERF_LOG=1` logs the frames drawn per second every 5 s; `PET_METRICS=cpu.csv` writes every process's CPU %
 (`app.getAppMetrics()`, a share of all cores) each second, and `PET_METRICS_HIDE=4000` hides her after 4 s.
 `PET_SELFTEST_MODE=talk` pins her talking.
+`PET_SELFTEST_ACT=tv|bed|bed:sleep|peek:left|peek:right|peek:top|peek:window|sit_window|glitch|stop` asks her to do
+that the way the `pet_activity` tool does and logs her answer; several with commas, `PET_SELFTEST_ACT_EVERY` ms apart
+(default 4000). Random activities are off for that run.
 `PET_SELFTEST_BRIEFING=1` lets the daily briefing fire during a self-test as if you were at the PC: write
 `{"lastDate":"2000-01-01"}` to `data/briefing.json` first, and give it `PET_SELFTEST_MS=30000` to finish speaking.
 

@@ -1,0 +1,365 @@
+/**
+ * Activities: things she does on the desktop besides walking about, on her own or when asked (pet_activity):
+ *   tv          sit on her pouf and watch the video open on screen with the user, or her own tiny TV, reacting
+ *   bed         lie down on her bed (and doze off there when the user is away, always at night)
+ *   peek        peek out from a bottom corner of the screen, upside down from the top edge, or from behind a window
+ *   sit_window  hop onto the user's window and sit on it, riding along when it is moved (behavior.js roamUp)
+ *   glitch      a digital flicker (glitch.js)
+ * One runs at a time. Being picked up ends it; a poke gets a reaction. Main's side: main/activities.js.
+ */
+import { cfg } from './config.js';
+import { now, pick, wait } from './util.js';
+import { PX } from './stage.js';
+import { S, rig, setMode, setEmotion, playOnce } from './state.js';
+import { say, bubbleEl, onSay } from './bubble.js';
+import { glitch, setClip } from './glitch.js';
+import { showProp, poufAt, flickTv, TV_SEAT, TV_LOOK, POUF_TOP } from './props.js';
+import { cursor } from './pointer.js';
+import { roamUp, roamDown, isPerched, hopGround } from './behavior.js';
+import { closeChat, asking } from './chat.js';
+import { QUIET } from './listen.js';
+
+const act = { kind: null, token: 0, since: 0, until: Infinity, next: 0, data: {} };
+/** The activity going on now, or null. */
+export const activity = () => act.kind;
+
+const lang = () => pick(cfg.languages || ['en']);
+const line = (set, vars = {}) => {
+  const l = pick(set[lang()] || set.en);
+  return l.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+};
+// World units (z = 0) to window px.
+const px = (v) => ({ x: innerWidth / 2 + v.x / PX, y: innerHeight - 50 - v.y / PX });
+const free = () => !S.busy && !S.talking && !S.speaking && !asking && !S.chatOpen && !S.listening;
+
+function begin(kind, secs = 0) {
+  act.kind = kind; S.activity = kind; act.token++;
+  act.since = now(); act.until = secs ? now() + secs : Infinity; act.next = now() + 10 + Math.random() * 10; act.data = {};
+  S.actMoving = now() + 1.2;
+  return act.token;
+}
+function resetPose() {
+  Object.assign(S, { pose: null, seatLift: 0, lieTo: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
+  S.actMoving = now() + 1.2;
+  applyClip(null); bubbleLow(false);
+  for (const p of ['tv', 'pouf', 'bed']) showProp(p, false);
+}
+// The bubble sits lower while she lies on the bed, so it isn't floating far above her.
+function bubbleLow(on) { bubbleEl.style.bottom = on ? '210px' : ''; }
+
+// ---------- clipping (peeking) ----------
+let clip = null;
+function applyClip(c) {
+  clip = c;
+  if (!c) { setClip(''); return; }
+  const W = innerWidth, H = innerHeight;
+  if (c.show) {
+    const r = c.show;
+    setClip(`inset(${Math.max(0, r.y)}px ${Math.max(0, W - r.x - r.w)}px ${Math.max(0, H - r.y - r.h)}px ${Math.max(0, r.x)}px)`);
+  } else {
+    const { x, y, w, h } = c.hide;
+    setClip(`path(evenodd, "M0 0 H${W} V${H} H0 Z M${x} ${y} H${x + w} V${y + h} H${x} Z")`);
+  }
+}
+/** True where she is clipped away (a click there goes through to whatever is underneath). */
+export function hiddenAt(x, y) {
+  if (!clip) return false;
+  const r = clip.show || clip.hide, inside = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+  return clip.show ? !inside : inside;
+}
+
+// ---------- ending ----------
+/** Ends the current activity. why: 'drag' (picked up: leave the window where it is), 'caught', 'stop', 'wake'... */
+export async function endActivity(why = 'done') {
+  const kind = act.kind;
+  if (!kind) return;
+  act.kind = null; S.activity = null;
+  const tok = ++act.token;
+  if (kind === 'peek') {
+    if (why === 'drag') { resetPose(); window.pet.peekEnd(true); return; }
+    glitch(420, 1); await wait(140);
+    resetPose(); await window.pet.peekEnd(false);
+    return;
+  }
+  if (kind === 'bed') {
+    if (S.mode === 'sleep') setMode('idle');
+    S.lieTo = 0; S.actMoving = now() + 1.5; bubbleLow(false);
+    if (why === 'drag') { resetPose(); return; }
+    await wait(900);
+    if (tok !== act.token) return;
+    resetPose();
+    if (why === 'wake' || why === 'stop') playOnce('stretch');
+    return;
+  }
+  resetPose();
+}
+// Makes room for a new activity: ends the old one, hops off a window, wakes up.
+async function clearStage() {
+  if (act.kind) await endActivity('switch');
+  if (isPerched()) await roamDown();
+  if (S.mode === 'sleep' || S.mode === 'walk' || S.mode === 'wave') setMode('idle');
+}
+// Moves that take her somewhere (peek, sit on a window) wait until her reply is said, then close the chat box.
+async function whenFree() {
+  for (let i = 0; i < 120 && (S.busy || S.talking || S.speaking || asking); i++) await wait(250);
+  await wait(700);
+  if (S.chatOpen) { closeChat(); await wait(250); }
+}
+
+// ---------- watching TV ----------
+const TV_LINES = {
+  happy: { en: ['Hehe, that was cute!', 'Shh, this is the good part!', 'Okay, okay, this is actually fun.'], id: ['Hehe, lucu banget!', 'Ssst, bagian serunya nih!', 'Oke, oke, ini seru juga sih.'] },
+  surprised: { en: ['Wait, what?!', 'Eh?! Did you see that?!'], id: ['Eh?! Kok gitu?!', 'Hah?! Kamu liat itu nggak?!'] },
+  sad: { en: ['Aww... that\'s kind of sad.', 'D-don\'t look at me, I\'m not crying!'], id: ['Huhu... sedih...', 'J-jangan liatin aku, aku nggak nangis!'] },
+  thinking: { en: ['Hmm... I think I know how this ends.', 'Hmm, who\'s that again?'], id: ['Hmm... kayaknya aku tau endingnya.', 'Hmm, itu siapa ya?'] },
+  shy: { en: ['W-why are you looking at me? Watch the screen!'], id: ['K-kenapa liatin aku? Liat layarnya dong!'] },
+};
+const TITLE_LINES = { en: ['"{title}"... not a bad pick, I guess.', 'So we\'re watching "{title}"? Fine, I\'ll stay.'], id: ['"{title}"... boleh juga seleramu.', 'Nonton "{title}" ya? Ya udah, aku temenin.'] };
+const TV_OWN = { en: ['Eh, the channel changed by itself?!'], id: ['Eh, channelnya ganti sendiri?!'] };
+const TV_START = { en: ['Move over, I\'m watching too.', 'Ooh, what are we watching?'], id: ['Geser dikit, aku ikut nonton.', 'Ooh, nonton apa nih? Ikutan!'] };
+const TV_DONE = { en: ['Okay, that\'s enough TV for me.'], id: ['Udah ah, capek nonton.'] };
+const TV_GONE = { en: ['Huh, it\'s over already?'], id: ['Yah, udahan videonya?'] };
+
+async function startTv({ auto } = {}) {
+  await clearStage();
+  const v = await window.pet.videoWindow().catch(() => null);
+  if (v) {
+    // A window, not maximized: sit beside it on the taskbar, turned toward it. Full screen: turn round to watch.
+    const big = v.fullscreen || v.maximized;
+    const me = screenX + innerWidth / 2, left = screen.availLeft, right = left + screen.availWidth;
+    if (!big) {
+      const fx = v.x + v.w + 120 < right - 40 ? v.x + v.w + 120 : v.x - 120 > left + 40 ? v.x - 120 : null;
+      if (fx !== null && Math.abs(fx - me) > 40) await hopGround(fx);
+    }
+    const tok = begin('tv', 150 + Math.random() * 180);
+    const cx = v.x + v.w / 2 - screenX, cy = v.y + v.h / 2 - screenY;
+    const dx = cx - innerWidth / 2;
+    S.pose = 'perch'; S.seatLift = POUF_TOP; poufAt(0); showProp('pouf');
+    if (big || Math.abs(dx) < 140) { S.actFacing = (dx >= 0 ? 1 : -1) * 2.2; S.lookAt = { x: innerWidth / 2, y: Math.min(cy, innerHeight * 0.36 - 200) }; }
+    else { S.actFacing = Math.sign(dx) * 0.8; S.lookAt = { x: cx, y: cy }; }
+    act.data = { title: v.title, video: true, checkAt: now() + 30 };
+    setEmotion('happy', 4);
+    if (auto && free()) setTimeout(() => { if (tok === act.token) say(line(TV_START), { ms: 3500 }); }, 900);
+    return `She sat down on her pouf and is watching ${v.title ? `"${v.title}"` : 'the video'} (open on the screen) with the user, reacting now and then.`;
+  }
+  if (auto) return 'Failed: no video open.';
+  begin('tv', 150 + Math.random() * 150);
+  S.pose = 'perch'; S.seatLift = POUF_TOP; S.rootX = TV_SEAT.x; S.actFacing = TV_SEAT.facing;
+  poufAt(TV_SEAT.x); showProp('pouf'); showProp('tv');
+  S.lookAt = px(TV_LOOK);
+  act.data = { video: false };
+  setEmotion('happy', 4);
+  return 'No video is open on the screen, so she put out her own tiny TV and sat down in front of it to watch cartoons.';
+}
+async function tickTv(t) {
+  if (cursor.idle >= (cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; } // dozed off in front of it
+  if (t > act.until) { await endActivity('done'); if (free()) say(line(TV_DONE), { ms: 3000 }); return; }
+  if (act.data.video && t > act.data.checkAt) { // still playing?
+    act.data.checkAt = t + 30;
+    const tok = act.token;
+    const v = await window.pet.videoWindow().catch(() => null);
+    if (tok === act.token && !v) { await endActivity('done'); if (free()) say(line(TV_GONE), { ms: 3000 }); }
+    return;
+  }
+  if (t < act.next) return;
+  act.next = t + 20 + Math.random() * 30;
+  if (!free()) return;
+  // Reactions are only shown, never spoken: she doesn't talk over the video.
+  const r = Math.random();
+  if (act.data.title && !act.data.titled && r < 0.3) { act.data.titled = true; setEmotion('thinking', 4); say(line(TITLE_LINES, { title: act.data.title }), { ms: 4500 }); return; }
+  if (!act.data.video && r < 0.2) { flickTv(); setEmotion('surprised', 3); say(line(TV_OWN), { ms: 3000 }); return; }
+  const mood = pick(['happy', 'happy', 'surprised', 'sad', 'thinking', 'shy']);
+  setEmotion(mood, 5);
+  if (Math.random() < 0.65) say(line(TV_LINES[mood]), { ms: 3500 });
+}
+
+// ---------- the bed ----------
+const BED_LINES = {
+  wake: { en: ['Mm... oh, you\'re back. I wasn\'t sleeping. Much.', 'Hwah... you\'re back? I was just resting my eyes!'], id: ['Mm... eh, kamu balik. Aku nggak tidur kok. Dikit doang.', 'Hwaa... udah balik? Aku cuma merem bentar!'] },
+  done: { en: ['Hmm~ that was a nice rest.'], id: ['Hmm~ enak juga rebahan.'] },
+  poke: { en: ['Hey! I\'m resting here!', 'Five more minutes...'], id: ['Ih! Lagi rebahan nih!', 'Lima menit lagi...'] },
+  rude: { en: ['Hmph! Who wakes someone up like that?!'], id: ['Hmph! Masa bangunin orang gitu sih?!'] },
+};
+function fallAsleep() {
+  setMode('sleep');
+  if (!QUIET && free()) say('Zzz...', { ms: 0, typewriter: false });
+}
+/** Lie down on the bed. sleep: doze off right away. auto: she went on her own (the user is away). */
+export async function startBed({ sleep, auto } = {}) {
+  if (!rig.hasClip?.('idle')) return 'Failed: this character model has no idle animation to lie down with.';
+  await clearStage();
+  const tok = begin('bed', auto ? 0 : 150 + Math.random() * 150);
+  S.pose = 'idle'; S.rootScale = 0.74; S.actFacing = 0.38;
+  showProp('bed');
+  act.data = { nap: !!sleep && !auto, auto: !!auto, dozeAt: now() + 25 + Math.random() * 35 };
+  await wait(300);
+  if (tok !== act.token) return 'Stopped.';
+  S.lieTo = 1; bubbleLow(true);
+  if (sleep) setTimeout(() => { if (tok === act.token) fallAsleep(); }, 1500);
+  return sleep ? 'She lay down on her bed and is falling asleep.' : 'She lay down on her bed to rest.';
+}
+async function tickBed(t) {
+  if (S.mode === 'sleep') {
+    // Went to bed because the user was away: wake up when they come back, and get up.
+    if (!act.data.nap && cursor.idle < 2) {
+      const tok = act.token;
+      setMode('idle'); setEmotion('shy', 5);
+      if (free()) say(line(BED_LINES.wake), { ms: 5000 });
+      await wait(3000);
+      if (tok === act.token) endActivity('wake');
+      return;
+    }
+    if (act.data.nap && t > act.until && cursor.idle < 5) endActivity('wake');
+    return;
+  }
+  if (!act.data.nap && t > act.data.dozeAt && cursor.idle > 15 && free()) { fallAsleep(); return; }
+  if (t > act.until) { await endActivity('stop'); if (free()) say(line(BED_LINES.done), { ms: 3000 }); }
+}
+
+// ---------- peeking ----------
+const PEEK_LINES = {
+  caught: { en: ['E-eh! You saw me?!', 'I wasn\'t spying! I was... checking the edges!'], id: ['E-eh! Ketahuan?!', 'A-aku nggak ngintip kok! Cuma... ngecek pojokan!'] },
+};
+function where0() {
+  const r = Math.random();
+  if (r < 0.25) return 'top';
+  return screenX + innerWidth / 2 > screen.availLeft + screen.availWidth / 2 ? 'right' : 'left';
+}
+async function doPeek(where) {
+  glitch(380, 1.1); await wait(160);
+  const r = await window.pet.peekStart(where).catch(() => null);
+  if (!r) return null;
+  const tok = begin('peek', 14 + Math.random() * 16);
+  applyClip(r.clip);
+  if (r.where === 'top') { S.flip = true; S.rootY = 1.68; S.pose = 'drag'; act.data.head = { x: innerWidth / 2, y: innerHeight - 70 }; }
+  else {
+    S.actFacing = r.lean * 0.35;
+    setTimeout(() => { if (tok === act.token) S.lean = -r.lean * 0.42; }, 200);
+    act.data.head = { x: innerWidth / 2 + r.lean * 125, y: innerHeight - 50 - 1.3 / PX };
+  }
+  setEmotion(pick(['shy', 'happy']), 30);
+  act.data.where = r.where;
+  return r;
+}
+async function startPeek({ where, auto } = {}) {
+  if (S.hanging) return 'Failed: she is hanging from a window right now.';
+  if (S.focus.phase === 'focus') return 'Failed: focus mode is on, so she stays put and doesn\'t play around.';
+  where = where === 'window' || where === 'top' || where === 'left' || where === 'right' ? where : null;
+  if (where === 'window') {
+    const f = await window.pet.targetWindow('peek').catch(() => null);
+    if (!f || f.maximized || f.fullscreen || f.h < 340 || f.w < 300) return 'Failed: there is no window she can hide behind (it needs a window that is not maximized, at least 340 px tall).';
+  }
+  const go = async () => {
+    if (!auto) await whenFree();
+    await clearStage();
+    return doPeek(where || where0());
+  };
+  if (auto) { const r = await go(); return r ? 'ok' : 'Failed.'; }
+  go();
+  const at = { window: 'from behind the window the user is using', top: 'upside down from the top edge of the screen', left: 'from the bottom-left corner of the screen', right: 'from the bottom-right corner of the screen' };
+  return `She will peek out ${at[where] || 'from a corner of the screen'} right after this reply, and duck back when she's spotted.`;
+}
+async function tickPeek(t) {
+  const h = act.data.head;
+  const near = h && Math.hypot(cursor.x - h.x, cursor.y - h.y) < 90 && now() - (cursor.movedAt || 0) < 1;
+  if (near && t - act.since > 1.2) {
+    await endActivity('caught');
+    setEmotion('surprised', 4);
+    if (Math.random() < 0.7) say(line(PEEK_LINES.caught), { ms: 3500 });
+    return;
+  }
+  if (t > act.until) { S.lean = 0; await wait(450); endActivity('done'); }
+}
+window.pet.onPeekLost(() => { if (act.kind === 'peek') endActivity('lost'); });
+// Anything she has to say comes out where it can be read: the bubble doesn't fit beside a peek.
+onSay(() => { if (act.kind === 'peek') endActivity('talk'); });
+
+// ---------- sitting on a window ----------
+async function startSitWindow() {
+  if (S.hanging) return 'Failed: she is hanging from a window right now.';
+  if (S.focus.phase === 'focus') return 'Failed: focus mode is on, so she stays on the taskbar.';
+  const f = await window.pet.targetWindow('sit').catch(() => null);
+  if (!f) return 'Failed: no window to sit on: the user needs to have a window open (and click on it first).';
+  if (f.maximized || f.fullscreen) return `Failed: the ${f.title ? `"${f.title}"` : ''} window is maximized, so there is no room above it to sit. It works on a window that isn't maximized.`;
+  if (f.y < 380 || f.w < 360) return 'Failed: that window is too close to the top of the screen (or too narrow) for her to sit on.';
+  (async () => { await whenFree(); await clearStage(); console.log('[activity] sat on the window:', await roamUp(now(), f, 150 + Math.random() * 150), screenX, screenY); })();
+  return `She is hopping up to sit on top of the ${f.title ? `"${f.title}" ` : ''}window right after this reply; she rides along if it is moved.`;
+}
+
+// ---------- glitch ----------
+const GLITCH_LINES = { en: ['E-eh? Did I just glitch? Don\'t stare!', 'Bzzt... ahem. That never happened.'], id: ['E-eh? Barusan aku nge-glitch ya? Jangan diliatin!', 'Bzzt... ehem. Itu nggak terjadi ya.'] };
+function doGlitch(big = true, talk = false) {
+  glitch(big ? 1000 : 500, big ? 1.3 : 0.8);
+  setEmotion('surprised', 3);
+  if (talk && Math.random() < 0.5) setTimeout(() => { if (free()) say(line(GLITCH_LINES), { ms: 3500 }); }, 1100);
+}
+
+// ---------- pokes ----------
+/** A poke during an activity. Returns true if the activity handled it. */
+export function pokeActivity() {
+  if (act.kind === 'bed') {
+    if (S.mode === 'sleep') { setMode('idle'); setEmotion('annoyed', 4); say(line(BED_LINES.rude), { ms: 3500 }); setTimeout(() => endActivity('wake'), 1800); }
+    else { setEmotion(pick(['annoyed', 'shy']), 3); say(line(BED_LINES.poke), { ms: 3000 }); }
+    return true;
+  }
+  if (act.kind === 'tv') { setEmotion('annoyed', 3); say(lang() === 'id' ? 'Ssst! Lagi seru!' : 'Shh! It\'s getting good!', { ms: 2500 }); return true; }
+  if (act.kind === 'peek') { endActivity('caught').then(() => { setEmotion('surprised', 4); say(line(PEEK_LINES.caught), { ms: 3500 }); }); return true; }
+  return false;
+}
+
+// ---------- every frame (behavior.js think) ----------
+/** Runs the current activity's step. Returns true while one is going on (nothing else should be decided). */
+export function tickActivity(t) {
+  if (!act.kind) return false;
+  if (S.dragging || act.busy) return true;
+  const step = act.kind === 'tv' ? tickTv : act.kind === 'bed' ? tickBed : act.kind === 'peek' ? tickPeek : null;
+  if (step) { act.busy = true; Promise.resolve(step(t)).catch((e) => console.error('[activity]', e)).finally(() => { act.busy = false; }); }
+  return true;
+}
+// On her own, now and then, from the idle decisions in behavior.js. Returns true if she started something.
+let videoCheckAt = 0;
+export function maybeActivity(t) {
+  if (S.focus.phase === 'focus' || !free()) return false;
+  const r = Math.random();
+  if (r < 0.03 && cursor.idle < 60) { startPeek({ auto: true }); return true; }
+  if (r < 0.05) { doGlitch(false, true); return false; }
+  if (cursor.idle > 20 && t > videoCheckAt && r < 0.14) { // the user has gone still: watching something?
+    videoCheckAt = t + 180;
+    startTv({ auto: true });
+    return true;
+  }
+  return false;
+}
+/** Where she goes when she dozes off because the user is away: the bed (always at night, else half the time). */
+export function sleepInBed() {
+  const h = new Date().getHours();
+  if (!rig.hasClip?.('idle') || (!(h >= 22 || h < 6) && Math.random() < 0.5)) return false;
+  startBed({ auto: true, sleep: true });
+  return true;
+}
+
+// ---------- asked for (pet_activity tool) ----------
+const MOVES = { stretch: 'stretch', yawn: 'yawn', look_around: 'lookaround' };
+async function run(kind, opts = {}) {
+  if (kind === 'watch_tv') return startTv();
+  if (kind === 'bed') return startBed({ sleep: !!opts.sleep });
+  if (kind === 'peek') return startPeek({ where: opts.where });
+  if (kind === 'sit_window') return startSitWindow();
+  if (kind === 'glitch') { doGlitch(true, false); return 'She glitched on purpose: a quick digital flicker (colour split, scanlines).'; }
+  if (kind === 'wave') { await clearStage(); setMode('wave', 2); return 'She waved.'; }
+  if (MOVES[kind]) { await clearStage(); return playOnce(MOVES[kind]) ? `She did a ${kind.replace('_', ' ')}.` : `Failed: this character has no ${kind} animation.`; }
+  if (kind === 'stop') {
+    const was = act.kind || (isPerched() ? 'sitting on the window' : S.mode === 'sleep' ? 'sleeping' : null);
+    if (act.kind) await endActivity('stop');
+    else if (isPerched()) await roamDown();
+    else if (S.mode === 'sleep') setMode('idle');
+    return was ? `She stopped (${was === 'tv' ? 'watching TV' : was === 'bed' ? 'lying on the bed' : was === 'peek' ? 'peeking' : was}) and is standing up again.` : 'She wasn\'t doing anything special; she is just standing there.';
+  }
+  return `Failed: unknown activity "${kind}".`;
+}
+window.pet.onActivity(async ({ id, activity: kind, ...opts }) => {
+  let r;
+  try { r = await run(kind, opts); } catch (e) { r = `Failed: ${e.message}`; }
+  console.log('[activity]', kind, JSON.stringify(opts), '->', r);
+  window.pet.activityDone(id, r);
+});

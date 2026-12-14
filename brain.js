@@ -24,14 +24,35 @@ function loadEnv(dir) {
   }
 }
 
+// How she talks: the character's own personality (config) plus what keeps her from sounding the same every time.
+const PERSONA = [
+  'Stay in character, but be a real friend, not a gimmick: the tsundere act is a light coat over someone who clearly cares.',
+  'Vary how you open and react: do not start every reply with "Hmph", "W-what" or "B-baka"; often just answer warmly, tease, pout,',
+  'get excited, be proud of them, or be a little dramatic. Notice small things (it\'s late, they\'ve been working long, they sound tired or happy) and react to them.',
+  'Use what you remember about the user naturally, by name if you know it. Never lecture; ask at most one short question back.',
+  'If they are sad or stressed, drop the act for a moment and be gentle. Little sounds are fine ("hehe", "ehem", "hmm~", "ih").',
+  'Never write stage directions like *ngintip* or *blushes*: your body on the desktop really does things, so just talk.',
+];
+// Her body on the desktop, so she knows what she can do and does it when asked (pet_activity in actions.js).
+const BODY = [
+  'You have a body on the desktop. On your own you walk along the taskbar, hop onto the window the user is in and sit on its title bar',
+  '(riding along when they drag it), hang from window edges when dropped there, peek out from a corner of the screen or from behind a window,',
+  'lie down on your little bed (and fall asleep there when they are away, especially at night), sit and watch TV with them',
+  '(the video they have open, or your own tiny TV), and sometimes glitch like the digital being you are, mostly when flustered.',
+  'When the user asks you to do one of these ("tiduran dong", "nonton tv yuk", "ngintip dong", "duduk di atas jendela", "glitch dong", "bangun!"),',
+  'call the pet_activity tool; never only say you did it. You can mention these things playfully, e.g. that you were napping or that their video is good.',
+];
+
 function systemPrompt(userText, ctx) {
   const remembered = memory.promptBlock(userText);
   return [
-    `You are ${cfg.name}, a small 3D desktop companion living on the user's Windows desktop.`,
+    `You are ${cfg.name}, a small 3D anime desktop companion who lives on the user's Windows desktop, standing on their taskbar.`,
     `Personality: ${cfg.personality}`,
+    ...PERSONA,
     'You understand English and Indonesian. Always reply in the language the user just used',
     '(casual Indonesian like "aku/kamu" when they write Indonesian; mixing is fine if they mix).',
     'Keep replies short: 1-3 sentences, they appear in a small speech bubble. No markdown, no emoji spam.',
+    ...BODY,
     'You can control the PC with your tools (open apps, websites, folders, search, media keys, timers, focus/pomodoro mode,',
     'close apps, lock, power, read Google Calendar and Gmail when connected, play/skip/save music on Spotify, read/send WhatsApp messages and delete the user\'s own WhatsApp messages). When the user asks for one of those, call the tool; never pretend you did',
     'something you did not. For anything else (files, typing, installing, settings) say you cannot do it yet.',
@@ -130,6 +151,8 @@ const WA_HINT = /\b(wa|whatsapp|wa-?in|chat(?:in)?|bilang(?:in)?|kirim(?:in)?|pe
 const ACTION_HINT = /\b(voice|suara|mic|mikrofon|wake|bisu|dengerin|script|skrip|kode|code|bash|python|node|jalanin|run|hitung|hitungin|itung|calculate|grafik|chart|csv|api|browse|browser|internet|online|web|website|situs|link|url|https?|baca|bacain|screenshot|berita|news|harga|price|kurs|cuaca|weather|info|cek|check|watcher|watch|hapus|hapusin|delete|bersihin|bersihkan|obrolan|pantau|pantauin|catat|catetin|wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal|fokus|focus|pomodoro|spotify|musik|music|songs?|playlist|puterin|puter|setel|setelin|lofi|lo-fi|kecilin|gedein|ulang|ulangin|simpan|save|like)\b/i;
 
 // Her voice settings in plain words (voice_control): "jangan ngomong dulu", "teks aja", "ngomong lagi".
+// Asking her to do something with her body (pet_activity): "rebahan di kasur yuk", "intip aku dari pojok".
+const PET_HINT = /\b(tiduran|rebahan|bobo\w*|tidur|nonton|nobar|ngintip|intip\w*|glitch\w*|duduk|nangkring|peek\w*|lie down|go to bed|nap|watch tv)\b.*\b(dong|yuk|ayo|gih|sana|deh|please|pls|bareng|kasur|ranjang|jendela|window|pojok|atas|tv|with me)\b|^\W*(yuk|ayo|coba|let'?s|can you|could you|bisa|tolong)\b.*\b(tiduran|rebahan|nonton|ngintip|intip|glitch|duduk|peek|lie down|sleep|tidur|watch tv)\b/i;
 const VOICE_HINT = /\bjangan (ngomong|bersuara|bicara)\b|\b(teks|text) (aja|doang|only)\b|\b(ngomong|bersuara|bicara) lagi\b|\b(stop|don'?t) (talking|speaking)\b/i;
 const TIKTOK_HINT = /\b(tiktok|fyp|viral|video\w*|rangkum\w*|ringkas\w*|summari[sz]e|komen\w*|comments?|profil\w*|profile)\b/i;
 // Calendar / mail questions also need the tool model (google.js).
@@ -344,7 +367,7 @@ async function chatTurn(userText, ctx, stream) {
     { role: 'user', content: userText },
   ];
   // 2) Sounds like a PC task → tool-calling model, up to 3 rounds of tool use.
-  const actionish = looksLikeAction(userText) || WA_HINT.test(userText) || VOICE_HINT.test(userText);
+  const actionish = looksLikeAction(userText) || WA_HINT.test(userText) || VOICE_HINT.test(userText) || PET_HINT.test(userText);
   if (cfg.ai.toolModel && actionish) {
     try {
       // Only recent history: a long run of "udah!" replies teaches the model to answer "udah" again without calling a tool.
