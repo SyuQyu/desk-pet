@@ -18,6 +18,7 @@ import { think, walkStep, walkDir, roamBusy } from './behavior.js';
 import { glitching, drawGlitch } from './glitch.js';
 import { updateProps, propsMoving } from './props.js';
 
+let baseX = 0; // where she stands in the window (S.rootX, eased); a slide adds to it
 let loopTimer = 0, loopRaf = 0, loopStarted = false, nextFrameAt = 0, lastFrameAt = 0;
 /** Frames drawn so far (the click-through test re-reads a pixel only after a new frame). */
 export let frameNo = 0;
@@ -31,7 +32,7 @@ function busyMoving() {
   if (S.mode === 'walk' || S.mode === 'wave' || S.mode === 'listen') return true;
   if (S.speaking || S.talking || S.busy || dragging || S.dragging || S.hanging || roamBusy) return true;
   if (S.oneShot || hopT > 0 || blinkT > 0) return true;
-  if (glitching() || propsMoving() || now() < S.actMoving || Math.abs(S.lie - S.lieTo) > 0.01 || Math.abs(S.peekK - S.peekOut) > 0.01) return true;
+  if (glitching() || propsMoving() || now() < S.actMoving || Math.abs(S.lie - S.lieTo) > 0.01 || Math.abs(S.peekK - S.peekOut) > 0.01 || S.slide !== S.slideTo) return true;
   if (rig?.moving ? rig.moving() : S.emotion !== 'neutral') return true;
   // Still turning: toward where she walks, or her head toward the cursor.
   if (Math.abs(S.facing - (S.mode === 'walk' ? walkDir : 0)) > 0.02) return true;
@@ -86,7 +87,10 @@ function tick() {
   root.rotation.y = S.facing * 1.1 + (S.mode === 'idle' && !S.activity ? Math.sin(t * 0.5) * 0.04 : 0);
   if (S.mode === 'walk') walkStep(dt);
   // Activities: where she stands in the window, her size, lying down, upside down (activities.js).
-  root.position.x = lerp(root.position.x, S.rootX, Math.min(1, dt * 5));
+  baseX = lerp(baseX, S.rootX, Math.min(1, dt * 5));
+  S.slide = lerp(S.slide, S.slideTo, Math.min(1, dt * 4));
+  if (Math.abs(S.slide - S.slideTo) < 0.004) S.slide = S.slideTo;
+  root.position.x = baseX + S.slideX * S.slide;
   root.scale.setScalar(lerp(root.scale.x, S.rootScale, Math.min(1, dt * 5)));
   S.lie = lerp(S.lie, S.lieTo, Math.min(1, dt * 3.2));
   if (Math.abs(S.lie - S.lieTo) < 0.004) S.lie = S.lieTo;
@@ -114,7 +118,7 @@ function tick() {
   // Hop (poke / happy) + breathing.
   if (hopT > 0) hopT = Math.max(0, hopT - dt * 2.5);
   const breathe = S.mode === 'sleep' ? Math.sin(t * 1.2) * 0.012 : Math.sin(t * 2) * 0.008;
-  root.position.y = S.rootY + breathe * (1 - S.lie) + (hopT > 0 ? Math.sin((1 - hopT) * Math.PI) * 0.12 : 0);
+  root.position.y = S.rootY + S.slideY * S.slide + breathe * (1 - S.lie) + (hopT > 0 ? Math.sin((1 - hopT) * Math.PI) * 0.12 : 0);
   if (S.mode !== 'walk') { body.rotation.z = lerp(body.rotation.z, S.lean, Math.min(1, dt * 6)); }
   if (S.oneShot && now() > S.oneShotUntil) S.oneShot = null;
 

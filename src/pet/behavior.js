@@ -72,7 +72,8 @@ export function think(t) {
     return;
   }
   // Sleep when the user has been away; wake when they come back.
-  if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep') {
+  // A video playing means you're watching, not away: she stays up (unless you've been gone 20 minutes).
+  if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep' && !(video && cursor.idle < VIDEO_AWAKE)) {
     if (perch) { if (!roamBusy) roamDown(); return; } // doze on the taskbar, not on a window's edge
     if (!roamBusy && sleepInBed()) return; // in her bed (always at night)
     setMode('sleep'); S.facing = 0; if (!QUIET) say('Zzz...', { ms: 0, typewriter: false });
@@ -90,6 +91,7 @@ export function think(t) {
   if (S.chatOpen || dragging || S.dragging || S.busy) return;
   if (view.covered) return; // a game or video is fullscreen: stand still, don't wander over it
 
+  if (t > videoCheckAt) checkVideo(t);
   if (S.mode === 'idle' && t > nextDecision && !roamBusy) {
     if (cfg.selftestAct) { nextDecision = t + 999; return; } // PET_SELFTEST_ACT: only what the test asks for
     if (t > nextMischief && cursor.idle < 90) { mischief(t); nextDecision = t + 6; return; }
@@ -113,14 +115,27 @@ const CHOICES = [
   ['fidget', 12, 15, (t) => !S.oneShot && t - S.modeSince > 8],
   ['wave', 4, 40],
   ['climb', 12, 60, () => cfg.roam !== false],
-  ['tv', 9, 200, () => cursor.idle < 90],
+  ['tv', 9, 200, () => cursor.idle < 90], // a video playing changes this one (see decide)
   ['bed', 7, 260, () => cursor.idle < 90],
   ['peek', 7, 100, () => cfg.roam !== false && cursor.idle < 90],
   ['glitch', 4, 70],
 ];
 const lastDone = { tv: now() - 140, bed: now() - 200, peek: now() - 60, climb: now() - 30 }; // not all in the first minute
+// Is a video open? Checked every 15 s while she's free (one call to the window helper that's already running).
+// While one is, watching it is by far the likeliest pick, and she rejoins soon after a break.
+let video = null, videoCheckAt = 0;
+const VIDEO_AWAKE = 20 * 60;
+async function checkVideo(t) {
+  videoCheckAt = t + 15;
+  const v = await window.pet.videoWindow().catch(() => null);
+  const isNew = v && (!video || video.title !== v.title);
+  video = v;
+  if (isNew && !S.activity) nextDecision = Math.min(nextDecision, now() + 3 + Math.random() * 12); // she notices it
+}
+const VIDEO_TV = ['tv', 80, 40];
 function decide(t) {
-  const ok = CHOICES.filter(([n, , cd, can]) => t - (lastDone[n] ?? -1e9) >= cd && (!can || can(t)));
+  const table = video ? CHOICES.map((c) => (c[0] === 'tv' ? VIDEO_TV : c)) : CHOICES;
+  const ok = table.filter(([n, , cd, can]) => t - (lastDone[n] ?? -1e9) >= cd && (!can || can(t)));
   let r = Math.random() * ok.reduce((a, c) => a + c[1], 0), pickd = 'stand';
   for (const [n, wt] of ok) { if ((r -= wt) < 0) { pickd = n; break; } }
   lastDone[pickd] = t;

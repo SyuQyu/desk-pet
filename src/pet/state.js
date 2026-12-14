@@ -39,6 +39,7 @@ export const S = {
   seatLift: 0,           // world units: sitting on something this high (the pouf)
   lie: 0, lieTo: 0,      // 0 standing .. 1 lying on her side on the bed
   lean: 0,               // radians, sideways lean of her body (peeking): + leans left
+  slide: 0, slideTo: 0, slideX: 0, slideY: 0, // creeping out from behind an edge: offset (world units) at slide 1
   peekDir: 0, peekOut: 0, peekK: 0, // peeking past an edge: where her head goes (-1 left, 1 right), out (1) or ducked (0)
   flip: false, rootY: 0, // upside down, hanging this far up (peeking down from the top edge)
   rootX: 0, rootScale: 1, // where she stands in the window, and how big (the bed needs room)

@@ -47,7 +47,7 @@ const PEEK_BEND = [['spine', 0.3], ['chest', 0.28], ['upperChest', 0.18], ['neck
 
 // Lying on the bed (s.lie, activities.js): where her feet go and how high her side rests (world units, before
 // root's scale), and the bend on top of the idle clip: knees drawn up, head resting toward the pillow.
-const LIE_X = 0.62, LIE_Y = 0.49;
+const LIE_X = 0.62, LIE_Y = 0.49, LIE_DIP = 0.32;
 const LIE_BEND = [
   ['leftUpperLeg', -0.85, 0, -0.3], ['rightUpperLeg', -0.6, 0, 0],
   ['leftLowerLeg', 1.0, 0, 0], ['rightLowerLeg', 0.9, 0, 0],
@@ -162,7 +162,7 @@ export function makeVrmRig(vrm, clips = []) {
     for (let i = 0; i < T.length; i++) if (V[i * 3 + 1] > up) { if (t1 < 0) t1 = T[i]; t2 = T[i]; }
     if (t1 > 0 && t2 > t1) hop = { takeoff: t1, air: t2 - t1, dur: actions.hop.getClip().duration };
   }
-  let lift = 0, seat = 0;
+  let lift = 0, seat = 0, poufK = 0;
   const ARMS = ['left', 'right'].map((side) => ({
     upper: B(`${side}UpperArm`), lower: B(`${side}LowerArm`), hand: B(`${side}Hand`), tip: B(`${side}MiddleProximal`) || B(`${side}Hand`),
   }));
@@ -213,7 +213,9 @@ export function makeVrmRig(vrm, clips = []) {
           seat = lerp(seat, (0.1 - hy) * w('perch'), Math.min(1, dt * 10)); // hip joint ~0.1 above the seat
         } else seat = lerp(seat, 0, Math.min(1, dt * 10));
         body.position.y = lift + seat;
-        const pw = s.seatLift ? w('perch') : 0;
+        // Sitting up straight on a seat fades in and out with it, so standing up doesn't snap.
+        poufK = lerp(poufK, s.seatLift && !s.perched ? 1 : 0, Math.min(1, dt * 5));
+        const pw = poufK * w('perch');
         for (const b of BENT) b.quaternion.identity();
         bend(POUF_FIX, pw);
         // On the bed: tipped over onto her right side, facing the camera, knees drawn up a little.
@@ -222,7 +224,8 @@ export function makeVrmRig(vrm, clips = []) {
           const L = s.lie, e2 = L * L * (3 - 2 * L);
           body.rotation.z = e2 * Math.PI / 2;
           body.position.x = e2 * LIE_X;
-          body.position.y = lerp(body.position.y, LIE_Y, e2);
+          // Turning about her feet would swing her hips up high mid-way: dip so they stay low over the mattress.
+          body.position.y = lerp(body.position.y, LIE_Y, e2) - Math.sin(Math.PI * e2) * LIE_DIP;
           bend(LIE_BEND, e2);
         } else body.position.x = 0;
         for (const [clip, fix] of Object.entries(CLIP_FIX)) {

@@ -9,11 +9,11 @@
  */
 import { cfg } from './config.js';
 import { now, pick, wait } from './util.js';
-import { PX } from './stage.js';
+import { PX, root } from './stage.js';
 import { S, rig, setMode, setEmotion, playOnce } from './state.js';
 import { say, bubbleEl, onSay } from './bubble.js';
 import { glitch, setClip } from './glitch.js';
-import { showProp, poufAt, flickTv, TV_SEAT, TV_LOOK, POUF_TOP } from './props.js';
+import { showProp, poufAt, flickTv, TV_SEAT, TV_LOOK, POUF_TOP, BED_TOP } from './props.js';
 import { cursor } from './pointer.js';
 import { roamUp, roamDown, isPerched, hopGround } from './behavior.js';
 import { closeChat, asking } from './chat.js';
@@ -39,7 +39,7 @@ function begin(kind, secs = 0) {
   return act.token;
 }
 function resetPose() {
-  Object.assign(S, { pose: null, peekDir: 0, peekOut: 0, seatLift: 0, lieTo: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
+  Object.assign(S, { pose: null, slide: 0, slideTo: 0, slideX: 0, slideY: 0, peekDir: 0, peekOut: 0, seatLift: 0, lieTo: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
   S.actMoving = now() + 1.2;
   applyClip(null); bubbleLow(false);
   for (const p of ['tv', 'pouf', 'bed']) showProp(p, false);
@@ -77,18 +77,30 @@ export async function endActivity(why = 'done') {
   const tok = ++act.token;
   if (kind === 'peek') {
     if (why === 'drag') { resetPose(); window.pet.peekEnd(true); return; }
-    glitch(420, 1); await wait(140);
+    S.peekOut = 0; S.slideTo = 1; // creeps back behind the edge
+    await wait(700);
+    root.visible = false;
     resetPose(); await window.pet.peekEnd(false);
+    root.scale.setScalar(0.3); root.visible = true; // and pops back in at home
     return;
   }
   if (kind === 'bed') {
     if (S.mode === 'sleep') setMode('idle');
-    S.lieTo = 0; S.actMoving = now() + 1.5; bubbleLow(false);
-    if (why === 'drag') { resetPose(); return; }
-    await wait(900);
+    bubbleLow(false);
+    if (why === 'drag') { S.lieTo = 0; resetPose(); return; }
+    // Gets up in steps: sits up on the edge of the bed, then stands, then stretches.
+    S.actMoving = now() + 4;
+    S.pose = rig.hasClip?.('perch') ? 'perch' : S.pose; S.seatLift = BED_TOP; // knees up into a sitting pose first...
+    await wait(500);
+    if (tok !== act.token) return;
+    S.lieTo = 0; S.actFacing = 0; // ...then sits up
+    await wait(1500);
+    if (tok !== act.token) return;
+    S.pose = null; S.seatLift = 0;
+    await wait(700);
     if (tok !== act.token) return;
     resetPose();
-    if (why === 'wake' || why === 'stop') playOnce('stretch');
+    if (why === 'wake' || why === 'stop' || why === 'done') playOnce('stretch');
     return;
   }
   resetPose();
@@ -131,7 +143,7 @@ async function startTv({ auto } = {}) {
       const fx = v.x + v.w + 120 < right - 40 ? v.x + v.w + 120 : v.x - 120 > left + 40 ? v.x - 120 : null;
       if (fx !== null && Math.abs(fx - me) > 40) await hopGround(fx);
     }
-    const tok = begin('tv', auto ? 60 + Math.random() * 90 : 150 + Math.random() * 180);
+    const tok = begin('tv', auto ? 150 + Math.random() * 150 : 180 + Math.random() * 180);
     const cx = v.x + v.w / 2 - screenX, cy = v.y + v.h / 2 - screenY;
     const dx = cx - innerWidth / 2;
     S.pose = 'perch'; S.seatLift = POUF_TOP; poufAt(0); showProp('pouf');
@@ -151,7 +163,8 @@ async function startTv({ auto } = {}) {
   return 'No video is open on the screen, so she put out her own tiny TV and sat down in front of it to watch cartoons.';
 }
 async function tickTv(t) {
-  if (cursor.idle >= (cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; } // dozed off in front of it
+  // Dozed off in front of it: her own TV once you're away; a real video only after 20 minutes without you.
+  if (cursor.idle >= (act.data.video ? 20 * 60 : cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; }
   if (t > act.until) { await endActivity('done'); if (free()) say(line(TV_DONE), { ms: 3000 }); return; }
   if (act.data.video && t > act.data.checkAt) { // still playing?
     act.data.checkAt = t + 30;
@@ -228,15 +241,21 @@ function where0() {
 // does the bend), so only her head and a shoulder show. The mouse coming close makes her duck back behind
 // the edge; once it has gone she peeks out again. Three ducks, or the mouse on her face, and she's done.
 async function doPeek(where) {
-  glitch(380, 1.1); await wait(160);
+  root.visible = false; // gone from here...
   const r = await window.pet.peekStart(where).catch(() => null);
-  if (!r) return null;
+  if (!r) { root.visible = true; return null; }
   const tok = begin('peek', 18 + Math.random() * 18);
   applyClip(r.clip);
+  // ...and creeps out from behind the edge: starts hidden past it, slides into place.
+  if (r.where === 'top') Object.assign(S, { slideX: 0, slideY: 260 * PX });
+  else Object.assign(S, { slideX: -r.lean * 230 * PX, slideY: 0 });
+  S.slide = S.slideTo = 1;
+  root.visible = true;
+  setTimeout(() => { if (tok === act.token) S.slideTo = 0; }, 60);
   if (r.where === 'top') { S.flip = true; S.rootY = 1.68; S.pose = 'drag'; act.data.head = { x: innerWidth / 2, y: innerHeight - 70 }; }
   else {
     S.actFacing = r.lean * 0.3; S.peekDir = r.lean;
-    setTimeout(() => { if (tok === act.token) { S.peekOut = 1; S.lean = -r.lean * 0.1; } }, 350);
+    setTimeout(() => { if (tok === act.token) { S.peekOut = 1; S.lean = -r.lean * 0.1; } }, 800);
     act.data.head = { x: innerWidth / 2 + r.lean * 70, y: innerHeight - 50 - 1.35 / PX };
     act.data.side = true; act.data.ducks = 0;
   }
