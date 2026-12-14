@@ -273,8 +273,26 @@ function addTurn(t, via) {
 // Every exchange is shown to memory.js afterwards (in the background) so it can pick up new facts.
 // stream = { onDelta(text), signal }: plain conversation is streamed through onDelta (the reply then
 // has streamed: true); quick commands, tool turns and errors still come back whole.
+// Her words and her body agree: a reply at the PC that says she is watching with the user, lying down or
+// peeking, when no pet_activity ran, makes her actually do it (they're harmless, so no need to ask).
+const BODY_SAYS = [
+  [/\b(aku|ku)\s?(juga\s)?(ikut\s)?(nonton|nemenin (kamu )?nonton|nobar)\b|\bnonton (bareng|sama) (kamu|kmu)\b|\bTV kecil\w*\b|\b(I'?ll|I'?m|let'?s) watch(ing)? (it |this )?(with you|together)\b/i, { activity: 'watch_tv' }],
+  [/\b(aku|ku)\s?(mau\s|tiduran|rebahan|bobo|tidur) (dulu|di kasur|ya)\b|\b(aku|ku) (tiduran|rebahan)\b/i, { activity: 'bed' }],
+  [/\b(aku|ku) (ngintip|intip)\b/i, { activity: 'peek' }],
+];
+async function bodyFollows(userText, reply, ctx) {
+  const atPc = !ctx?.remote && (!ctx?.server || ctx?.via === 'pc');
+  if (!atPc || reply.error || /pet_activity/.test(reply.action || '') || !actions.TOOLS?.pet_activity) return;
+  const hit = BODY_SAYS.find(([re]) => re.test(reply.text || ''));
+  if (!hit) return;
+  const out = await actions.execute('pet_activity', hit[1], ctx);
+  console.log('[brain] reply said it, so the body does it:', hit[1].activity, '->', out);
+  reply.action = reply.action ? `${reply.action},pet_activity` : 'pet_activity';
+}
+
 async function chat(userText, ctx, stream) {
   const reply = await chatTurn(userText, ctx, stream);
+  try { await bodyFollows(userText, reply, ctx); } catch (e) { console.error('[brain] body', e.message); }
   if (!reply.error) memory.observe(userText, reply.text, { skip: /memory_|look_at_screen|clipboard_/.test(reply.action || '') });
   return reply;
 }
