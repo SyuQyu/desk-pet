@@ -132,6 +132,24 @@ async function recent(chatId, limit = 8) {
   return msgs.map((m) => ({ fromMe: m.fromMe, at: (m.timestamp || 0) * 1000, author: m.author || null, text: m.type === 'chat' ? m.body : `[${m.type}]` }));
 }
 
+// How the user writes: their own text messages from their most recent chats (not groups first), newest last.
+// For style only: drafted replies copy their slang, spelling and length. skip(text) leaves out ones Hana sent.
+async function myStyle({ chats = 25, per = 40, skip = () => false } = {}) {
+  if (state.status !== 'ready') return [];
+  const list = (await client.getChats()).filter((c) => !c.archived).sort((a, b) => (a.isGroup - b.isGroup) || ((b.timestamp || 0) - (a.timestamp || 0))).slice(0, chats);
+  const out = [];
+  for (const c of list) {
+    let msgs = [];
+    try { msgs = await c.fetchMessages({ limit: per }); } catch { continue; }
+    for (const m of msgs) {
+      const t = String(m.body || '').trim();
+      if (!m.fromMe || m.type !== 'chat' || !t || t.length > 300 || /^https?:\/\/\S+$/.test(t) || skip(t)) continue;
+      out.push({ chatId: c.id._serialized, at: (m.timestamp || 0) * 1000, text: t });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
 // The user's own recent messages in a chat, newest last: the last `count`, or those containing `contains`.
 async function mine(chatId, { count = 1, contains = '' } = {}) {
   if (state.status !== 'ready') throw new Error('WhatsApp is not connected');
@@ -158,4 +176,4 @@ async function deleteChat(chatId, { clear = false } = {}) {
   return true;
 }
 
-module.exports = { start, stop, logout, send, findChat, unread, recent, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };
+module.exports = { start, stop, logout, send, findChat, unread, recent, myStyle, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };

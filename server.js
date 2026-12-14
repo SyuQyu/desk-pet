@@ -218,7 +218,7 @@ function waRun() {
       log('[wa]', s.status, s.me ? `as ${s.me}` : '', s.error || '');
       watchdog?.waState(s);
       waQr = s.qr || null;
-      if (s.status === 'ready') waLinked();
+      if (s.status === 'ready') { waLinked(); setTimeout(() => refreshStyle(), 20000); }
       // The saved login was refused: start over in a few seconds with a clean session and a new QR.
       if (s.status === 'off' && s.loggedOut) { waQrSent = null; setTimeout(() => { if (wa.getState().status === 'off') waRun(); }, 5000); }
       if (waQr) waNotifyQr();
@@ -235,12 +235,43 @@ function waIncoming(m) {
   p.timer = setTimeout(() => { waPending.delete(m.chatId); waQueue = waQueue.then(() => waHandle(m.chatId, p)).catch((e) => log('[wa]', e.message)); }, 6000);
   waPending.set(m.chatId, p);
 }
+// ---------- how the user writes on WhatsApp (for drafts that read like them) ----------
+// Their own sent messages from recent chats, refreshed every 12 h; what Hana sent for them is left out.
+const store = require('./store');
+const styleFile = path.join(DIR, 'data', 'wa-style.json');
+const sentFile = path.join(DIR, 'data', 'wa-sent-by-hana.json');
+let waStyle = store.read(styleFile) || { updated: 0, samples: [] };
+let hanaSent = store.read(sentFile) || [];
+const noteHanaSent = (text) => { hanaSent = [...hanaSent, ...String(text).split(' / ').map((t) => t.trim())].slice(-300); store.write(sentFile, hanaSent); };
+async function refreshStyle(force) {
+  if (!force && Date.now() - waStyle.updated < 12 * 3600 * 1000) return;
+  try {
+    const sent = new Set(hanaSent);
+    const samples = await wa.myStyle({ skip: (t) => sent.has(t) });
+    if (!samples.length) return;
+    waStyle = { updated: Date.now(), samples: samples.slice(-600) };
+    store.write(styleFile, waStyle);
+    log('[wa] style samples:', waStyle.samples.length);
+  } catch (e) { log('[wa] style', e.message); }
+}
+setInterval(() => { if (wa.getState().status === 'ready') refreshStyle(); }, 3600 * 1000).unref();
+const styleFor = (chatId) => ({
+  same: waStyle.samples.filter((m) => m.chatId === chatId).map((m) => m.text),
+  other: waStyle.samples.filter((m) => m.chatId !== chatId).map((m) => m.text),
+});
+// A draft may be several bubbles ("a / b"): sent as separate messages, like the user does.
+async function waSendDraft(chatId, draft) {
+  for (const part of String(draft).split(' / ').map((t) => t.trim()).filter(Boolean)) await wa.send(chatId, part);
+  noteHanaSent(draft);
+}
+
 async function waHandle(chatId, p) {
   const c = waCfg();
   const said = p.texts.join(' / ').slice(0, 500);
   if (!p.saved) { await discord.dm(`💬 WA dari ${p.name} (gak ada di kontak): "${said}"`); return; }
-  const conversation = await wa.recent(chatId, 10).catch(() => []);
-  const draft = await brain.draftReply({ name: p.name, conversation });
+  await refreshStyle();
+  const conversation = await wa.recent(chatId, 25).catch(() => []);
+  const draft = await brain.draftReply({ name: p.name, conversation, style: styleFor(chatId) });
   const auto = c.autoReply.some((n) => n && p.name.toLowerCase().includes(String(n).toLowerCase()));
   if (!draft) {
     const paused = !usage.allows('whatsapp') ? ' (draft balasan dijeda, budget AI hari ini habis)' : '';
@@ -248,13 +279,13 @@ async function waHandle(chatId, p) {
     return;
   }
   if (auto) {
-    await wa.send(chatId, draft).catch((e) => log('[wa] send', e.message));
+    await waSendDraft(chatId, draft).catch((e) => log('[wa] send', e.message));
     await discord.dm(`💬 WA dari ${p.name}: "${said}"\nAku udah bales: "${draft}"`);
     return;
   }
   const yes = await discord.askOwner(`WA dari ${p.name}: "${said}"\nBales: "${draft}"?`, 10 * 60000);
   if (!yes) return;
-  try { await wa.send(chatId, draft); await discord.dm('Udah aku kirim.'); }
+  try { await waSendDraft(chatId, draft); await discord.dm('Udah aku kirim.'); }
   catch (e) { await discord.dm(`Gagal kirim: ${e.message}`); }
 }
 if (waCfg().enabled) waRun();

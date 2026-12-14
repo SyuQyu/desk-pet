@@ -528,25 +528,45 @@ async function seeImages(userText, images, key, ctx) {
   }
 }
 
-async function draftReply({ name, conversation }) {
+// A WhatsApp reply written as the user would write it. style = the user's own past messages (to this person
+// first, then to others): their slang, spelling, length and typos are copied, so it reads like them.
+// Returns null when no reply fits (their message just closes the talk: "ok", "sip", "okkdeh"), or on error.
+async function draftReply({ name, conversation, style = {} }) {
   const key = process.env[cfg.ai.apiKeyEnv || 'OPENROUTER_API_KEY'];
   if (!key) return null;
   if (!usage.allows('whatsapp')) { console.log('[brain] WhatsApp draft skipped: daily AI budget reached'); return null; }
-  const transcript = conversation.map((m) => `${m.fromMe ? 'Me' : name}: ${m.text}`).join('\n');
+  const hm = (t) => (t ? new Date(t).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+  const transcript = conversation.map((m) => `[${hm(m.at)}] ${m.fromMe ? 'Me' : name}: ${m.text}`).join('\n');
+  const same = (style.same || []).slice(-25).map((t) => `- ${t}`).join('\n');
+  const other = (style.other || []).slice(-35).map((t) => `- ${t}`).join('\n');
   const messages = [
     { role: 'system', content: [
-      'You write a WhatsApp reply on behalf of the user ("Me") to the conversation below.',
-      'Write as the user in first person, in the same language and casual tone they use (Indonesian or English).',
-      'One or two short sentences. No greetings unless natural, no emoji unless the user uses them, no quotes.',
-      'If the message needs information only the user knows (a time, a decision, money), write a short holding reply',
-      'like "nanti aku kabarin ya". Output only the reply text.',
+      'You write the next WhatsApp message for the user ("Me") so that the other person cannot tell it was not them.',
+      'Copy HOW the user writes, from their real messages below: their words and slang (gua/gw/aku, lu/lo/kamu, wkwk, anjir, bro, etc.),',
+      'their lowercase or caps, their abbreviations (gk, yg, udh, bgt, otw...), their stretched letters, how long their messages are,',
+      'whether they use punctuation or emoji. Keep their spelling habits; a small typo of the kind they make is fine. Never sound like an assistant:',
+      'no polite phrasing they don\'t use, no full formal sentences if they don\'t write that way.',
+      'Read the whole conversation with the times first and answer what the other person actually means now; earlier questions that',
+      'the user never answered may still be open. If the newest message only closes the talk or needs no answer ("ok", "sip", "okkdeh",',
+      '"wkwk", a sticker, "makasih" after it\'s settled), output exactly SKIP. If it needs something only the user knows (a time, a decision,',
+      'money, a favour), write a short reply in their style that doesn\'t commit to anything ("bentar gw cek dulu", "ntar gw kabarin").',
+      'Output only the message text (or SKIP). If they usually send several short bubbles, you may separate bubbles with " / ".',
     ].join(' ') },
-    { role: 'user', content: transcript },
+    ...(same ? [{ role: 'system', content: `The user's own messages to ${name} (how they talk to this person):\n${same}` }] : []),
+    ...(other ? [{ role: 'system', content: `The user's own messages to other people:\n${other}` }] : []),
+    { role: 'user', content: `Conversation with ${name}, oldest first:\n${transcript}\n\nThe user's next message:` },
   ];
-  try {
-    const msg = await callModel(cfg.ai.toolModel || cfg.ai.chatModel, messages, key, null, { feature: 'whatsapp' });
-    return (msg.content || '').trim().replace(/^["']|["']$/g, '') || null;
-  } catch (err) { console.error('[brain] draft', err.message); return null; }
+  const models = [usage.chatModel(cfg.ai.chatModel), cfg.ai.toolModel].filter(Boolean);
+  for (const model of models) {
+    try {
+      const msg = await callModel(model, messages, key, null, { feature: 'whatsapp' });
+      const out = (msg.content || '').trim().replace(/^["'`]|["'`]$/g, '').replace(/^(me|aku|saya)\s*:\s*/i, '');
+      if (!out) continue;
+      if (/^skip\.?$/i.test(out)) return null;
+      return out;
+    } catch (err) { console.error('[brain] draft', model, err.message); }
+  }
+  return null;
 }
 
 module.exports = { setOnTurn, addTurn, runAs, looksLikeAction, soundsLikeRequest, claimsAction, claimsDone, init, chat, reset, parse, draftReply };
