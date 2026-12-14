@@ -145,10 +145,19 @@ drawShow(0);
 // models/props/tv.glb, bed.glb, pouf.glb (e.g. a free low-poly model from Sketchfab) replace the built-in ones,
 // scaled to the same size and stood on the floor: the TV goes on her little table (its front should face +z
 // in the file), the bed lies along its longest side with its head end at -x, the pouf is as tall as hers.
-const FIT = { tv: { h: 0.42, base: 0.2 }, bed: { len: BED_L + 0.1, base: 0 }, pouf: { h: POUF_TOP, base: 0 } };
+// A mesh or material named "Screen" in a TV model shows her cartoon. Materials become Lambert, like the
+// built-in props: same light, and cheaper than PBR on a weak PC.
+const FIT = { tv: { h: 0.56, base: 0.2 }, bed: { len: BED_L + 0.1, base: 0 }, pouf: { h: POUF_TOP, base: 0 } };
 async function useOwnProp(name, url) {
   const g = all[name], fit = FIT[name];
   const m = (await new GLTFLoader().loadAsync(url)).scene;
+  m.traverse((o) => {
+    if (!o.isMesh) return;
+    const src = o.material;
+    if (/screen/i.test(o.name) || /screen/i.test(src?.name || '')) o.material = screen.material;
+    else o.material = new THREE.MeshLambertMaterial({ color: src.color, map: src.map || null });
+    src.dispose?.();
+  });
   let size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
   if (name === 'bed' && size.z > size.x) { m.rotation.y = Math.PI / 2; size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()); }
   m.scale.multiplyScalar(fit.len ? fit.len / size.x : fit.h / size.y);

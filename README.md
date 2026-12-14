@@ -107,8 +107,11 @@ instead of sitting, hops procedurally, and so on); without any clips she uses si
   - *Sit on a window* ("duduk di atas jendela"): she sits on its title bar and rides along when you drag it.
   - *Glitch* ("glitch dong"): a digital flicker, also now and then when she's flustered.
   - "bangun" / "udahan" stops whatever she's doing. A poke gets a reaction; picking her up ends it.
-  - Want nicer props? Put `tv.glb`, `bed.glb` or `pouf.glb` (e.g. a free low-poly model from Sketchfab, check its
-    licence) in `models/props/`; they're scaled to fit and replace the built-in ones. Not committed.
+  - Nicer props: `scripts/make-props.py` builds a rounded TV, bed and pouf in Blender (headless, no downloads) into
+    `models/props/`: `"C:/Program Files/Blender Foundation/Blender 5.0/blender.exe" -b --factory-startup --python
+    scripts/make-props.py -- models/props`. Any `tv.glb`, `bed.glb` or `pouf.glb` there (yours, or e.g. a Sketchfab
+    model; check its licence) is scaled to fit and replaces the built-in one; a mesh named `Screen` plays her cartoon.
+    Not committed.
 - **Tray → Settings…** for character, personality, voice (with a sample button), wake word, roaming,
   mischief, sleep time, performance, morning briefing, AI models and keys.
 - **Light on your PC.** She is drawn at full speed (30 fps) only while she moves: walking, talking, a gesture,
