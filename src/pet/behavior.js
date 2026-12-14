@@ -12,7 +12,7 @@ import { speak } from './speech.js';
 import { hopInPlace } from './loop.js';
 import { cursor, dragging } from './pointer.js';
 import { QUIET } from './listen.js';
-import { tickActivity, maybeActivity, sleepInBed } from './activities.js';
+import { tickActivity, autoActivity, sleepInBed } from './activities.js';
 
 let nextDecision = now() + 3, walkPending = false;
 /** -1 walking left, 1 walking right. */
@@ -98,23 +98,48 @@ export function think(t) {
       nextDecision = t + 5 + Math.random() * 8;
       return; // sitting on a window: no walking or waving off the edge
     }
-    if (maybeActivity(t)) { nextDecision = t + 12; return; } // peek, glitch, watch along with the user
-    const r = Math.random();
-    // Standing around for a while: stretch, look around, or yawn (more likely when you've gone quiet).
-    if (!S.oneShot && t - S.modeSince > 12 && r > 0.6) {
-      const tired = cursor.idle > 40;
-      const fidget = tired && Math.random() < 0.6 ? 'yawn' : pick(IDLE_FIDGETS);
-      if (playOnce(fidget)) { S.modeSince = t; nextDecision = t + rig.clipDuration(fidget) + 3 + Math.random() * 5; return; }
-    }
-    if (cfg.roam !== false && !perch && r < 0.18) { roamUp(t); nextDecision = t + 8; return; }
-    if (S.walkEnabled && r < 0.55) {
-      walkDir = Math.random() < 0.5 ? -1 : 1;
-      setMode('walk', 3 + Math.random() * 4);
-    } else if (r < 0.7) {
-      setMode('wave', 2);
-    }
-    nextDecision = t + 5 + Math.random() * 8;
+    decide(t);
   }
+}
+
+// ---------- what she does next, on her own ----------
+// A weighted pick each time she's free, so walking is one thing among many: standing about, a fidget, a wave,
+// climbing onto a window, watching TV, a rest on her bed, peeking, a glitch. Each has a cooldown so nothing
+// repeats too soon. The bigger ones only start while you're around (they're for you to see).
+const CHOICES = [
+  // name, weight, cooldown (s), allowed now?
+  ['stand', 16, 0],
+  ['walk', 20, 0, () => S.walkEnabled],
+  ['fidget', 12, 15, (t) => !S.oneShot && t - S.modeSince > 8],
+  ['wave', 4, 40],
+  ['climb', 12, 60, () => cfg.roam !== false],
+  ['tv', 9, 200, () => cursor.idle < 90],
+  ['bed', 7, 260, () => cursor.idle < 90],
+  ['peek', 7, 100, () => cfg.roam !== false && cursor.idle < 90],
+  ['glitch', 4, 70],
+];
+const lastDone = { tv: now() - 140, bed: now() - 200, peek: now() - 60, climb: now() - 30 }; // not all in the first minute
+function decide(t) {
+  const ok = CHOICES.filter(([n, , cd, can]) => t - (lastDone[n] ?? -1e9) >= cd && (!can || can(t)));
+  let r = Math.random() * ok.reduce((a, c) => a + c[1], 0), pickd = 'stand';
+  for (const [n, wt] of ok) { if ((r -= wt) < 0) { pickd = n; break; } }
+  lastDone[pickd] = t;
+  if (cfg.perfLog) console.log('[decide]', pickd);
+  nextDecision = t + 6 + Math.random() * 8;
+  if (pickd === 'walk') { walkDir = Math.random() < 0.5 ? -1 : 1; setMode('walk', 3 + Math.random() * 4); return; }
+  if (pickd === 'wave') { setMode('wave', 2); return; }
+  if (pickd === 'fidget') {
+    const fidget = cursor.idle > 40 && Math.random() < 0.6 ? 'yawn' : pick(IDLE_FIDGETS);
+    if (playOnce(fidget)) { S.modeSince = t; nextDecision = t + rig.clipDuration(fidget) + 3 + Math.random() * 5; }
+    return;
+  }
+  if (pickd === 'climb') { climbSomewhere(t); nextDecision = t + 8; return; }
+  if (pickd !== 'stand' && autoActivity(pickd)) nextDecision = t + 12;
+}
+// Onto the window you're in, or else the top-most one with room above it.
+async function climbSomewhere(t) {
+  const f = await window.pet.targetWindow('sit').catch(() => null);
+  if (f && !roamBusy && !perch && S.mode === 'idle' && !S.activity) await roamUp(t, f);
 }
 
 // ---------- roaming: hop onto the window you're using, sit on its title bar, hop back down ----------
@@ -149,7 +174,8 @@ export async function roamUp(t, known = null, stay = 0) {
     S.perched = sits;
     // She rides along when the window is dragged (main/roaming.js follows it by its handle).
     await window.pet.hopTo(fx, f.y + 4 + (sits ? LEDGE_PX : 0), { minX: f.x + 40, maxX: f.x + f.w - 40, hwnd: f.hwnd });
-    perch = { hwnd: f.hwnd, until: t + (stay || 25 + Math.random() * 45) };
+    const fg = await window.pet.foreground().catch(() => null);
+    perch = { hwnd: f.hwnd, fg: fg?.hwnd, until: t + (stay || 25 + Math.random() * 45) };
     return true;
   } finally { roamBusy = false; }
 }
@@ -174,7 +200,7 @@ async function checkPerch() {
   const f = await window.pet.foreground();
   if (!perch) return;
   if (!f || f.own) return;
-  if (f.hwnd !== perch.hwnd) roamDown();
+  if (f.hwnd !== perch.hwnd && f.hwnd !== perch.fg) roamDown(); // (fg: the window that was in front when she climbed up)
 }
 
 // ---------- mischief: small, harmless pranks every few minutes ----------

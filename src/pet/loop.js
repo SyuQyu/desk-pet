@@ -31,7 +31,7 @@ function busyMoving() {
   if (S.mode === 'walk' || S.mode === 'wave' || S.mode === 'listen') return true;
   if (S.speaking || S.talking || S.busy || dragging || S.dragging || S.hanging || roamBusy) return true;
   if (S.oneShot || hopT > 0 || blinkT > 0) return true;
-  if (glitching() || propsMoving() || now() < S.actMoving || Math.abs(S.lie - S.lieTo) > 0.01) return true;
+  if (glitching() || propsMoving() || now() < S.actMoving || Math.abs(S.lie - S.lieTo) > 0.01 || Math.abs(S.peekK - S.peekOut) > 0.01) return true;
   if (rig?.moving ? rig.moving() : S.emotion !== 'neutral') return true;
   // Still turning: toward where she walks, or her head toward the cursor.
   if (Math.abs(S.facing - (S.mode === 'walk' ? walkDir : 0)) > 0.02) return true;
@@ -90,6 +90,7 @@ function tick() {
   root.scale.setScalar(lerp(root.scale.x, S.rootScale, Math.min(1, dt * 5)));
   S.lie = lerp(S.lie, S.lieTo, Math.min(1, dt * 3.2));
   if (Math.abs(S.lie - S.lieTo) < 0.004) S.lie = S.lieTo;
+  S.peekK = lerp(S.peekK, S.peekOut, Math.min(1, dt * (S.peekOut ? 4 : 9))); // ducks back fast, leans out slowly
   root.rotation.z = S.flip ? Math.PI : 0;
 
   // Look at the cursor (not while walking, sleeping or lying down), or at what an activity looks at.

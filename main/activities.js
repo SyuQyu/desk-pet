@@ -76,9 +76,11 @@ ipcMain.handle('peek-start', async (_e, where) => {
   const d = screen.getDisplayMatching(b), db = d.bounds, wa = d.workArea;
   let x, y, clip, lean, target = null;
   if (where === 'left' || where === 'right') {
-    const OFF = 48; // her centre line this far past the edge
+    const OFF = 50; // her centre line this far past the edge: her body is hidden, she bends out to look
     x = where === 'right' ? db.x + db.width + OFF - W / 2 : db.x - OFF - W / 2;
-    y = wa.y + wa.height - H; // standing on the taskbar line, in the bottom corner
+    // Somewhere along the side of the screen, from the bottom corner up to about the middle.
+    const feet = wa.y + wa.height - Math.random() * Math.max(0, wa.height * 0.45);
+    y = Math.round(Math.max(wa.y + 380 - FEET, feet - FEET));
     lean = where === 'right' ? -1 : 1;
   } else if (where === 'top') {
     x = Math.max(db.x + 40 - W / 2, Math.min(db.x + db.width - 40 - W / 2, b.x));
@@ -89,7 +91,7 @@ ipcMain.handle('peek-start', async (_e, where) => {
     if (!target || !FITS.peek(target)) return null;
     const roomRight = db.x + db.width - (target.x + target.w), roomLeft = target.x - db.x;
     const side = roomRight >= 140 || roomRight >= roomLeft ? 'right' : 'left';
-    const IN = 52; // her centre line this far inside the window's edge
+    const IN = 50; // her centre line this far inside the window's edge
     x = side === 'right' ? target.x + target.w - IN - W / 2 : target.x + IN - W / 2;
     const feet = target.h < 560 ? target.y + target.h - 12 : target.y + 400;
     y = feet - FEET;

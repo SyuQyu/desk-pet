@@ -39,7 +39,7 @@ function begin(kind, secs = 0) {
   return act.token;
 }
 function resetPose() {
-  Object.assign(S, { pose: null, seatLift: 0, lieTo: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
+  Object.assign(S, { pose: null, peekDir: 0, peekOut: 0, seatLift: 0, lieTo: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
   S.actMoving = now() + 1.2;
   applyClip(null); bubbleLow(false);
   for (const p of ['tv', 'pouf', 'bed']) showProp(p, false);
@@ -131,7 +131,7 @@ async function startTv({ auto } = {}) {
       const fx = v.x + v.w + 120 < right - 40 ? v.x + v.w + 120 : v.x - 120 > left + 40 ? v.x - 120 : null;
       if (fx !== null && Math.abs(fx - me) > 40) await hopGround(fx);
     }
-    const tok = begin('tv', 150 + Math.random() * 180);
+    const tok = begin('tv', auto ? 60 + Math.random() * 90 : 150 + Math.random() * 180);
     const cx = v.x + v.w / 2 - screenX, cy = v.y + v.h / 2 - screenY;
     const dx = cx - innerWidth / 2;
     S.pose = 'perch'; S.seatLift = POUF_TOP; poufAt(0); showProp('pouf');
@@ -142,8 +142,7 @@ async function startTv({ auto } = {}) {
     if (auto && free()) setTimeout(() => { if (tok === act.token) say(line(TV_START), { ms: 3500 }); }, 900);
     return `She sat down on her pouf and is watching ${v.title ? `"${v.title}"` : 'the video'} (open on the screen) with the user, reacting now and then.`;
   }
-  if (auto) return 'Failed: no video open.';
-  begin('tv', 150 + Math.random() * 150);
+  begin('tv', auto ? 50 + Math.random() * 80 : 150 + Math.random() * 150);
   S.pose = 'perch'; S.seatLift = POUF_TOP; S.rootX = TV_SEAT.x; S.actFacing = TV_SEAT.facing;
   poufAt(TV_SEAT.x); showProp('pouf'); showProp('tv');
   S.lookAt = px(TV_LOOK);
@@ -185,10 +184,10 @@ function fallAsleep() {
   if (!QUIET && free()) say('Zzz...', { ms: 0, typewriter: false });
 }
 /** Lie down on the bed. sleep: doze off right away. auto: she went on her own (the user is away). */
-export async function startBed({ sleep, auto } = {}) {
+export async function startBed({ sleep, auto, rest } = {}) {
   if (!rig.hasClip?.('idle')) return 'Failed: this character model has no idle animation to lie down with.';
   await clearStage();
-  const tok = begin('bed', auto ? 0 : 150 + Math.random() * 150);
+  const tok = begin('bed', auto ? 0 : rest ? 40 + Math.random() * 60 : 150 + Math.random() * 150);
   S.pose = 'idle'; S.rootScale = 0.74; S.actFacing = 0.38;
   showProp('bed');
   act.data = { nap: !!sleep && !auto, auto: !!auto, dozeAt: now() + 25 + Math.random() * 35 };
@@ -225,19 +224,23 @@ function where0() {
   if (r < 0.25) return 'top';
   return screenX + innerWidth / 2 > screen.availLeft + screen.availWidth / 2 ? 'right' : 'left';
 }
+// A side peek: she stands mostly past the edge and bends her upper body out (S.peekDir, S.peekOut; the rig
+// does the bend), so only her head and a shoulder show. The mouse coming close makes her duck back behind
+// the edge; once it has gone she peeks out again. Three ducks, or the mouse on her face, and she's done.
 async function doPeek(where) {
   glitch(380, 1.1); await wait(160);
   const r = await window.pet.peekStart(where).catch(() => null);
   if (!r) return null;
-  const tok = begin('peek', 14 + Math.random() * 16);
+  const tok = begin('peek', 18 + Math.random() * 18);
   applyClip(r.clip);
   if (r.where === 'top') { S.flip = true; S.rootY = 1.68; S.pose = 'drag'; act.data.head = { x: innerWidth / 2, y: innerHeight - 70 }; }
   else {
-    S.actFacing = r.lean * 0.35;
-    setTimeout(() => { if (tok === act.token) S.lean = -r.lean * 0.42; }, 200);
-    act.data.head = { x: innerWidth / 2 + r.lean * 125, y: innerHeight - 50 - 1.3 / PX };
+    S.actFacing = r.lean * 0.3; S.peekDir = r.lean;
+    setTimeout(() => { if (tok === act.token) { S.peekOut = 1; S.lean = -r.lean * 0.1; } }, 350);
+    act.data.head = { x: innerWidth / 2 + r.lean * 70, y: innerHeight - 50 - 1.35 / PX };
+    act.data.side = true; act.data.ducks = 0;
   }
-  setEmotion(pick(['shy', 'happy']), 30);
+  setEmotion(pick(['shy', 'happy']), 40);
   act.data.where = r.where;
   return r;
 }
@@ -256,19 +259,32 @@ async function startPeek({ where, auto } = {}) {
   };
   if (auto) { const r = await go(); return r ? 'ok' : 'Failed.'; }
   go();
-  const at = { window: 'from behind the window the user is using', top: 'upside down from the top edge of the screen', left: 'from the bottom-left corner of the screen', right: 'from the bottom-right corner of the screen' };
+  const at = { window: 'from behind the window the user is using', top: 'upside down from the top edge of the screen', left: 'from behind the left edge of the screen', right: 'from behind the right edge of the screen' };
   return `She will peek out ${at[where] || 'from a corner of the screen'} right after this reply, and duck back when she's spotted.`;
 }
 async function tickPeek(t) {
-  const h = act.data.head;
-  const near = h && Math.hypot(cursor.x - h.x, cursor.y - h.y) < 90 && now() - (cursor.movedAt || 0) < 1;
-  if (near && t - act.since > 1.2) {
+  const d = act.data, h = d.head;
+  const dist = h ? Math.hypot(cursor.x - h.x, cursor.y - h.y) : 1e9, moving = now() - (cursor.movedAt || 0) < 1;
+  if (d.side && d.ducked) { // hiding: peek out again once the mouse has gone
+    if (t > d.outAt && dist > 200) {
+      if (d.ducks >= 3) { endActivity('done'); return; }
+      d.ducked = false; S.peekOut = 1; S.lean = -S.peekDir * 0.1; setEmotion(pick(['shy', 'happy']), 20); S.actMoving = now() + 0.8;
+    }
+    return;
+  }
+  if ((dist < 70 && moving) || (!d.side && dist < 90 && moving)) { // touched her face: caught
+    if (t - act.since < 1.2) return;
     await endActivity('caught');
     setEmotion('surprised', 4);
     if (Math.random() < 0.7) say(line(PEEK_LINES.caught), { ms: 3500 });
     return;
   }
-  if (t > act.until) { S.lean = 0; await wait(450); endActivity('done'); }
+  if (d.side && dist < 170 && moving) { // the mouse is coming: duck!
+    d.ducked = true; d.ducks++; d.outAt = t + 2 + Math.random() * 2.5;
+    S.peekOut = 0; S.lean = 0; setEmotion('surprised', 2); S.actMoving = now() + 0.8;
+    return;
+  }
+  if (t > act.until) { S.peekOut = 0; S.lean = 0; await wait(600); endActivity('done'); }
 }
 window.pet.onPeekLost(() => { if (act.kind === 'peek') endActivity('lost'); });
 // Anything she has to say comes out where it can be read: the bubble doesn't fit beside a peek.
@@ -316,18 +332,13 @@ export function tickActivity(t) {
   if (step) { act.busy = true; Promise.resolve(step(t)).catch((e) => console.error('[activity]', e)).finally(() => { act.busy = false; }); }
   return true;
 }
-// On her own, now and then, from the idle decisions in behavior.js. Returns true if she started something.
-let videoCheckAt = 0;
-export function maybeActivity(t) {
+// On her own (behavior.js picks one now and then). Returns true if she started it.
+export function autoActivity(kind) {
   if (S.focus.phase === 'focus' || !free()) return false;
-  const r = Math.random();
-  if (r < 0.03 && cursor.idle < 60) { startPeek({ auto: true }); return true; }
-  if (r < 0.05) { doGlitch(false, true); return false; }
-  if (cursor.idle > 20 && t > videoCheckAt && r < 0.14) { // the user has gone still: watching something?
-    videoCheckAt = t + 180;
-    startTv({ auto: true });
-    return true;
-  }
+  if (kind === 'tv') { startTv({ auto: true }); return true; }
+  if (kind === 'bed') { if (!rig.hasClip?.('idle')) return false; startBed({ rest: true }); return true; }
+  if (kind === 'peek') { startPeek({ auto: true, where: Math.random() < 0.2 ? 'window' : undefined }); return true; }
+  if (kind === 'glitch') { doGlitch(false, true); return true; }
   return false;
 }
 /** Where she goes when she dozes off because the user is away: the bed (always at night, else half the time). */

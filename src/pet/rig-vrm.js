@@ -40,6 +40,11 @@ const POUF_FIX = [
   ['leftUpperArm', 0, 0, -0.7], ['rightUpperArm', 0, 0, 0.7],
 ];
 
+// Peeking past an edge (s.peekDir, s.peekK): her upper body bends sideways out from behind it and her head
+// tilts, while her legs stay hidden. Euler z in each bone's space, for a bend toward +x (her left / screen right).
+const PEEK_SIGN = -1; // these bones' z bends the other way in the retargeted rig
+const PEEK_BEND = [['spine', 0.3], ['chest', 0.28], ['upperChest', 0.18], ['neck', 0.12], ['head', 0.32]];
+
 // Lying on the bed (s.lie, activities.js): where her feet go and how high her side rests (world units, before
 // root's scale), and the bend on top of the idle clip: knees drawn up, head resting toward the pillow.
 const LIE_X = 0.62, LIE_Y = 0.49;
@@ -231,6 +236,10 @@ export function makeVrmRig(vrm, clips = []) {
         if (bones.head && s.mode !== 'sleep') {
           const g = s.lookGain ?? 1;
           bones.head.quaternion.multiply(lookQ.setFromEuler(e.set(s.lookPitch * 0.4 * g, s.lookYaw * 0.6 * g, 0)));
+        }
+        if (s.peekK > 0.01 && s.peekDir) {
+          const k = s.peekK * s.peekDir * PEEK_SIGN * (1 + Math.sin(t * 1.3) * 0.07); // a little curious sway
+          for (const [bone, z] of PEEK_BEND) B(bone)?.quaternion.multiply(fixQ.setFromEuler(fixE.set(0, 0, z * k)));
         }
         keepHandsOffFace();
         // Dozing: head drops forward and slowly nods.
