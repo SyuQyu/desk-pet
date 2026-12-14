@@ -150,7 +150,8 @@ ipcMain.handle('walk', (_e, dx) => {
   const { workArea } = screen.getDisplayMatching(b);
   let minX = workArea.x - W * 0.25, maxX = workArea.x + workArea.width - W * 0.75;
   if (perch) { minX = Math.max(minX, perch.minX - W / 2); maxX = Math.min(maxX, perch.maxX - W / 2); }
-  const nx = Math.max(minX, Math.min(maxX, b.x + dx));
+  // Outside the limits (walking back in from past the screen edge): allowed, just never further out.
+  const nx = Math.max(Math.min(minX, b.x), Math.min(Math.max(maxX, b.x), b.x + dx));
   ui.win.setPosition(Math.round(nx), b.y);
   return nx <= minX ? -1 : nx >= maxX ? 1 : 0;
 });

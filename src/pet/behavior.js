@@ -248,6 +248,12 @@ async function mischief(t) {
 }
 
 // ---------- walking ----------
+/** Walks in from past the side of the screen (dir 1: rightward from the left edge), back into view. */
+export function walkIn(dir) {
+  walkDir = dir; walkCarry = 0;
+  if (cfg.perfLog) console.log('[walk-in] from the', dir > 0 ? 'left' : 'right', 'edge at x', screenX);
+  setMode('walk', (110 + Math.random() * 160) / WALK_SPEED + 70 / WALK_SPEED);
+}
 // The window can only move in whole pixels, so the sub-pixel remainder is carried over to the next frame
 // (and frames that pass while a move is still in flight are not lost). Without this the walk stutters.
 let walkCarry = 0;

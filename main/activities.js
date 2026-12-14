@@ -39,7 +39,8 @@ ipcMain.handle('video-window', () => videoWindow());
 // need = 'peek' | 'sit': when that one won't do (maximized, too small, no room above it), the top-most
 // visible window that will.
 const FITS = {
-  peek: (t) => !t.maximized && !t.fullscreen && t.h >= 340 && t.w >= 300,
+  // peek: she hides behind it with her head over its top edge, so it needs height below and room above
+  peek: (t) => !t.maximized && !t.fullscreen && t.h >= 300 && t.w >= 300 && t.y >= 120,
   sit: (t) => !t.maximized && !t.fullscreen && t.w >= 360 && t.y >= 380,
 };
 async function targetWindow(need) {
@@ -66,7 +67,8 @@ ipcMain.handle('target-window', (_e, need) => targetWindow(need));
 // The pet window is put partly past the edge of the screen (or behind a window's edge) and the part of her
 // that would be hidden is clipped away in the renderer. `clip` is in the pet window's own px:
 // { show: rect } keeps only that rect, { hide: rect } cuts that rect out. `lean` is where her head goes: -1 left, 1 right.
-const TOP_HIDE = 380; // peeking down from the top edge: this many px of the pet window are above the screen
+const TOP_HIDE = 380;
+const HEAD_PX = 340, SHOW_PX = 78; // her height on screen; how much of her shows over a window's top edge // peeking down from the top edge: this many px of the pet window are above the screen
 let peek = null, peekTimer = null;
 function stopPeekFollow() { clearInterval(peekTimer); peekTimer = null; }
 ipcMain.handle('peek-start', async (_e, where) => {
@@ -89,14 +91,11 @@ ipcMain.handle('peek-start', async (_e, where) => {
   } else {
     target = await targetWindow('peek');
     if (!target || !FITS.peek(target)) return null;
-    const roomRight = db.x + db.width - (target.x + target.w), roomLeft = target.x - db.x;
-    const side = roomRight >= 140 || roomRight >= roomLeft ? 'right' : 'left';
-    const IN = 50; // her centre line this far inside the window's edge
-    x = side === 'right' ? target.x + target.w - IN - W / 2 : target.x + IN - W / 2;
-    const feet = target.h < 560 ? target.y + target.h - 12 : target.y + 400;
-    y = feet - FEET;
-    lean = side === 'right' ? 1 : -1;
-    where = `window-${side}`;
+    // Standing behind it, only her head over its top edge (somewhere along the middle, clear of its buttons).
+    x = target.x + target.w * (0.25 + Math.random() * 0.45) - W / 2;
+    y = target.y - (FEET - HEAD_PX + SHOW_PX);
+    lean = 0;
+    where = 'window-top';
   }
   x = Math.round(x); y = Math.round(y);
   ui.win.setPosition(x, y);
@@ -129,8 +128,13 @@ ipcMain.handle('peek-end', (_e, stay) => {
   if (!peek) return false;
   const { home } = peek;
   peek = null;
-  if (!stay && ui.win && !ui.win.isDestroyed()) ui.win.setPosition(home.x, home.y);
-  return true;
+  if (stay || !ui.win || ui.win.isDestroyed()) return { enter: 0 };
+  // She comes back from the nearest side of the screen: placed just past it, at her usual height, to walk in.
+  const b = ui.win.getBounds(), wa = screen.getDisplayMatching(b).workArea;
+  const mid = b.x + W / 2, fromLeft = mid - wa.x < wa.x + wa.width - mid;
+  const x = fromLeft ? wa.x - 70 - W / 2 : wa.x + wa.width + 70 - W / 2;
+  ui.win.setPosition(Math.round(x), home.y);
+  return { enter: fromLeft ? 1 : -1 };
 });
 
 // ---------- the pet_activity tool (actions.js) ----------

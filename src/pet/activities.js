@@ -15,7 +15,7 @@ import { say, bubbleEl, onSay } from './bubble.js';
 import { glitch, setClip } from './glitch.js';
 import { showProp, poufAt, flickTv, TV_SEAT, TV_LOOK, POUF_TOP, BED_TOP } from './props.js';
 import { cursor } from './pointer.js';
-import { roamUp, roamDown, isPerched, hopGround } from './behavior.js';
+import { roamUp, roamDown, isPerched, hopGround, walkIn } from './behavior.js';
 import { closeChat, asking } from './chat.js';
 import { QUIET } from './listen.js';
 
@@ -80,8 +80,10 @@ export async function endActivity(why = 'done') {
     S.peekOut = 0; S.slideTo = 1; // creeps back behind the edge
     await wait(700);
     root.visible = false;
-    resetPose(); await window.pet.peekEnd(false);
-    root.scale.setScalar(0.3); root.visible = true; // and pops back in at home
+    resetPose();
+    const back = await window.pet.peekEnd(false).catch(() => null);
+    root.visible = true;
+    if (back?.enter) walkIn(back.enter); // and walks back in from the nearest side of the screen
     return;
   }
   if (kind === 'bed') {
@@ -248,11 +250,13 @@ async function doPeek(where) {
   applyClip(r.clip);
   // ...and creeps out from behind the edge: starts hidden past it, slides into place.
   if (r.where === 'top') Object.assign(S, { slideX: 0, slideY: 260 * PX });
+  else if (r.where === 'window-top') Object.assign(S, { slideX: 0, slideY: -150 * PX }); // rises from behind the window
   else Object.assign(S, { slideX: -r.lean * 230 * PX, slideY: 0 });
   S.slide = S.slideTo = 1;
   root.visible = true;
   setTimeout(() => { if (tok === act.token) S.slideTo = 0; }, 60);
   if (r.where === 'top') { S.flip = true; S.rootY = 1.68; S.pose = 'drag'; act.data.head = { x: innerWidth / 2, y: innerHeight - 70 }; }
+  else if (r.where === 'window-top') { act.data.head = { x: innerWidth / 2, y: innerHeight - 50 - 1.45 / PX }; act.data.rise = true; act.data.ducks = 0; }
   else {
     S.actFacing = r.lean * 0.3; S.peekDir = r.lean;
     setTimeout(() => { if (tok === act.token) { S.peekOut = 1; S.lean = -r.lean * 0.1; } }, 800);
@@ -269,7 +273,7 @@ async function startPeek({ where, auto } = {}) {
   where = where === 'window' || where === 'top' || where === 'left' || where === 'right' ? where : null;
   if (where === 'window') {
     const f = await window.pet.targetWindow('peek').catch(() => null);
-    if (!f || f.maximized || f.fullscreen || f.h < 340 || f.w < 300) return 'Failed: there is no window she can hide behind (it needs a window that is not maximized, at least 340 px tall).';
+    if (!f || f.maximized || f.fullscreen || f.h < 300 || f.w < 300 || f.y < 120) return 'Failed: there is no window she can hide behind (it needs a window that is not maximized, at least 300 px tall, with room above it).';
   }
   const go = async () => {
     if (!auto) await whenFree();
@@ -278,29 +282,31 @@ async function startPeek({ where, auto } = {}) {
   };
   if (auto) { const r = await go(); return r ? 'ok' : 'Failed.'; }
   go();
-  const at = { window: 'from behind the window the user is using', top: 'upside down from the top edge of the screen', left: 'from behind the left edge of the screen', right: 'from behind the right edge of the screen' };
+  const at = { window: 'over the top edge of the window the user is using (hiding behind it)', top: 'upside down from the top edge of the screen', left: 'from behind the left edge of the screen', right: 'from behind the right edge of the screen' };
   return `She will peek out ${at[where] || 'from a corner of the screen'} right after this reply, and duck back when she's spotted.`;
 }
 async function tickPeek(t) {
   const d = act.data, h = d.head;
   const dist = h ? Math.hypot(cursor.x - h.x, cursor.y - h.y) : 1e9, moving = now() - (cursor.movedAt || 0) < 1;
-  if (d.side && d.ducked) { // hiding: peek out again once the mouse has gone
+  if ((d.side || d.rise) && d.ducked) { // hiding: peek out again once the mouse has gone
     if (t > d.outAt && dist > 200) {
       if (d.ducks >= 3) { endActivity('done'); return; }
-      d.ducked = false; S.peekOut = 1; S.lean = -S.peekDir * 0.1; setEmotion(pick(['shy', 'happy']), 20); S.actMoving = now() + 0.8;
+      d.ducked = false; setEmotion(pick(['shy', 'happy']), 20); S.actMoving = now() + 0.8;
+      if (d.rise) S.slideTo = 0; else { S.peekOut = 1; S.lean = -S.peekDir * 0.1; }
     }
     return;
   }
-  if ((dist < 70 && moving) || (!d.side && dist < 90 && moving)) { // touched her face: caught
+  if ((dist < 70 && moving) || (!d.side && !d.rise && dist < 90 && moving)) { // touched her face: caught
     if (t - act.since < 1.2) return;
     await endActivity('caught');
     setEmotion('surprised', 4);
     if (Math.random() < 0.7) say(line(PEEK_LINES.caught), { ms: 3500 });
     return;
   }
-  if (d.side && dist < 170 && moving) { // the mouse is coming: duck!
+  if ((d.side || d.rise) && dist < 170 && moving) { // the mouse is coming: duck!
     d.ducked = true; d.ducks++; d.outAt = t + 2 + Math.random() * 2.5;
-    S.peekOut = 0; S.lean = 0; setEmotion('surprised', 2); S.actMoving = now() + 0.8;
+    if (d.rise) S.slideTo = 1; else { S.peekOut = 0; S.lean = 0; }
+    setEmotion('surprised', 2); S.actMoving = now() + 0.8;
     return;
   }
   if (t > act.until) { S.peekOut = 0; S.lean = 0; await wait(600); endActivity('done'); }
