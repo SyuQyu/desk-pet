@@ -55,7 +55,11 @@ const KEY_NAMES = [
 // Which keys are set (never the values).
 const keyFlags = () => Object.fromEntries(KEY_NAMES.map((k) => [k, !!process.env[k]]));
 // Writes KEY=value lines into .env, keeping every other line as it was.
+// Listeners told which keys were just saved (main/relay-client.js copies them to the server).
+const keyListeners = [];
+const onKeysSaved = (fn) => keyListeners.push(fn);
 function writeEnvKeys(keys) {
+  const saved = {};
   const lines = fs.existsSync(ENV_FILE) ? fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/) : [];
   for (const [k, v] of Object.entries(keys)) {
     if (!KEY_NAMES.includes(k) || typeof v !== 'string' || !v.trim()) continue;
@@ -63,8 +67,10 @@ function writeEnvKeys(keys) {
     const i = lines.findIndex((l) => l.startsWith(`${k}=`));
     if (i >= 0) lines[i] = `${k}=${val}`; else lines.push(`${k}=${val}`);
     process.env[k] = val;
+    saved[k] = val;
   }
   fs.writeFileSync(ENV_FILE, lines.join('\n').replace(/\n*$/, '\n'));
+  if (Object.keys(saved).length) for (const fn of keyListeners) { try { fn(saved); } catch {} }
 }
 
 // ---------- open windows ----------
@@ -77,6 +83,6 @@ function toSettings(channel, payload) { if (ui.settingsWin && !ui.settingsWin.is
 module.exports = {
   SELFTEST, APP_DIR, USER_DIR, CONFIG_FILE, MODELS_DIR, ANIM_DIR, ENV_FILE, KEY_NAMES,
   config, active, modelsDir, W, H, FEET, HOTKEY, VOICE_HOTKEY, CLIP_HOTKEY,
-  saveConfigKey, applyAutoStart, keyFlags, writeEnvKeys,
+  saveConfigKey, applyAutoStart, keyFlags, writeEnvKeys, onKeysSaved,
   ui, petAlive, showPet, toSettings,
 };

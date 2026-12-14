@@ -8,7 +8,11 @@ const { powerMonitor } = require('electron');
 const path = require('path');
 const actions = require('../actions');
 const focus = require('../focus');
-const { USER_DIR, ui } = require('./context');
+const { USER_DIR, ui, onKeysSaved } = require('./context');
+// Keys saved in Settings go to the server too (her brain runs there). Held until the relay is up.
+let pendingKeys = null;
+const pushKeys = () => { if (pendingKeys && send({ type: 'keys', keys: pendingKeys })) { console.log('[relay] keys sent to the server:', Object.keys(pendingKeys).join(', ')); pendingKeys = null; } };
+onKeysSaved((keys) => { pendingKeys = { ...(pendingKeys || {}), ...keys }; pushKeys(); });
 const { actionCtx, petRemind } = require('./chat');
 
 let ws = null, retryMs = 5000, timer = null, stopped = false, sync = null;
@@ -42,7 +46,7 @@ function connect(url, token, ca) {
     headers: { authorization: `Bearer ${token}`, 'x-pc-name': os.hostname() },
     handshakeTimeout: 15000,
   });
-  sock.on('open', () => { retryMs = 5000; state.status = 'connected'; state.error = null; console.log('[relay] connected to the server'); sync?.connected(); });
+  sock.on('open', () => { retryMs = 5000; state.status = 'connected'; state.error = null; console.log('[relay] connected to the server'); sync?.connected(); pushKeys(); });
   sock.on('message', (data) => handle(sock, data).catch((err) => console.error('[relay]', err.message)));
   sock.on('error', (err) => { state.error = err.message; });
   sock.on('close', (code) => {
@@ -109,6 +113,7 @@ async function handle(sock, data) {
     status() {},
     focus: actionCtx.focus,
     voiceControl: actionCtx.voiceControl,
+    petActivity: actionCtx.petActivity,
     sendImage: async (buf) => { image = buf.toString('base64'); },
   };
   if (m.via !== 'pc') note(`Dari Discord: ${m.name.replace(/_/g, ' ')}`);

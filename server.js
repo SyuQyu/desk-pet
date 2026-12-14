@@ -33,7 +33,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(0, 19), ...a);
 // Tools that run here. PC things go to the Desk Pet app on the PC through the relay when it is connected.
 const SERVER_TOOLS = new Set(['set_timer', 'whatsapp_unread', 'whatsapp_send', 'whatsapp_delete', 'daily_briefing',
   'get_ai_cost', 'calendar_upcoming', 'gmail_unread_summary']);
-const PC_TOOLS = new Set([...discord.PC_TOOLS, 'look_at_screen', 'pc_screenshot', 'focus_mode', 'habits_summary', 'voice_control']
+const PC_TOOLS = new Set([...discord.PC_TOOLS, 'look_at_screen', 'pc_screenshot', 'focus_mode', 'habits_summary', 'voice_control', 'pet_activity']
   .filter((n) => !/^spotify_/.test(n))); // Spotify works from here (Web API), music still plays on the PC
 // Everything that isn't a PC thing runs here (memory, timers, WhatsApp, calendar, mail, TikTok, Spotify...).
 const serverOk = (name) => SERVER_TOOLS.has(name) || !PC_TOOLS.has(name);
@@ -92,6 +92,23 @@ relay.on('chat', async (m) => {
     reply = { emotion: 'sad', text: err.name === 'AbortError' ? '' : `Error: ${err.message}`, error: true };
   } finally { pcChats.delete(id); }
   relay.send({ type: 'chat-done', id, reply });
+});
+// API keys saved in the PC's Settings: written to the server's .env and used at once.
+const SYNC_KEYS = ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'FISH_API_KEY', 'MONID_API_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SPOTIFY_CLIENT_ID', 'DISCORD_BOT_TOKEN'];
+relay.on('keys', (m) => {
+  const keys = Object.entries(m.keys || {}).filter(([k, v]) => SYNC_KEYS.includes(k) && typeof v === 'string' && v.trim() && v.length < 500);
+  if (!keys.length) return;
+  const file = path.join(DIR, '.env');
+  const lines = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split(/\r?\n/) : [];
+  for (const [k, v] of keys) {
+    const val = v.trim().replace(/[\r\n]/g, '');
+    const i = lines.findIndex((l) => l.startsWith(`${k}=`));
+    if (i >= 0) lines[i] = `${k}=${val}`; else lines.push(`${k}=${val}`);
+    process.env[k] = val;
+  }
+  fs.writeFileSync(file, lines.join('\n').replace(/\n*$/, '\n'), { mode: 0o600 });
+  log('[keys] from the PC:', keys.map(([k]) => k).join(', '));
+  if (keys.some(([k]) => k === 'DISCORD_BOT_TOKEN')) log('[keys] new Discord token: used after the next restart');
 });
 relay.on('chat-cancel', (m) => pcChats.get(m.id)?.abort());
 relay.on('dm', (m) => discord.dm(`⏰ ${String(m.text || '').slice(0, 1500)}`).catch(() => {})); // PC timer, user away
