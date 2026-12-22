@@ -53,7 +53,7 @@ function connect(url, token, ca) {
     headers: { authorization: `Bearer ${token}`, 'x-pc-name': os.hostname() },
     handshakeTimeout: 15000,
   });
-  sock.on('open', () => { retryMs = 5000; state.status = 'connected'; state.error = null; console.log('[relay] connected to the server'); sync?.connected(); pushKeys(); pushGoogle(); });
+  sock.on('open', () => { retryMs = 5000; state.status = 'connected'; state.error = null; console.log('[relay] connected to the server'); sync?.connected(); pushKeys(); pushGoogle(); setTimeout(() => require('./meeting').resume(), 3000); });
   sock.on('message', (data) => handle(sock, data).catch((err) => console.error('[relay]', err.message)));
   sock.on('error', (err) => { state.error = err.message; });
   sock.on('close', (code) => {
@@ -83,6 +83,7 @@ async function handle(sock, data) {
   }
   // The server has no Google login (its own ran out): it gets the one made here, if there is one.
   if (m.type === 'google-need') { googlePending = true; pushGoogle(); return; }
+  if (m.type === 'meeting-done') { require('./meeting').remove(m.id); return; } // the minutes are written: nothing of it stays here
   // The server's nightly database backup: kept in data/backups, the newest 7.
   if (m.type === 'backup' && /^hana-\d{4}-\d{2}-\d{2}\.db$/.test(String(m.name || '')) && m.data) {
     const dir = path.join(USER_DIR, 'data', 'backups');
@@ -126,6 +127,7 @@ async function handle(sock, data) {
     focus: actionCtx.focus,
     voiceControl: actionCtx.voiceControl,
     petActivity: actionCtx.petActivity,
+    meeting: actionCtx.meeting,
     sendImage: async (buf) => { image = buf.toString('base64'); },
   };
   if (m.via !== 'pc') note(`Dari Discord: ${m.name.replace(/_/g, ' ')}`);
@@ -159,4 +161,7 @@ const configured = () => !!(process.env.DESKPET_RELAY_URL && process.env.DESKPET
 
 function stop() { stopped = true; clearTimeout(timer); try { ws?.close(); } catch {} ws = null; state.status = 'off'; }
 
-module.exports = { shareGoogle, start, stop, awayDm, configured, chat, connected: isOpen, getState: () => ({ ...state }) };
+// The words of a recorded meeting: the server writes the minutes. False when it isn't connected (sent again later).
+const sendMeeting = (m) => send({ type: 'meeting', meeting: m });
+
+module.exports = { sendMeeting, shareGoogle, start, stop, awayDm, configured, chat, connected: isOpen, getState: () => ({ ...state }) };

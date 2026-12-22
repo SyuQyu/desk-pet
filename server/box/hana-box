@@ -12,12 +12,13 @@ esac
 SECS="${2:-60}"; [[ "$SECS" =~ ^[0-9]+$ ]] && (( SECS <= 300 )) || SECS=60
 name="hanabox-$$-$RANDOM"
 install -d -o 1000 -g 1000 -m 755 /srv/hana-box/work
+install -d -o deskpet -g deskpet -m 755 /srv/hana-box/inbox
 # The time limit is enforced inside the box (exit 124); the outer one is only a backstop.
 head -c 200000 | timeout --kill-after=5 "$((SECS + 20))" docker run --rm -i --name "$name" \
   --network hanabox --memory 512m --memory-swap 512m --cpus 1 --pids-limit 128 \
   --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 \
   --read-only --tmpfs /tmp:size=128m,exec --tmpfs /home/box:size=256m,uid=1000,gid=1000,exec \
-  -v /srv/hana-box/work:/work -w /work -e HOME=/home/box \
+  -v /srv/hana-box/work:/work -v /srv/hana-box/inbox:/work/inbox:ro -w /work -e HOME=/home/box \
   hana-box timeout --kill-after=3 "$SECS" "${cmd[@]}"
 rc=$?
 docker rm -f "$name" >/dev/null 2>&1

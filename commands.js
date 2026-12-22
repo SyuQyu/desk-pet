@@ -99,7 +99,7 @@ function undoFor(name, a, out) {
 
 // ---------- standing permissions ----------
 // Never skipped, whatever the user said: these send, delete, spend, run code or turn the PC off.
-const NEVER_TRUST = /send|delete|power|run_code|long_task|email_|calendar_change|box_file|lock_pc|forget|gmail|reply|discord/;
+const NEVER_TRUST = /send|delete|power|run_code|long_task|email_|calendar_change|box_file|lock_pc|forget|gmail|reply|discord|meeting_record/;
 const trusted = (name) => trust.includes(name) && !NEVER_TRUST.test(name);
 
 // ---------- tools ----------

@@ -328,12 +328,14 @@ async function gmailUnread(max = 6) {
 }
 
 // Mail about something (meeting preparation, reports.js): the same privacy rules as the unread mail.
-async function mailAbout(q, max = 4) {
+const mailAbout = async (q, max = 4) => (await mailSearch(q, max)).items;
+// The same with dates, and how many private-looking ones were left out (lookup.js).
+async function mailSearch(q, max = 8) {
   const ids = (await api(`${GMAIL}/messages?${new URLSearchParams({ q, maxResults: String(max * 2) })}`)).messages || [];
   const msgs = await Promise.all(ids.map((m) => api(`${GMAIL}/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To&metadataHeaders=List-Id`)));
-  return msgs.map((m) => ({ from: header(m, 'from'), subject: header(m, 'subject'), snippet: m.snippet || '', extra: `${header(m, 'to')} ${header(m, 'list-id')}` }))
-    .filter((m) => !isPrivate(m.from, m.subject, m.snippet, m.extra)).slice(0, max)
-    .map((m) => ({ from: senderName(m.from), subject: mask(m.subject), snippet: mask(m.snippet).slice(0, 220) }));
+  const all = msgs.map((m) => ({ from: header(m, 'from'), subject: header(m, 'subject'), snippet: m.snippet || '', at: Number(m.internalDate) || 0, extra: `${header(m, 'to')} ${header(m, 'list-id')}` }));
+  const open = all.filter((m) => !isPrivate(m.from, m.subject, m.snippet, m.extra));
+  return { hidden: all.length - open.length, items: open.slice(0, max).map((m) => ({ from: senderName(m.from), subject: mask(m.subject), snippet: mask(m.snippet).slice(0, 220), at: m.at })) };
 }
 
 async function gmailUnreadSummary() {
@@ -396,6 +398,6 @@ async function briefingSection() {
 
 module.exports = {
   init, configure, isPrivate, setFilter, mine, getState, isConnected, connect, disconnect, exportToken, adopt,
-  api, granted, mailAbout, calendarUpcoming, gmailUnreadSummary, gmailUnread, events, range,
+  api, granted, mailAbout, mailSearch, calendarUpcoming, gmailUnreadSummary, gmailUnread, events, range,
   startReminders, stopReminders, briefingSection,
 };

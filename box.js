@@ -8,14 +8,15 @@ const path = require('path');
 
 const HELPER = '/usr/local/bin/hana-box';
 const WORK = '/srv/hana-box/work';
+const INBOX = '/srv/hana-box/inbox'; // what the user sent; scripts see it read-only as /work/inbox
 const LIMIT = 20000; // bytes of output kept from each stream
 const available = () => process.platform === 'linux' && fs.existsSync(HELPER);
 
-function run(language, code, { seconds = 60 } = {}) {
+function run(language, code, { seconds = 60, limit = LIMIT } = {}) {
   return new Promise((resolve) => {
     const p = spawn('sudo', ['-n', HELPER, language, String(seconds)], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = '';
-    const keep = (s, d) => (s.length > LIMIT ? s : (s + d).slice(0, LIMIT + 1));
+    const keep = (s, d) => (s.length > limit ? s : (s + d).slice(0, limit + 1));
     p.stdout.on('data', (d) => { out = keep(out, d.toString()); });
     p.stderr.on('data', (d) => { err = keep(err, d.toString()); });
     p.on('error', (e) => resolve({ code: -1, stdout: '', stderr: e.message }));
@@ -33,4 +34,20 @@ function file(rel) {
   return { full, name: path.basename(full), size: fs.statSync(full).size };
 }
 
-module.exports = { available, run, file, WORK };
+// Puts a file of the user where her scripts can read it. Returns its path in the box, or null when there is no box.
+// The folder is outside /work, so nothing a script leaves behind can lead this write somewhere else.
+const KEEP_DAYS = 14;
+function put(name, buffer, dir = INBOX) {
+  if (!fs.existsSync(dir)) return null;
+  for (const d of fs.readdirSync(dir)) {
+    const p = path.join(dir, d);
+    try { if (Date.now() - fs.statSync(p).mtimeMs > KEEP_DAYS * 86400000) fs.rmSync(p, { recursive: true, force: true }); } catch {}
+  }
+  const id = Math.random().toString(36).slice(2, 8);
+  const safe = path.basename(String(name || 'file').replace(/\\/g, '/')).replace(/[^\p{L}\p{N} ._()-]/gu, '_').replace(/^\.+/, '').slice(-80) || 'file';
+  fs.mkdirSync(path.join(dir, id), { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, id, safe), buffer, { mode: 0o644 });
+  return `/work/inbox/${id}/${safe}`;
+}
+
+module.exports = { available, run, file, put, WORK, INBOX };

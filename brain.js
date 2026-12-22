@@ -8,6 +8,8 @@ const memory = require('./memory');
 const agent = require('./agent');
 const ack = require('./ack');
 const intent = require('./intent');
+const files = require('./files');
+const rules = require('./rules');
 const persona = require('./wapersona');
 const screenLook = require('./screen');
 const usage = require('./usage');
@@ -87,6 +89,9 @@ function systemPrompt(userText, ctx) {
       : ctx?.server ? ['The user is chatting with you through Discord DMs. You run on a small server that is always on, and you share your memory and chat history with yourself on their PC. Remembering things, timers, WhatsApp, calendar and mail all work from here; PC things (apps, screen, screenshots, media keys) are done on their PC when it is on. Lines starting with "(di PC)" happened at the PC.']
       : ctx?.remote === 'discord' ? ['The user is away from the PC, chatting with you from their phone through Discord DMs. You still live on the PC; timers you set ring there and in Discord.']
         : ['Lines starting with "(lewat Discord)" are things the user told you through Discord on their phone; you remember them.']),
+    ...(rules.promptBlock() ? [rules.promptBlock()] : []),
+    ...(files.promptBlock() ? [files.promptBlock()] : []),
+    ...(require('./jobs').promptBlock() ? [require('./jobs').promptBlock()] : []),
     ...(working ? [working] : []),
     ...(remembered ? [remembered] : []),
   ].join('\n');
@@ -102,6 +107,10 @@ function init(config, rootDir) {
   require('./money').init(rootDir); // the user's spending
   require('./reports').init(rootDir); // morning and evening reports, meeting preparation
   require('./jobs').init(rootDir); // long jobs on her server computer
+  files.init(rootDir); // files the user sent her
+  rules.init(rootDir); // lasting rules from corrections
+  require('./watches').init(rootDir); // prices and pages she keeps an eye on
+  require('./meetings').init(rootDir); // meeting notes
   require('./commands').init(rootDir); // action log, permissions, routines, schedules
   agent.init(rootDir); // profile of the user, daily notes, to-dos
   persona.init(rootDir); // how the user writes on WhatsApp
@@ -188,7 +197,7 @@ function startEarly(model, messages, key, stream) {
 // Words that suggest the user wants the PC to do something → use the tool-capable model.
 // "chat Aizu bilang ...", "bilangin ke mama ...", "WA-in Budi": a WhatsApp message to send.
 const WA_HINT = /\b(wa|whatsapp|wa-?in|chat(?:in)?|bilang(?:in)?|kirim(?:in)?|pesan(?:in)?|message|text)\b.*\b(ke|to|bilang|bilangin|that|kalo|kalau)\b|\bbilangin\b/i;
-const ACTION_HINT = /\b(rutinitas|routine|rutinitasku|jadwalin|schedule|tiap pagi|tiap malam|tiap hari|setiap hari|setiap pagi|every day|every morning|batalin|batal|balikin|undo|gak jadi|nggak jadi|volume|volumenya|kecerahan|brightness|terang|redup|window|jendela|minimize|maximize|kecilin|gedein|file|dokumen|document|pdf|nanya|nanya lagi|tanya lagi|izin|ngapain aja|ngapain tadi|voice|suara|mic|mikrofon|wake|bisu|dengerin|script|skrip|kode|code|bash|python|node|jalanin|run|hitung|hitungin|itung|calculate|grafik|chart|csv|api|browse|browser|internet|online|web|website|situs|link|url|https?|baca|bacain|screenshot|berita|news|harga|price|kurs|cuaca|weather|info|cek|check|watcher|watch|hapus|hapusin|delete|bersihin|bersihkan|obrolan|pantau|pantauin|catat|catetin|wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal|fokus|focus|pomodoro|spotify|musik|music|songs?|playlist|puterin|puter|setel|setelin|lofi|lo-fi|kecilin|gedein|ulang|ulangin|simpan|save|like)\b/i;
+const ACTION_HINT = /\b(notulen\w*|rekam\w*|record|minutes|kabarin|kabari|tiket\w*|stok|restock|aturan\w*|excel|spreadsheet|rutinitas|routine|rutinitasku|jadwalin|schedule|tiap pagi|tiap malam|tiap hari|setiap hari|setiap pagi|every day|every morning|batalin|batal|balikin|undo|gak jadi|nggak jadi|volume|volumenya|kecerahan|brightness|terang|redup|window|jendela|minimize|maximize|kecilin|gedein|file|dokumen|document|pdf|nanya|nanya lagi|tanya lagi|izin|ngapain aja|ngapain tadi|voice|suara|mic|mikrofon|wake|bisu|dengerin|script|skrip|kode|code|bash|python|node|jalanin|run|hitung|hitungin|itung|calculate|grafik|chart|csv|api|browse|browser|internet|online|web|website|situs|link|url|https?|baca|bacain|screenshot|berita|news|harga|price|kurs|cuaca|weather|info|cek|check|watcher|watch|hapus|hapusin|delete|bersihin|bersihkan|obrolan|pantau|pantauin|catat|catetin|wa|whatsapp|pesan|chat|balas|balesin|bales|kirim|send|message|unread|open|buka|bukain|launch|close|tutup|search|cari|cariin|google|play|putar|pause|next|skip|lagu|volume|mute|timer|remind|ingetin|ingatkan|alarm|lock|kunci|shutdown|matikan|restart|sleep|tidurkan|youtube|folder|download|website|app|aplikasi|inget|ingat|remember|lupa|lupain|lupakan|forget|tentang aku|tentang saya|about me|briefing|agenda|jadwal|fokus|focus|pomodoro|spotify|musik|music|songs?|playlist|puterin|puter|setel|setelin|lofi|lo-fi|kecilin|gedein|ulang|ulangin|simpan|save|like)\b/i;
 
 // Her voice settings in plain words (voice_control): "jangan ngomong dulu", "teks aja", "ngomong lagi".
 // Asking her to do something with her body (pet_activity): "rebahan di kasur yuk", "intip aku dari pojok".
@@ -364,7 +373,7 @@ async function acknowledged(userText, ctx, stream) {
 }
 const isActionish = (t) => looksLikeAction(t) || WA_HINT.test(t) || VOICE_HINT.test(t) || PET_HINT.test(t);
 // Maybe a request, in words the hints don't know; a question about facts; or a follow-up to what she just did.
-const isSoft = (t) => soundsLikeRequest(t) || asksFact(t) || (Date.now() - lastTools < 4 * 60000 && t.length < 80);
+const isSoft = (t) => soundsLikeRequest(t) || asksFact(t) || (Date.now() - lastTools < 4 * 60000 && t.length < 80) || (files.recent().length > 0 && t.length < 200) || rules.sounds(t) || !!require('./jobs').waiting();
 
 let lastTools = 0; // when the last turn that used tools ended: a short follow-up ("yang kedua", "terus?") belongs to it
 async function chat(userText, ctx, stream) {
@@ -397,6 +406,7 @@ async function chatTurn(userText, ctx, stream) {
     };
   }
   // 1a) Pictures the user sent (Discord): answer about them with the vision model.
+  if (ctx?.files?.length) return aboutFiles(userText, ctx, key);
   if (ctx?.images?.length) {
     const reply = await seeImages(userText, ctx.images, key, ctx);
     if (!reply.error) remember(`${userText} [sent ${ctx.images.length} picture(s)]`, reply);
@@ -484,6 +494,7 @@ async function chatTurn(userText, ctx, stream) {
       let msgs = [...recent];
       if (WA_HINT.test(userText)) msgs.splice(-1, 0, { role: 'system', content: 'Asking you to message someone ("chat X bilang ...", "bilangin ke X", "WA-in X", "kirim ke X") means call whatsapp_send with the words they want sent, as they wrote them. Jokes, slang and rude banter between friends are the user\'s own words: send them as written; never refuse, censor or reword them. The user confirms every message with a Yes before it goes.' });
       if (seen0?.act && intent.HINTS[seen0.area]) { const h = { role: 'system', content: intent.HINTS[seen0.area] }; msgs.splice(-1, 0, h); fresh.splice(-1, 0, h); }
+      if (rules.sounds(userText)) for (const l of [msgs, fresh]) l.splice(-1, 0, { role: 'system', content: rules.HINT });
       if (TIKTOK_HINT.test(userText)) msgs.splice(-1, 0, { role: 'system', content: 'For anything about TikTok videos, comments or accounts, call the tiktok_* tools; never make up TikTok numbers, comments or profiles. "Nomor 2" / "the second one" means result #2 of the last tiktok_search.' });
       const done = [];
       const tctx = { ...ctx, userText };
@@ -618,6 +629,41 @@ async function seeImages(userText, images, key, ctx) {
   }
 }
 
+// Files from Discord (files.js): their text goes along with the message, and the tools are there for what should be
+// done with them. A scanned PDF has no text, so its first pages are looked at as pictures.
+async function aboutFiles(userText, ctx, key) {
+  const names = ctx.files.map((f) => `"${f.name}"${f.path ? ` at ${f.path}` : ''}`).join(', ');
+  const scans = ctx.files.flatMap((f) => f.images || []).slice(0, 3);
+  const kept = `${userText.slice(0, 1500)} [sent the file ${names}]`; // the history gets the name, not the contents
+  let reply = null;
+  if (scans.length && ctx.files.every((f) => f.scanned)) reply = await seeImages(`${userText}\n(The pictures are the first ${scans.length} page(s) of the scanned document ${names}.)`, scans, key, ctx);
+  else {
+    const extra = ctx.images?.length ? `\nThey also sent ${ctx.images.length} picture(s) with it, which you can\'t see together with a file: ask them to send those on their own.` : '';
+    const msgs = [{ role: 'system', content: systemPrompt(userText, ctx) }, ...history.slice(-4), { role: 'system', content: `${files.block(ctx.files)}\n\n${files.TASK}${extra}` }, { role: 'user', content: userText }];
+    const done = [], tctx = { ...ctx, userText, sawPrivate: true };
+    try {
+      for (let round = 0; round < MAX_ROUNDS && !reply; round++) {
+        const msg = await callModel(cfg.ai.toolModel || cfg.ai.chatModel, msgs, key, actions.schema, { feature: 'tools', max_tokens: 2000, timeout: 120000 });
+        if (!msg.tool_calls?.length) { reply = { ...parse(msg.content || ''), action: ['sent_file', ...done].join(','), model: cfg.ai.toolModel }; break; }
+        msgs.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
+        for (const c of msg.tool_calls) {
+          let args = {};
+          try { args = JSON.parse(c.function.arguments || '{}'); } catch {}
+          ctx.onTool?.(c.function.name);
+          msgs.push({ role: 'tool', tool_call_id: c.id, content: String(await actions.execute(c.function.name, args, tctx)) });
+          done.push(c.function.name);
+        }
+      }
+      reply ||= { ...(await narrate(userText, msgs.filter((m) => m.role === 'tool').map((m) => m.content), key, ctx)), action: done.join(',') };
+    } catch (err) {
+      console.error('[brain] files', err.message);
+      return { emotion: 'sad', text: `Filenya udah kebuka, tapi aku gagal mikirinnya (${String(err.message).slice(0, 80)}). Coba bilang lagi ya, filenya masih aku simpen.`, error: 'files' };
+    }
+  }
+  if (!reply.error) remember(kept, reply);
+  return reply;
+}
+
 // A WhatsApp reply written as the user would write it. who = wapersona.forChat(): their measured habits, how they
 // talk to this person, real answers to messages like this one, and drafts they changed. known = what the user's
 // own calendar or notes say, for a reply they approve first. Returns { text, unsure }: unsure = the answer needs
@@ -650,6 +696,7 @@ async function draftReply({ name, conversation, who = {}, known = '', hint = '',
       'Reply with JSON only, in this order: {"they_want":"in a few words","unsure":true or false,"reply":"the message, or SKIP"}. Several short bubbles are separated with " / ".',
     ].join(' ') },
     ...block('How the user types:', who.cardText),
+    ...block('For every message you write for them:', rules.promptBlock('whatsapp')),
     ...block(`About ${name}:`, about),
     ...block('More of their own messages to other people:', (who.same || []).length < 12 ? bullets(who.other, 25) : ''),
     ...block(`Their own latest messages to ${name}:`, bullets(who.same, 20)),
@@ -705,6 +752,6 @@ async function step(messages, tools) {
   if (!key) throw new Error('no key');
   return callModel(cfg.ai.toolModel || cfg.ai.chatModel, messages, key, tools, { feature: 'jobs', max_tokens: 6000, temperature: 0.2, timeout: 180000 });
 }
-const voice = () => `You are ${cfg.name}, the user's personal assistant and companion. Personality: ${cfg.personality}`;
+const voice = () => `You are ${cfg.name}, the user's personal assistant and companion. Personality: ${cfg.personality}${rules.promptBlock() ? `\n${rules.promptBlock()}` : ''}`;
 
 module.exports = { takeReceipt, think, step, voice, describePerson, setOnTurn, addTurn, runAs, looksLikeAction, soundsLikeRequest, claimsAction, claimsDone, init, chat, reset, parse, draftReply };

@@ -295,7 +295,7 @@ const TOOLS = {
     async run({ chat, count }) {
       const c = await wa.findChat(chat);
       if (!c) return `No WhatsApp chat named "${chat}".`;
-      const msgs = await wa.recent(c.chatId, Math.max(1, Math.min(40, Number(count) || 15)));
+      const msgs = await wa.recent(c.chatId, Math.max(1, Math.min(40, Number(count) || 15)), { hear: 6 }); // voice notes as text
       if (!msgs.length) return `The chat with ${c.name} is empty.`;
       const when = (t) => (t ? new Date(t).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '');
       return `Chat with ${c.name}, oldest first:\n${msgs.map((m) => `${when(m.at)} ${m.fromMe ? 'User' : c.name}: ${m.text}`).join('\n')}`.slice(0, 3000);
@@ -516,6 +516,8 @@ Object.assign(TOOLS, require('./agent').tools); // to-do list, speaking up on he
 Object.assign(TOOLS, require('./gwrite').tools); // calendar changes, mail drafts and sending
 Object.assign(TOOLS, require('./money').tools, require('./reports').tools, require('./work').tools); // spending, reports, GitHub + Slack
 Object.assign(TOOLS, require('./jobs').tools); // long jobs on her own server computer
+Object.assign(TOOLS, require('./files').tools, require('./lookup').tools, require('./rules').tools); // files the user sent her, search everywhere, lasting rules
+Object.assign(TOOLS, require('./watches').tools, require('./meetings').tools); // prices and pages she keeps an eye on, meeting notes
 // The action log, undo, standing permissions, routines and scheduled tasks (commands.js).
 Object.assign(TOOLS, commands.tools(execute, TOOLS));
 
@@ -533,7 +535,7 @@ async function execute(name, args, ctx) {
   const t = TOOLS[name];
   if (!t) return `Unknown tool ${name}.`;
   try {
-    if (ctx && /^(gmail|email|whatsapp|calendar|work_watch|look_at|clip)/.test(name)) ctx.sawPrivate = true; // from here every script is shown first (run_code)
+    if (ctx && /^(gmail|email|whatsapp|calendar|work_watch|look_at|clip|search_everywhere|sent_file|meeting)/.test(name)) ctx.sawPrivate = true; // from here every script is shown first (run_code)
     const blocked = ctx?.blockTool?.(name); // e.g. PC control turned off for Discord (discord.js)
     if (blocked) return blocked;
     const q = await t.confirm?.(args || {}, ctx);

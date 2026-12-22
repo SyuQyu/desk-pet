@@ -66,24 +66,40 @@ async function edgeTts(text, lang, v) {
   return { audio: Buffer.concat(chunks), lang, voice };
 }
 
-/** audio Buffer (webm/opus from the mic) → { text, lang } */
-async function stt(buf, mime = 'audio/webm', hint = '') {
+// Whisper goes by the file's name to know what it gets.
+const EXT = [[/wav/, 'wav'], [/ogg|opus/, 'ogg'], [/mp4|m4a|aac/, 'm4a'], [/mpeg|mp3/, 'mp3'], [/flac/, 'flac']];
+const extOf = (mime) => (EXT.find(([re]) => re.test(mime)) || [null, 'webm'])[1];
+const MAX_AUDIO = 24 * 1024 * 1024; // Groq takes 25 MB
+
+/** audio Buffer (the mic, a voice note, a meeting) → { text, lang, segments: [{ start, end, text }] } */
+async function stt(buf, mime = 'audio/webm', hint = '', { timeout = 30000 } = {}) {
   const key = process.env[cfg.stt?.keyEnv || 'GROQ_API_KEY'];
   if (!key) throw Object.assign(new Error('no-stt-key'), { code: 'no-stt-key' });
   const form = new FormData();
-  form.append('file', new Blob([buf], { type: mime }), mime.includes('wav') ? 'speech.wav' : 'speech.webm');
+  form.append('file', new Blob([buf], { type: mime }), `speech.${extOf(mime)}`);
   form.append('model', cfg.stt?.model || 'whisper-large-v3-turbo');
   form.append('response_format', 'verbose_json');
   // Bias toward the two languages we speak; Whisper detects which one.
   form.append('prompt', `${hint ? `${hint}, ` : ''}halo, hello. Bahasa Indonesia atau English.`);
   const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form,
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!res.ok) throw new Error(`STT HTTP ${res.status} ${(await res.text()).slice(0, 160)}`);
   const j = await res.json();
   const lang = /indonesian|^id$/i.test(j.language || '') ? 'id' : 'en';
-  return { text: (j.text || '').trim(), lang };
+  return { text: (j.text || '').trim(), lang, segments: j.segments || [] };
 }
 
-module.exports = { init, tts, stt, detectLang };
+// Recordings (voice notes, meetings): out of silence and noise Whisper makes up lines such as "terima kasih sudah
+// menonton"; the parts it was itself unsure about are left out.
+const MADE_UP = /^\W*(terima ?kasih (telah|sudah|banyak)? ?(menonton|menyaksikan)?|thank(s| you)( so much)? for watching|thank you|jangan lupa (like|subscribe).*|subtitles? by.*|sampai jumpa( di video.*)?|bahasa indonesia atau english|halo, hello)\W*$/i;
+const isSpeech = (s) => !!String(s.text || '').trim() && !(s.no_speech_prob > 0.6 && s.avg_logprob < -0.5) && !(MADE_UP.test(s.text) && (s.no_speech_prob > 0.2 || s.avg_logprob < -0.6));
+async function hear(buf, mime = 'audio/ogg', hint = '') {
+  if (buf.length > MAX_AUDIO) throw new Error('the recording is too big (over 24 MB)');
+  const r = await stt(buf, mime, hint, { timeout: 120000 });
+  const segments = r.segments.filter(isSpeech).map((s) => ({ start: s.start, end: s.end, text: String(s.text).trim() }));
+  return { lang: r.lang, segments, text: r.segments.length ? segments.map((s) => s.text).join(' ') : r.text };
+}
+
+module.exports = { init, tts, stt, hear, isSpeech, extOf, detectLang };

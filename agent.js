@@ -266,7 +266,11 @@ const tools = {
   },
 };
 
-module.exports = { init, start, noteTurn, promptBlock, tools, dream, check, tick, addTask, parseDue, openTasks: open, saveTasks,
+// For lookup.js: every to-do, and what was said on the days still in the notes.
+const allTasks = () => tasks.slice();
+const noteSearch = (fits) => Object.keys(notes).sort().flatMap((day) => notes[day].filter((n) => fits(n.user)).map((n) => ({ day, text: n.user }))).slice(-10);
+
+module.exports = { init, start, allTasks, noteSearch, noteTurn, promptBlock, tools, dream, check, tick, addTask, parseDue, openTasks: open, saveTasks,
   finish: (id) => { const t = tasks.find((x) => x.id === id && !x.done); if (t) { t.done = Date.now(); saveTasks(); } },
   doneOn: (day) => tasks.filter((t) => t.done && dayKey(t.done) === day),
   _state: () => ({ notes, profile, tasks, pulse }), _reset: () => { dir = null; host = null; tick.checked = 0; tick.dreamTry = 0; } };

@@ -41,7 +41,7 @@ export class Utterance {
   constructor({ lang, context = '', ms } = {}) {
     Object.assign(this, { lang, context, ms });
     this.raw = ''; this.rest = ''; this.emotion = null; this.items = []; this.sources = new Set();
-    this.done = false; this.cancelled = false; this.silent = !S.speak;
+    this.done = false; this.cancelled = false; this.silent = !S.speak || S.meeting; // while a meeting is recorded she only writes
     this.fetching = Promise.resolve(); this.nextAt = 0; this.sleepers = new Set(); this.typing = null;
     this.interrupted = new Promise((r) => (this.interrupt = r)); // resolves on cancel or mute
     this.t0 = performance.now();

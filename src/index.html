@@ -140,6 +140,17 @@
     #focus.break .bar { stroke: var(--teal); }
     #focus b { position: relative; font-size: 11px; font-weight: 700; color: var(--ink); letter-spacing: -.02em; }
 
+    /* Recording a meeting: always visible while it runs; a click stops it. */
+    #rec {
+      position: absolute; right: calc(50% + 46px); bottom: 68px; display: none; align-items: center; gap: 6px;
+      padding: 4px 11px 5px 9px; border-radius: 999px; cursor: pointer; background: var(--paper); color: var(--ink);
+      border: 2px solid var(--blossom-deep); font: 700 11.5px/1.2 inherit; font-family: inherit; font-variant-numeric: tabular-nums;
+    }
+    #rec.on { display: flex; }
+    #rec i { width: 8px; height: 8px; border-radius: 50%; background: #c0374f; }
+    #rec:hover i { border-radius: 2px; }
+    #rec:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
     @media (prefers-reduced-motion: reduce) {
       #focus, #focus .bar { transition: none; }
       #bubble, #chat button { transition: none; }
@@ -171,6 +182,7 @@
     <svg viewBox="0 0 34 34"><circle class="track" cx="17" cy="17" r="15"/><circle class="bar" cx="17" cy="17" r="15" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>
     <b id="focus-min"></b>
   </div>
+  <button id="rec" type="button" title="Recording the meeting. Click to stop." aria-label="Stop recording the meeting"><i></i><span id="rec-time">0:00</span></button>
   <form id="chat" autocomplete="off">
     <input id="chat-input" maxlength="500" aria-label="Message" />
     <button id="chat-mic" type="button" title="Speak (Ctrl+Alt+Space)" aria-label="Speak">

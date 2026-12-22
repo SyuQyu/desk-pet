@@ -28,4 +28,6 @@ systemctl daemon-reload && systemctl enable --now hana-box-firewall && systemctl
 echo 'deskpet ALL=(root) NOPASSWD: /usr/local/bin/hana-box' > /etc/sudoers.d/hana-box
 chmod 440 /etc/sudoers.d/hana-box && visudo -c -q
 install -d -o 1000 -g 1000 -m 755 /srv/hana-box/work
+# Files the user sends her: written by the app, read-only for her scripts.
+install -d -o deskpet -g deskpet -m 755 /srv/hana-box/inbox
 echo "hana-box ready"

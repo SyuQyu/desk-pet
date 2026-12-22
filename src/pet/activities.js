@@ -31,7 +31,7 @@ const line = (set, vars = {}) => {
 };
 // World units (z = 0) to window px.
 const px = (v) => ({ x: innerWidth / 2 + v.x / PX, y: innerHeight - 50 - v.y / PX });
-const free = () => !S.busy && !S.talking && !S.speaking && !asking && !S.chatOpen && !S.listening;
+const free = () => !S.meeting && !S.busy && !S.talking && !S.speaking && !asking && !S.chatOpen && !S.listening;
 
 function begin(kind, secs = 0) {
   act.kind = kind; S.activity = kind; act.token++;

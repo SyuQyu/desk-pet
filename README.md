@@ -456,6 +456,26 @@ accounts or keys.
 calendar are changed only after a Yes that shows exactly what will happen. A mail is first a draft in Gmail; it is sent
 only after a Yes that shows the address, subject and text, and not if the draft was changed in the meantime.
 
+### Voice notes, files, searching, rules, watching pages, minutes
+
+- **Voice notes** (`voice.js`, `whatsapp.js`, `discord.js`): a voice message to her in Discord counts as typing. Voice notes
+  in WhatsApp are written out when they matter (someone she tells you about, a chat you ask about, a reply she drafts);
+  long ones come with the gist. The sound goes to Groq to be turned into text and isn't kept.
+- **Files** (`files.js`, server mode): send a PDF, Word, Excel, PowerPoint, CSV, text or zip file in Discord, then "rangkum"
+  or "benerin tabelnya". They are opened only inside her sandbox and removed after 14 days.
+- **Search everywhere** (`lookup.js`): "Andi bilang apa soal invoice minggu lalu?" looks in WhatsApp, mail, the calendar,
+  notes and minutes at once, and says so when one of them couldn't be searched.
+- **Rules** (`rules.js`): correct her once ("jangan gitu lagi", "mulai sekarang jawabnya pendek aja") and it stays. "Aturanku
+  apa aja?", "hapus aturan nomor 2", or Settings → Privacy & memory.
+- **Long jobs** check their own result against the sources and files before sending it, and ask you (buttons in Discord)
+  when something important is unclear. No answer in 30 minutes: they go on with the most sensible choice.
+- **Watching pages** (`watches.js`, server mode): "kabarin kalau harga ini turun", "kalau tiketnya udah dibuka". Prices are
+  compared by code, and what she reports has to be on the page word for word. Watches end after 60 days.
+- **Minutes** (`main/meeting.js`, `meetings.js`): "rekam meeting ini" records your microphone and the PC's sound, always
+  after a Yes that asks whether **the others know they are being recorded** (in many places you need their consent). A red
+  mark shows while it runs; click it or say "stop rekam". Every five minutes the sound goes to Groq to become text and is
+  then deleted from the PC. The points, decisions and to-dos come to Discord, and your own to-dos go on your list.
+
 ### Reports, meetings, promises, spending, work (server mode, in Discord)
 
 - `reports.js`: a morning report at 07:00 (events, to-dos, who waits for an answer), an evening report at 18:00 (what got

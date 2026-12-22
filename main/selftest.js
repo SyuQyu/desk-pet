@@ -117,6 +117,15 @@ function petSnapshot() {
       if (t.startsWith('!confirm ')) setTimeout(() => actionCtx.confirm(t.slice(9)).then((y) => console.log('[selftest] confirm ->', y)), 1500);
       else setTimeout(() => win.webContents.send('selftest-chat', t), Number(process.env.PET_SELFTEST_CHAT_MS || 1500)); // CHAT_MS: time to click another window first
     }
+    // PET_SELFTEST_MEET=20 : record that many seconds (PET_SELFTEST_PIECE=8: in pieces of 8 s), print what was heard,
+    // delete it. Start Electron with --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=x.wav to
+    // keep the real microphone out of it. Nothing is sent to Groq when the PC itself was playing something (PET_SELFTEST_MIC=1 leaves the PC's sound out).
+    if (process.env.PET_SELFTEST_MEET) setTimeout(async () => {
+      const m = require('./meeting');
+      console.log('[selftest] meeting', await m.meeting('start', 'Tes'));
+      await sleep(Number(process.env.PET_SELFTEST_MEET) * 1000);
+      console.log('[selftest] meeting', await m.meeting('stop'));
+    }, 3000);
     // PET_SELFTEST_NUDGE=games|lateNight|stretch : run one habits sample on a faked clock/foreground (habits.js).
     if (process.env.PET_SELFTEST_NUDGE) setTimeout(() => require('../scripts/habits-demo').run(process.env.PET_SELFTEST_NUDGE, {
       say: (text) => win.webContents.send('nudge', text), character: () => config.character,

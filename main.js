@@ -9,6 +9,7 @@
 //   voice-ipc.js    TTS / STT and the offline wake word
 //   connectors.js   WhatsApp, Google, Spotify, Discord
 //   tray.js         tray icon and menu
+//   meeting.js      recording a meeting for the minutes
 //   settings-ipc.js what the Settings window asks for
 //   selftest.js     PET_SELFTEST* and PET_METRICS
 const { app, ipcMain, globalShortcut, shell, session } = require('electron');
@@ -38,6 +39,7 @@ const { actionCtx, clipMenu, startBriefing, startHabits } = require('./main/chat
 require('./main/voice-ipc');
 const { waCfg, waStart, waIncoming, googleReminders, focusMusicOffer, discordCfg, discordStart } = require('./main/connectors');
 const { createTray, buildTrayMenu } = require('./main/tray');
+const meeting = require('./main/meeting');
 require('./main/settings-ipc');
 const { runSelftests } = require('./main/selftest');
 
@@ -80,8 +82,12 @@ app.whenReady().then(() => {
   if (!process.env.PET_SELFTEST) require('./main/relay-client').start(); // PC things asked in Discord, via the server
   // Allow the microphone for our own pages only (Settings needs it just to list the mics by name).
   const ours = (wc) => wc === ui.win?.webContents || wc === ui.settingsWin?.webContents;
-  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' && ours(wc)));
-  session.defaultSession.setPermissionCheckHandler((wc, perm) => perm === 'media' && ours(wc));
+  // The PC's sound only for the pet's window, only in the moment a meeting recording is started (after a Yes).
+  const sound = (wc, perm) => perm === 'display-capture' && wc === ui.win?.webContents && meeting.mayCapture();
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb((perm === 'media' && ours(wc)) || sound(wc, perm)));
+  session.defaultSession.setPermissionCheckHandler((wc, perm) => (perm === 'media' && ours(wc)) || sound(wc, perm));
+  meeting.allowSound();
+  if (!process.env.PET_SELFTEST) meeting.resume(); // a recording that was cut off by closing the app
   try { seedFromInstall(); } catch (e) { console.error('[models] copy from install folder failed', e.message); }
   createWindow(); createTray();
   const { win } = ui;

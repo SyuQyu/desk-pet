@@ -6,6 +6,7 @@ const path = require('path');
 const QRCode = require('qrcode');
 const wawatch = require('./wawatch');
 const persona = require('./wapersona');
+const store = require('./store');
 
 const BROWSERS = [
   process.env.CHROME_PATH || '',
@@ -18,7 +19,7 @@ const BROWSERS = [
 ];
 
 let client = null, state = { status: 'off', qr: null, me: null, error: null };
-let handlers = { status() {}, message() {}, mine() {} };
+let handlers = { status() {}, message() {}, mine() {}, hear: null };
 let readyAt = Infinity; // ms; messages sent before WhatsApp connected are old news (synced backlog)
 const chatsById = new Map(); // chatId -> { name, lastFrom }
 
@@ -50,6 +51,43 @@ function watch(status) {
 function mainFrameOnly(page) {
   try { const fm = page.mainFrame()._frameManager; if (typeof fm.frames === 'function') fm.frames = () => [fm.mainFrame()]; } catch {}
 }
+// ---------- voice notes ----------
+// Turned into text once and kept with the message's id, so answers, drafts and searches can use what was said.
+// handlers.hear(buffer, mime) -> { text } does the listening (voice.js); without it a voice note stays "[ptt]".
+const VOICE = new Set(['ptt', 'audio']), VOICE_MAX_S = 20 * 60, VOICE_KEPT = 400;
+let heardFile = null, heard = {}; // id -> { text, at, chat, from, s }
+const hearing = new Map(); // id -> promise
+const clock = (s) => `${Math.floor((Number(s) || 0) / 60)}:${String(Math.round(Number(s) || 0) % 60).padStart(2, '0')}`;
+const voiceLine = (h) => `[voice note ${clock(h.s)}] ${h.text || '(nothing understandable was said)'}`;
+// The text of any message as she reads it.
+function textOf(m) {
+  if (m.type === 'chat') return m.body;
+  const h = VOICE.has(m.type) && heard[m.id?._serialized];
+  return h ? voiceLine(h) : VOICE.has(m.type) ? `[voice note ${clock(m.duration)}, not listened to]` : `[${m.type}]${m.type === 'document' && m.body ? ` ${m.body}` : ''}`;
+}
+function hearVoice(msg, { chat = '', from = '' } = {}) {
+  const id = msg.id?._serialized;
+  if (!id || !VOICE.has(msg.type) || !handlers.hear) return Promise.resolve(null);
+  if (heard[id]) return Promise.resolve(heard[id]);
+  if (hearing.has(id)) return hearing.get(id);
+  const job = (async () => {
+    try {
+      if (Number(msg.duration) > VOICE_MAX_S) return null;
+      const media = await msg.downloadMedia();
+      if (!media?.data) return null;
+      const r = await handlers.hear(Buffer.from(media.data, 'base64'), String(media.mimetype || 'audio/ogg').split(';')[0]);
+      const h = { text: String(r?.text || '').slice(0, 12000), at: (msg.timestamp || 0) * 1000, chat, from, s: Number(msg.duration) || 0 };
+      heard[id] = h;
+      const ids = Object.keys(heard);
+      if (ids.length > VOICE_KEPT) for (const k of ids.sort((a, b) => heard[a].at - heard[b].at).slice(0, ids.length - VOICE_KEPT)) delete heard[k];
+      store.write(heardFile, heard);
+      return h;
+    } catch (e) { console.error('[wa] voice note', e.message); return null; } finally { hearing.delete(id); }
+  })();
+  hearing.set(id, job);
+  return job;
+}
+
 // Closes a browser that may not answer any more.
 async function quit(c) {
   if (client === c) client = null;
@@ -64,6 +102,8 @@ async function start(userDir, on) {
   again = [userDir, on];
   wawatch.init(userDir);
   persona.init(userDir);
+  heardFile = path.join(userDir, 'data', 'wa-voice.json');
+  heard = store.read(heardFile) || {};
   if (client) return state;
   readyAt = Infinity;
   const exe = BROWSERS.find((p) => p && fs.existsSync(p));
@@ -111,7 +151,7 @@ async function start(userDir, on) {
       const rule = chat.isGroup ? wawatch.match({ name: '', number: null, groupName: chat.name })
         : wawatch.match({ name: contact.name || contact.pushname || name, number });
       if (rule) {
-        wawatch.note(rule, { name, text: msg.type === 'chat' ? msg.body : `[${msg.type}]${msg.body ? ` ${msg.body}` : ''}`, at: msg.timestamp * 1000 });
+        wawatch.note(rule, { name, text: VOICE.has(msg.type) ? (await hearVoice(msg, { chat: chat.name, from: name }), textOf(msg)) : msg.type === 'chat' ? msg.body : `[${msg.type}]${msg.body ? ` ${msg.body}` : ''}`, at: msg.timestamp * 1000 });
         if (rule.delete) await msg.delete(false).catch((e) => console.error('[wa] watch delete', e.message));
         console.log('[wa] watched message noted', rule.delete ? 'and deleted' : '');
         return;
@@ -119,7 +159,9 @@ async function start(userDir, on) {
       if (chat.isMuted || chat.archived) return;
       handlers.message({
         chatId: chat.id._serialized, name, isGroup: chat.isGroup, groupName: chat.isGroup ? chat.name : null,
-        text: msg.type === 'chat' ? msg.body : `[${msg.type}]`, number, saved,
+        text: textOf(msg), number, saved,
+        // Only listened to when the caller wants this message (ignored groups are not).
+        ...(VOICE.has(msg.type) ? { voice: { seconds: Number(msg.duration) || 0, hear: async () => { await hearVoice(msg, { chat: chat.name || name, from: name }); return textOf(msg); } } } : {}),
       });
     } catch (err) { console.error('[wa] message', err.message); }
   });
@@ -168,17 +210,40 @@ async function unread(max = 6) {
   for (const c of chats) {
     const msgs = await c.fetchMessages({ limit: Math.min(c.unreadCount, 5) });
     out.push({ name: c.name, isGroup: c.isGroup, unread: c.unreadCount,
-      messages: msgs.filter((m) => !m.fromMe).map((m) => (m.type === 'chat' ? m.body : `[${m.type}]`)) });
+      messages: await Promise.all(msgs.filter((m) => !m.fromMe).map(async (m) => { await hearVoice(m, { chat: c.name }); return textOf(m); })) });
   }
   return out;
 }
 
-// Recent conversation with one chat, so a drafted reply fits what was said.
-async function recent(chatId, limit = 8) {
+// Recent conversation with one chat, so a drafted reply fits what was said. hear = how many of the newest voice
+// notes are listened to now if they weren't yet.
+async function recent(chatId, limit = 8, { hear = 0 } = {}) {
   if (state.status !== 'ready') return [];
   const chat = await client.getChatById(chatId);
   const msgs = await chat.fetchMessages({ limit });
-  return msgs.map((m) => ({ fromMe: m.fromMe, at: (m.timestamp || 0) * 1000, author: m.author || null, text: m.type === 'chat' ? m.body : `[${m.type}]` }));
+  if (hear) await Promise.all(msgs.filter((m) => VOICE.has(m.type)).slice(-hear).map((m) => hearVoice(m, { chat: chat.name })));
+  return msgs.map((m) => ({ fromMe: m.fromMe, at: (m.timestamp || 0) * 1000, author: m.author || null, text: textOf(m) }));
+}
+
+// Messages with any of the words, in every chat (or one), newest first: WhatsApp's own search, plus the voice notes
+// that were turned into text. [{ chat, from, fromMe, at, text }]
+async function search(words, { chatId = null, since = 0, max = 15 } = {}) {
+  if (state.status !== 'ready') throw new Error('WhatsApp is not connected');
+  const names = new Map((await client.getChats()).map((c) => [c.id._serialized, c.name])), out = new Map();
+  for (const w of words) {
+    for (const m of await client.searchMessages(w, { limit: 40, page: 1, ...(chatId ? { chatId } : {}) }) || []) {
+      const at = (m.timestamp || 0) * 1000, id = m.id?._serialized;
+      if (at < since || m.type === 'revoked' || out.has(id)) continue;
+      const chat = m.id?.remote?._serialized || m.id?.remote || (m.fromMe ? m.to : m.from);
+      out.set(id, { chat: names.get(chat) || '', from: m._data?.notifyName || '', fromMe: m.fromMe, at, text: String(m.body || textOf(m)) });
+    }
+  }
+  const only = chatId ? names.get(chatId) : null;
+  for (const [id, h] of Object.entries(heard)) {
+    if (out.has(id) || h.at < since || (only && h.chat !== only) || !words.some((w) => h.text.toLowerCase().includes(w.toLowerCase()))) continue;
+    out.set(id, { chat: h.chat, from: h.from, fromMe: false, at: h.at, text: voiceLine(h) });
+  }
+  return [...out.values()].sort((a, b) => b.at - a.at).slice(0, max);
 }
 
 // How the user writes, from their most recent chats (not groups first), oldest first:
@@ -248,7 +313,7 @@ async function mine(chatId, { count = 1, contains = '' } = {}) {
 async function deleteMine(chatId, opts) {
   const msgs = await mine(chatId, opts);
   for (const m of msgs) await m.delete(opts?.everyone !== false);
-  return msgs.map((m) => (m.type === 'chat' ? m.body : `[${m.type}]`));
+  return msgs.map(textOf);
 }
 
 // The whole conversation with one chat, on the user's WhatsApp: clear = empty it but keep the chat in the list,
@@ -261,4 +326,4 @@ async function deleteChat(chatId, { clear = false } = {}) {
   return true;
 }
 
-module.exports = { start, stop, logout, send, findChat, unread, recent, waiting, answers, myStyle, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };
+module.exports = { start, stop, logout, send, findChat, unread, recent, search, waiting, answers, myStyle, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };

@@ -55,6 +55,8 @@ contextBridge.exposeInMainWorld('pet', {
   onFocusState: (fn) => ipcRenderer.on('focus-state', (_e, st) => fn(st)),
   onFocusSay: (fn) => ipcRenderer.on('focus-say', (_e, m) => fn(m)),
   onClipMenu: (fn) => ipcRenderer.on('clip-menu', (_e, m) => fn(m)),
+  meetingPart: (id, part, audio) => ipcRenderer.send('meeting-part', id, part, audio),
+  meetingEnd: (why) => ipcRenderer.send('meeting-end', why),
   clipRun: (action) => ipcRenderer.invoke('clip-run', action),
   onSelftestChat: (fn) => ipcRenderer.on('selftest-chat', (_e, t) => fn(t)),
 });

@@ -19,7 +19,7 @@ const micEl = $('chat-mic'), meterBars = [...$('meter').children];
 // name in them are transcribed (see WAKE_LOCAL below); everything else is dropped.
 const WAKE = cfg.wake || {};
 // The mic picked in Settings (saved by name, since device ids change), or the Windows default.
-async function micStream(extra) {
+export async function micStream(extra) {
   const audio = { echoCancellation: true, noiseSuppression: true, ...extra };
   if (cfg.mic) {
     const dev = (await navigator.mediaDevices.enumerateDevices())

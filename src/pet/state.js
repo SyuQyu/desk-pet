@@ -26,6 +26,7 @@ export const S = {
   mouthOpen: 0,         // 0..1, from voice audio (or fake flapping while typing)
   speak: cfg.speak !== false,
   listening: false,
+  meeting: false,        // a meeting is being recorded (meeting.js)
   blink: 0,
   lookYaw: 0, lookPitch: 0, headYaw: 0, headPitch: 0, headRoll: 0,
   facing: 0,             // -1 left, 1 right, 0 camera

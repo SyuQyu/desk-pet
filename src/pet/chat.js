@@ -190,8 +190,9 @@ function offerMore(text) {
   clearBubbleTimer(); // keep the bubble up while the button is there
   setBubbleTimer(() => { bubbleEl.classList.remove('show', 'has-more'); moreText = null; }, S.chatOpen ? 120000 : 25000);
 }
-/** Is (x, y) over a part of the bubble that takes clicks ("Explain more", a long scrollable reply)? */
+/** Is (x, y) over something that takes clicks: the recording mark, or a part of the bubble ("Explain more", a long scrollable reply)? */
 export function overMore(x, y) {
+  if (S.meeting) { const b = $('rec').getBoundingClientRect(); if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return true; }
   if (bubbleEl.classList.contains('long')) { const b = bubbleEl.getBoundingClientRect(); return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom; }
   if (!bubbleEl.classList.contains('has-more')) return false;
   const r = moreEl.getBoundingClientRect();

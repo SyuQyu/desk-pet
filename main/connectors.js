@@ -23,13 +23,15 @@ function waIncoming(m) {
   if (!c.notify || (c.ignoreGroups && m.isGroup)) return;
   if (focus.shouldHold(m.name)) { focus.hold(m); return; } // summarized at the break
   const p = waPending.get(m.chatId) || { name: m.isGroup ? `${m.name} (${m.groupName})` : m.name, texts: [], saved: m.isGroup || m.saved };
-  p.texts.push(m.text);
+  const i = p.texts.push(m.text) - 1;
+  if (m.voice) (p.wait ||= []).push(m.voice.hear().then((t) => { p.texts[i] = t; }, () => {})); // a voice note, as text
   clearTimeout(p.timer);
   p.timer = setTimeout(() => { waPending.delete(m.chatId); waQueue = waQueue.then(() => waHandle(m.chatId, p)).catch(() => {}); }, 6000);
   waPending.set(m.chatId, p);
 }
 async function waHandle(chatId, p) {
   const c = waCfg();
+  await Promise.all(p.wait || []);
   const said = p.texts.join(' / ').slice(0, 220);
   const conversation = await wa.recent(chatId, 10).catch(() => []);
   const persona = require('../wapersona');
@@ -67,6 +69,7 @@ function waStart() {
       toSettings('wa-state', s);
     },
     message: waIncoming,
+    hear: (buf, mime) => require('../voice').hear(buf, mime),
   });
 }
 function waSetEnabled(enabled) {
@@ -146,6 +149,7 @@ const discordHooks = {
   saveConfig: discordSave,
   getToken: () => process.env.DISCORD_BOT_TOKEN,
   onState: (s) => toSettings('discord-state', s),
+  hear: (buf, mime) => require('../voice').hear(buf, mime), takeFile: (name, buf) => require('../files').take(name, buf),
   chat: (text, ctx) => (briefing.isRequest(text) ? briefingReply() : brain.chat(text, ctx)),
   // A small line on the PC, so nobody wonders why she's busy; not while focusing.
   petNote: (name) => { if (!focus.isFocusing() && ui.win && !ui.win.isDestroyed()) ui.win.webContents.send('remote-note', `${name || 'Someone'} chatted from Discord`); },

@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('settings', {
   onDiscordState: (fn) => ipcRenderer.on('discord-state', (_e, s) => fn(s)),
   openLink: (url) => ipcRenderer.invoke('settings-open-link', url),
   memoryList: () => ipcRenderer.invoke('memory-list'),
+  rulesList: () => ipcRenderer.invoke('rules-list'),
+  rulesDelete: (id) => ipcRenderer.invoke('rules-delete', id),
   usageSummary: () => ipcRenderer.invoke('usage-summary'),
   memoryDelete: (id) => ipcRenderer.invoke('memory-delete', id),
   memoryClear: () => ipcRenderer.invoke('memory-clear'),

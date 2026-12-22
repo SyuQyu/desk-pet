@@ -118,14 +118,14 @@
     details.steps ol { margin: 10px 0 6px; padding-left: 20px; }
     details.steps li { margin-bottom: 6px; }
     /* Memory list */
-    #memList { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: var(--field); max-height: 260px; overflow-y: auto; }
-    #memList li { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 12px; font-size: 13.5px; line-height: 1.45; }
-    #memList li + li { border-top: 1px solid var(--line); }
-    #memList .txt { flex: 1; }
-    #memList .cat { display: inline-block; font-size: 11px; font-weight: 700; color: var(--blossom-deep); background: var(--cream); border-radius: 999px; padding: 1px 8px; margin-right: 6px; }
-    #memList .del { font: inherit; font-size: 18px; line-height: 1; color: var(--ink-soft); background: transparent; border: none; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; flex: none; }
-    #memList .del:hover { color: var(--blossom-deep); background: var(--cream); }
-    #memList .empty { color: var(--ink-soft); }
+    #memList, #ruleList { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: var(--field); max-height: 260px; overflow-y: auto; }
+    #memList li, #ruleList li { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 12px; font-size: 13.5px; line-height: 1.45; }
+    #memList li + li, #ruleList li + li { border-top: 1px solid var(--line); }
+    #memList .txt, #ruleList .txt { flex: 1; }
+    #memList .cat, #ruleList .cat { display: inline-block; font-size: 11px; font-weight: 700; color: var(--blossom-deep); background: var(--cream); border-radius: 999px; padding: 1px 8px; margin-right: 6px; }
+    #memList .del, #ruleList .del { font: inherit; font-size: 18px; line-height: 1; color: var(--ink-soft); background: transparent; border: none; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; flex: none; }
+    #memList .del:hover, #ruleList .del:hover { color: var(--blossom-deep); background: var(--cream); }
+    #memList .empty, #ruleList .empty { color: var(--ink-soft); }
     #memClear[data-armed] { border-color: var(--blossom-deep); color: var(--blossom-deep); }
     .note { margin: 18px 0 0; padding: 14px 16px; border-radius: 16px; background: var(--cream); border: 2px solid var(--line); }
     .note .lab { margin: 0; }
@@ -506,6 +506,11 @@
     <button class="ghost" type="button" id="memClear">Forget everything</button>
     <span class="hint">Forgetting happens right away, no Save needed.</span>
   </div>
+  <div class="row">
+    <span class="lab">Rules she learned from you <span class="state" id="ruleCount"></span></span>
+    <ul id="ruleList" aria-label="Rules"></ul>
+    <span class="hint">Made when you correct her ("jangan gitu lagi", "mulai sekarang jawabnya pendek aja"). She follows them everywhere until you remove them.</span>
+  </div>
 
   <h3>Screen look</h3>
   <span class="hint" style="margin:-4px 0 14px">Only when you ask ("ini error apa?", "what am I looking at?"). She captures the window you're in,
@@ -524,12 +529,13 @@
   <dl class="stored">
     <dt>Settings</dt><dd>config.json</dd>
     <dt>Keys and tokens</dt><dd>.env (OpenRouter, Groq, Fish Audio, Monid, Google, Spotify, Discord)</dd>
-    <dt>Memory</dt><dd>data/memory.json</dd>
+    <dt>Memory, rules</dt><dd>data/memory.json, data/rules.json</dd>
+    <dt>Meeting recordings</dt><dd>data/meeting, only until they are turned into text (with Groq), then deleted. Minutes: data/meetings.json</dd>
     <dt>Habits</dt><dd>data/habits, one file a day, kept 30 days</dd>
     <dt>AI cost log</dt><dd>data/usage</dd>
     <dt>Google, Spotify logins</dt><dd>data/google-token.json, data/spotify-token.json</dd>
     <dt>WhatsApp login</dt><dd>wa-session</dd>
-    <dt>Never saved</dt><dd>Screen pictures, clipboard text, mail content, your voice</dd>
+    <dt>Never saved</dt><dd>Screen pictures, clipboard text, mail content, what you say to her</dd>
   </dl>
 </section>
 

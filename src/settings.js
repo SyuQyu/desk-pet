@@ -90,6 +90,7 @@ async function load() {
   $('autoStart').checked = !!cfg.autoStart;
   $('memOn').checked = cfg.memory?.enabled !== false;
   showMemory(await window.settings.memoryList());
+  showRules(await window.settings.rulesList());
   $('costCap').value = cfg.cost?.dailyCap ?? 0.5;
   $('cheapModel').value = cfg.cost?.cheapModel || '';
   showCost(await window.settings.usageSummary());
@@ -243,6 +244,23 @@ function showMemory(facts) {
     const del = Object.assign(document.createElement('button'), { className: 'del', type: 'button', textContent: '×', title: 'Forget this' });
     del.setAttribute('aria-label', `Forget: ${f.text}`);
     del.addEventListener('click', async () => showMemory(await window.settings.memoryDelete(f.id)));
+    li.append(txt, del);
+    ul.append(li);
+  }
+}
+function showRules(rules) {
+  const ul = $('ruleList');
+  ul.replaceChildren();
+  $('ruleCount').textContent = rules.length ? `· ${rules.length}` : '';
+  if (!rules.length) ul.append(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'None yet. Correct her once and it lands here.' }));
+  for (const r of rules) {
+    const li = document.createElement('li');
+    const txt = Object.assign(document.createElement('span'), { className: 'txt' });
+    if (r.where !== 'everywhere') txt.append(Object.assign(document.createElement('span'), { className: 'cat', textContent: { chat: 'chat', whatsapp: 'WhatsApp', jobs: 'documents' }[r.where] || r.where }));
+    txt.append(r.text);
+    const del = Object.assign(document.createElement('button'), { className: 'del', type: 'button', textContent: '×', title: 'Remove this rule' });
+    del.setAttribute('aria-label', `Remove rule: ${r.text}`);
+    del.addEventListener('click', async () => showRules(await window.settings.rulesDelete(r.id)));
     li.append(txt, del);
     ul.append(li);
   }

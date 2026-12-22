@@ -6,6 +6,7 @@ const brain = require('../brain');
 const voice = require('../voice');
 const updater = require('../updater');
 const memory = require('../memory');
+const rules = require('../rules');
 const usage = require('../usage');
 const { USER_DIR, CONFIG_FILE, ANIM_DIR, config, active, applyAutoStart, keyFlags, writeEnvKeys, ui } = require('./context');
 const { findAnimations } = require('./models');
@@ -61,6 +62,9 @@ ipcMain.handle('settings-test-voice', async (_e, character, voiceCfg) => {
 ipcMain.handle('memory-list', () => memory.list());
 ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
+// Rules learned from corrections (rules.js), newest first.
+ipcMain.handle('rules-list', () => rules.list().reverse());
+ipcMain.handle('rules-delete', (_e, id) => { rules.remove(String(id)); return rules.list().reverse(); });
 ipcMain.handle('usage-summary', () => usage.summary());
 ipcMain.handle('settings-open-link', (_e, url) => {
   if (/^https:\/\/(discord\.com|fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|developer\.spotify\.com|www\.spotify\.com|www\.mixamo\.com|github\.com\/SyuQyu\/desk-pet|github\.com\/settings|api\.slack\.com)\//.test(url) || url === 'https://github.com/SyuQyu/desk-pet') shell.openExternal(url);

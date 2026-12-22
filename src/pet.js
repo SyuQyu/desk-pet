@@ -12,11 +12,13 @@
 //   chat.js     chat box, confirm, clipboard menu, "Explain more"
 //   pointer.js  cursor, click-through, drag, poke
 //   listen.js   mic button + wake word    notices.js   lines main.js asks her to say
+//   meeting.js  recording a meeting for the minutes
 //   selftest.js PET_SELFTEST_CHAT
 import { watchResize } from './pet/stage.js';
 import { startLoop } from './pet/loop.js';
 import { startWake } from './pet/listen.js';
 import './pet/notices.js';
+import './pet/meeting.js';
 import './pet/selftest.js';
 
 startLoop();

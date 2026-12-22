@@ -49,6 +49,8 @@ const actionCtx = {
   focus: { start: (m) => focus.start(m, true), stop: () => focus.stop(true), status: () => focus.status() },
   // pet_activity: watch TV, lie on the bed, peek, sit on a window, glitch (main/activities.js, src/pet/activities.js).
   petActivity: (activity, opts) => require('./activities').petActivity(activity, opts),
+  // meeting_record: recording a meeting for the minutes (main/meeting.js).
+  meeting: (action, title) => require('./meeting').meeting(action, title),
   // voice_control: listening for her name, and speaking replies out loud. Saved, and applied at once.
   voiceControl(what, on) {
     const { saveConfigKey } = require('./context');
