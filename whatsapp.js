@@ -26,7 +26,7 @@ function setState(patch) { state = { ...state, ...patch }; watch(state.status); 
 
 // Now and then WhatsApp Web is logged in and synced, but the library never says "ready" (it waits for an answer of
 // the page that doesn't come) and nothing works until a restart. So it is restarted here, a few times at most.
-const PATIENCE = { starting: 180000, connecting: 90000 };
+const PATIENCE = { starting: 180000, connecting: 45000 }; // connecting normally takes 3-4 s
 let stallTimer = null, stalls = 0;
 function watch(status) {
   clearTimeout(stallTimer); stallTimer = null;
@@ -41,6 +41,12 @@ function watch(status) {
     if (again && !client) start(...again).catch((e) => console.error('[wa]', e.message));
   }, PATIENCE[status]);
   stallTimer.unref?.();
+}
+// The library now hooks some twenty functions into the page, and puppeteer waits for every frame each time. WhatsApp
+// has small iframes that come and go in that moment, and waiting for one that just went away never ends. Only the
+// page itself matters here, so that is the only frame puppeteer gets to see.
+function mainFrameOnly(page) {
+  try { const fm = page.mainFrame()._frameManager; if (typeof fm.frames === 'function') fm.frames = () => [fm.mainFrame()]; } catch {}
 }
 // Closes a browser that may not answer any more.
 async function quit(c) {
@@ -67,7 +73,7 @@ async function start(userDir, on) {
   const self = client, on1 = (event, fn) => self.on(event, (...a) => { if (client === self) return fn(...a); }); // one that was given up says nothing any more
   setState({ status: 'starting', qr: null, error: null, loggedOut: false });
   on1('qr', async (qr) => setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 260 }) }));
-  on1('authenticated', () => setState({ status: 'connecting', qr: null }));
+  on1('authenticated', () => { mainFrameOnly(self.pupPage); setState({ status: 'connecting', qr: null }); });
   on1('ready', () => { readyAt = Date.now(); }); // listeners run in order: this one first
   on1('ready', () => setState({ status: 'ready', qr: null, me: client.info?.pushname || client.info?.wid?.user || null }));
   on1('auth_failure', (m) => setState({ status: 'error', error: `Login failed: ${m}` }));

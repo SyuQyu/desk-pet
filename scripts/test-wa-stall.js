@@ -22,7 +22,7 @@ test('stuck while connecting: started again until it is ready', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-wa-')), seen = [];
   wa.start(dir, { status: (s) => seen.push(s.status) }); await tick();
   assert.equal(wa.getState().status, 'connecting');
-  t.mock.timers.tick(89000); await tick(); assert.equal(made.length, 1); // patient first
+  t.mock.timers.tick(44000); await tick(); assert.equal(made.length, 1); // patient first
   t.mock.timers.tick(2000); await tick(); assert.equal(made.length, 2); assert.ok(made[0].closed);
   t.mock.timers.tick(91000); await tick(); assert.equal(made.length, 3);
   assert.equal(wa.getState().status, 'ready'); assert.ok(!seen.includes('off'));
