@@ -80,8 +80,39 @@ function read(url, max = 8000) {
   });
 }
 
+// Three sources side by side: Google News (its public RSS feed: dated headlines, for anything recent), Wikipedia
+// (its search API, for facts), and Bing's result page, which on its own often misses the point of a question.
+const FILLER = /\b(kapan|siapa|apa|apakah|berapa|dimana|di mana|gimana|bagaimana|kenapa|yang|itu|ini|sih|dong|ya|when|what|who|where|how|is|the|does|did|will)\b/gi;
+const plain = (s) => String(s || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+async function news(query, n = 6) {
+  const res = await fetch(`https://news.google.com/rss/search?${new URLSearchParams({ q: query, hl: 'id', gl: 'ID', ceid: 'ID:id' })}`, { signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw new Error(`news ${res.status}`);
+  return parseRss(await res.text(), n);
+}
+function parseRss(xml, n = 6) {
+  return [...String(xml).matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, n).map(([, it]) => {
+    const tag = (t) => plain((new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`).exec(it) || [])[1]);
+    const d = new Date(tag('pubDate'));
+    return { title: tag('title'), url: tag('link'), snippet: `News${Number.isNaN(+d) ? '' : `, ${d.toISOString().slice(0, 10)}`}${tag('source') ? `, ${tag('source')}` : ''}` };
+  }).filter((x) => x.title);
+}
+async function wiki(query, lang = 'en', n = 2) {
+  const res = await fetch(`https://${lang}.wikipedia.org/w/api.php?${new URLSearchParams({ action: 'query', format: 'json', generator: 'search', gsrsearch: query, gsrlimit: String(n), prop: 'extracts|info', exintro: '1', explaintext: '1', exsentences: '8', inprop: 'url' })}`,
+    { headers: { 'User-Agent': 'desk-pet (https://github.com/SyuQyu/desk-pet)' }, signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw new Error(`wikipedia ${res.status}`);
+  return Object.values((await res.json()).query?.pages || {}).sort((a, b) => a.index - b.index)
+    .map((p) => ({ title: `${p.title} (Wikipedia)`, url: p.fullurl, snippet: plain(p.extract).slice(0, 1000) }));
+}
+async function search(query) {
+  const topic = String(query).replace(FILLER, ' ').replace(/[?!]/g, ' ').replace(/\s+/g, ' ').trim() || query;
+  const got = await Promise.allSettled([wiki(topic), news(topic), bing(query, 5)]);
+  got.forEach((r) => { if (r.status === 'rejected') console.error('[browse]', r.reason?.message); });
+  if (got.every((r) => r.status === 'rejected')) throw new Error('the search sites could not be reached');
+  return got.flatMap((r) => r.value || []);
+}
+
 // Bing: DuckDuckGo is blocked by Indonesian DNS. Its links go through bing.com/ck/a?u=a1<base64url of the real URL>.
-function search(query, n = 8) {
+function bing(query, n = 8) {
   return serial(async () => {
     const { page, done } = await open();
     try {
@@ -113,4 +144,4 @@ function screenshot(url) {
   });
 }
 
-module.exports = { read, search, screenshot, hostAllowed, isPrivate };
+module.exports = { read, search, parseRss, screenshot, hostAllowed, isPrivate };

@@ -397,6 +397,26 @@ Works without an AI key: "open chrome", "buka youtube", "buka folder downloads",
 The AI can only use the tools defined in `actions.js` — never a shell. Closing apps, locking and
 shutdown/restart show Yes/No in her speech bubble first (no answer in 30 s = no); from Discord, as buttons in the DM.
 
+## An assistant that knows you (`agent.js`, `wapersona.js`)
+
+In server mode she works for you, she doesn't only answer:
+
+- **Jobs with several steps** in one sentence: "besok ada apa aja, ada email penting ga, sekalian fokus 50 menit".
+- **She learns who you are.** Every night the day's notes become a short profile (work, people, what's going on, how
+  you like things), facts and to-dos. "Kamu tau apa soal aku?" shows it, "lupain ..." removes a fact.
+- **To-do list** for you and for her: "jumat depan aku bayar kos", "besok jam 9 cek berita AI terus rangkumin".
+- **She speaks up by herself**, 08:00-22:00 and at most five times a day: a clash, a changed deadline, somebody waiting.
+  Nothing new means no message and no AI call. "Jangan ganggu dulu" turns it off. `config.agent` =
+  `{ enabled, from, to, maxPerDay, gapMinutes }`.
+- **WhatsApp replies the way you type.** Your habits are measured from your own messages, the closest real answers you
+  gave are the examples, and each contact gets a small profile. In Discord a draft has **Kirim / Ubah / Nggak**; what
+  you change, or answer yourself instead, teaches her. "Balesin chat X", "kalo bales bos pake bahasa formal".
+- **What only you know she doesn't make up** (where you are, whether you're coming, money): she stalls, tells you, and
+  never sends that by herself, not even to people on the auto-reply list.
+
+Mail and WhatsApp text can make her tell you something, never do something. The notes, profile and style samples are
+kept in the server's database; what one reply needs is sent to the AI model through OpenRouter.
+
 ## Your own character
 Put a `.vrm` in `models/female/` or `models/male/` ([VRoid Studio](https://vroid.com/en/studio) makes them for free).
 A `.vrm` wins over `.glb`. Name, personality, poke lines and voices per character are in `config.json`.

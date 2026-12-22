@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
 const wawatch = require('./wawatch');
+const persona = require('./wapersona');
 
 const BROWSERS = [
   process.env.CHROME_PATH || '',
@@ -17,7 +18,7 @@ const BROWSERS = [
 ];
 
 let client = null, state = { status: 'off', qr: null, me: null, error: null };
-let handlers = { status() {}, message() {} };
+let handlers = { status() {}, message() {}, mine() {} };
 let readyAt = Infinity; // ms; messages sent before WhatsApp connected are old news (synced backlog)
 const chatsById = new Map(); // chatId -> { name, lastFrom }
 
@@ -26,6 +27,7 @@ function setState(patch) { state = { ...state, ...patch }; handlers.status(state
 async function start(userDir, on) {
   handlers = { ...handlers, ...on };
   wawatch.init(userDir);
+  persona.init(userDir);
   if (client) return state;
   readyAt = Infinity;
   const exe = BROWSERS.find((p) => p && fs.existsSync(p));
@@ -83,6 +85,13 @@ async function start(userDir, on) {
       });
     } catch (err) { console.error('[wa] message', err.message); }
   });
+  // What the user types themselves on any of their devices (hers are skipped): wapersona.js learns from it.
+  client.on('message_create', async (msg) => {
+    try {
+      if (!msg.fromMe || msg.type !== 'chat' || persona.wasSent(msg.body) || !msg.timestamp || msg.timestamp * 1000 < readyAt - 60000) return;
+      handlers.mine({ chatId: (await msg.getChat()).id._serialized, text: msg.body });
+    } catch (err) { console.error('[wa] own message', err.message); }
+  });
   client.initialize().catch((err) => { setState({ status: 'error', error: err.message }); client = null; });
   return state;
 }
@@ -95,6 +104,7 @@ async function logout() { try { await client?.logout(); } catch {} await stop();
 
 async function send(chatId, text) {
   if (state.status !== 'ready') throw new Error('WhatsApp is not connected');
+  persona.noteSent(text); // written by her: not a sample of how the user writes
   await client.sendMessage(chatId, text);
 }
 
@@ -132,23 +142,59 @@ async function recent(chatId, limit = 8) {
   return msgs.map((m) => ({ fromMe: m.fromMe, at: (m.timestamp || 0) * 1000, author: m.author || null, text: m.type === 'chat' ? m.body : `[${m.type}]` }));
 }
 
-// How the user writes: their own text messages from their most recent chats (not groups first), newest last.
-// For style only: drafted replies copy their slang, spelling and length. skip(text) leaves out ones Hana sent.
-async function myStyle({ chats = 25, per = 40, skip = () => false } = {}) {
-  if (state.status !== 'ready') return [];
+// How the user writes, from their most recent chats (not groups first), oldest first:
+//   samples = their own text messages; pairs = what the other person said -> what they answered (bubbles sent
+// in a row joined with " / "). For style only (wapersona.js). skip(text) leaves out what Hana sent for them.
+async function myStyle({ chats = 25, per = 40, deep = 10, skip = () => false } = {}) {
+  if (state.status !== 'ready') return { samples: [], pairs: [] };
   const list = (await client.getChats()).filter((c) => !c.archived).sort((a, b) => (a.isGroup - b.isGroup) || ((b.timestamp || 0) - (a.timestamp || 0))).slice(0, chats);
-  const out = [];
-  for (const c of list) {
+  const samples = [], pairs = [];
+  for (const [n, c] of list.entries()) {
     let msgs = [];
-    try { msgs = await c.fetchMessages({ limit: per }); } catch { continue; }
+    try { msgs = await c.fetchMessages({ limit: n < deep ? per * 4 : per }); } catch { continue; }
+    const chatId = c.id._serialized;
     for (const m of msgs) {
       const t = String(m.body || '').trim();
       if (!m.fromMe || m.type !== 'chat' || !t || t.length > 300 || /^https?:\/\/\S+$/.test(t) || skip(t)) continue;
-      out.push({ chatId: c.id._serialized, at: (m.timestamp || 0) * 1000, text: t });
+      samples.push({ chatId, at: (m.timestamp || 0) * 1000, text: t });
     }
+    if (!c.isGroup) for (const p of answers(msgs, skip)) pairs.push({ chatId, ...p });
   }
-  return out.sort((a, b) => a.at - b.at);
+  const old = (a, b) => a.at - b.at;
+  return { samples: samples.sort(old), pairs: pairs.sort(old) };
 }
+// Turns of one chat: their messages in a row, then the user's in a row within 12 hours.
+function answers(msgs, skip = () => false) {
+  const out = [];
+  let them = [], me = [], at = 0;
+  const close = () => { if (them.length && me.length) out.push({ them: them.slice(-4).join(' / ').slice(0, 300), me: me.slice(0, 5).join(' / ').slice(0, 300), at }); };
+  for (const m of msgs) {
+    const t = m.type === 'chat' ? String(m.body || '').replace(/\s+/g, ' ').trim() : `[${m.type}]`;
+    if (!t) continue;
+    const when = (m.timestamp || 0) * 1000;
+    if (!m.fromMe) { if (me.length) { close(); them = []; me = []; } them.push(t); at = when; continue; }
+    if (m.type !== 'chat' || skip(t) || /https?:\/\//.test(t) || when - at > 12 * 3600000) continue;
+    me.push(t);
+  }
+  close();
+  return out;
+}
+
+// Chats where a saved contact wrote last, 2 to 48 hours ago, and it reads like it wants an answer.
+async function waiting(max = 6) {
+  if (state.status !== 'ready') return [];
+  const now = Date.now(), out = [];
+  for (const c of await client.getChats()) {
+    const m = c.lastMessage;
+    if (!m || m.fromMe || c.isGroup || c.archived || c.isMuted || m.type !== 'chat') continue;
+    const age = now - (m.timestamp || 0) * 1000;
+    if (age < 2 * 3600000 || age > 48 * 3600000 || !ASKS.test(m.body || '')) continue;
+    out.push({ chatId: c.id._serialized, name: c.name, at: m.timestamp * 1000, text: m.body });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+const ASKS = /\?|\b(gimana|kapan|dimana|di mana|berapa|bisa (gak|ga|nggak)|jadi (gak|ga|nggak)|tolong|kabarin|bales|jawab|please|pls|can you|could you|let me know)\b/i;
 
 // The user's own recent messages in a chat, newest last: the last `count`, or those containing `contains`.
 async function mine(chatId, { count = 1, contains = '' } = {}) {
@@ -176,4 +222,4 @@ async function deleteChat(chatId, { clear = false } = {}) {
   return true;
 }
 
-module.exports = { start, stop, logout, send, findChat, unread, recent, myStyle, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };
+module.exports = { start, stop, logout, send, findChat, unread, recent, waiting, answers, myStyle, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };

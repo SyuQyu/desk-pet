@@ -32,8 +32,10 @@ async function waHandle(chatId, p) {
   const c = waCfg();
   const said = p.texts.join(' / ').slice(0, 220);
   const conversation = await wa.recent(chatId, 10).catch(() => []);
-  const draft = await brain.draftReply({ name: p.name, conversation });
-  const auto = c.autoReply.some((n) => n && p.name.toLowerCase().includes(String(n).toLowerCase()));
+  const persona = require('../wapersona');
+  const d = p.saved ? await brain.draftReply({ name: p.name, conversation, who: persona.forChat(chatId, said) }) : null;
+  const draft = d?.text;
+  const auto = !d?.unsure && !persona.sensitive(said) && c.autoReply.some((n) => n && p.name.toLowerCase().includes(String(n).toLowerCase()));
   // Someone not in the contacts: just say who wrote what, no reply drafted and nothing to answer Yes/No to.
   if (!p.saved) {
     ui.win?.webContents.send('wa-say', `WA dari ${p.name} (gak ada di kontak): "${said}"`);
@@ -97,7 +99,10 @@ function googleReminders() {
 ipcMain.handle('google-state', () => google.getState());
 ipcMain.handle('google-connect', async (_e, keys) => {
   if (keys) writeEnvKeys(keys); // client ID/secret typed but not saved yet
-  try { await google.connect((url) => shell.openExternal(url)); googleReminders(); }
+  try {
+    await google.connect((url) => shell.openExternal(url)); googleReminders();
+    require('./relay-client').shareGoogle(); // her server reads the calendar and mail
+  }
   catch (err) { return { ...google.getState(), error: err.message }; }
   return google.getState();
 });

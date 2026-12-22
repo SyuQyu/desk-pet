@@ -39,6 +39,16 @@ function init(userDir, { stateChanged } = {}) {
 }
 const isConnected = () => !!token?.refresh_token;
 
+// The login made on the PC (Settings → Google), handed to the server over the relay, and the other way to read it.
+const exportToken = () => (token?.refresh_token ? { ...token } : null);
+function adopt(t) {
+  if (!t || typeof t.refresh_token !== 'string' || t.refresh_token.length > 2000) return false;
+  token = { access_token: String(t.access_token || ''), refresh_token: t.refresh_token, expires_at: Number(t.expires_at) || 0, email: t.email, scope: t.scope };
+  saveToken();
+  setState({ status: 'connected' });
+  return true;
+}
+
 function saveToken() {
   fs.mkdirSync(path.dirname(tokenFile), { recursive: true });
   fs.writeFileSync(tokenFile, JSON.stringify(token, null, 1), { mode: 0o600 });
@@ -332,7 +342,7 @@ async function briefingSection() {
 }
 
 module.exports = {
-  init, configure, isPrivate, getState, isConnected, connect, disconnect,
+  init, configure, isPrivate, getState, isConnected, connect, disconnect, exportToken, adopt,
   calendarUpcoming, gmailUnreadSummary, gmailUnread, events, range,
   startReminders, stopReminders, briefingSection,
 };

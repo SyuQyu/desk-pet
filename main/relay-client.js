@@ -13,6 +13,13 @@ const { USER_DIR, ui, onKeysSaved } = require('./context');
 let pendingKeys = null;
 const pushKeys = () => { if (pendingKeys && send({ type: 'keys', keys: pendingKeys })) { console.log('[relay] keys sent to the server:', Object.keys(pendingKeys).join(', ')); pendingKeys = null; } };
 onKeysSaved((keys) => { pendingKeys = { ...(pendingKeys || {}), ...keys }; pushKeys(); });
+// A fresh Google login (Settings → Google) goes along too, the same way; held until the relay is up.
+let googlePending = false;
+function shareGoogle() { googlePending = true; pushGoogle(); }
+function pushGoogle() {
+  const token = googlePending && require('../google').exportToken();
+  if (token && send({ type: 'google-token', token })) { googlePending = false; console.log('[relay] Google login sent to the server'); }
+}
 const { actionCtx, petRemind } = require('./chat');
 
 let ws = null, retryMs = 5000, timer = null, stopped = false, sync = null;
@@ -46,7 +53,7 @@ function connect(url, token, ca) {
     headers: { authorization: `Bearer ${token}`, 'x-pc-name': os.hostname() },
     handshakeTimeout: 15000,
   });
-  sock.on('open', () => { retryMs = 5000; state.status = 'connected'; state.error = null; console.log('[relay] connected to the server'); sync?.connected(); pushKeys(); });
+  sock.on('open', () => { retryMs = 5000; state.status = 'connected'; state.error = null; console.log('[relay] connected to the server'); sync?.connected(); pushKeys(); pushGoogle(); });
   sock.on('message', (data) => handle(sock, data).catch((err) => console.error('[relay]', err.message)));
   sock.on('error', (err) => { state.error = err.message; });
   sock.on('close', (code) => {
@@ -99,8 +106,10 @@ async function handle(sock, data) {
   // A reminder from the server (Discord timer, calendar): ring here if the user is at the PC, else it DMs.
   if (m.type === 'remind' && m.id) {
     const here = powerMonitor.getSystemIdleTime() < AWAY_S;
-    if (here) petRemind(String(m.text || ''));
-    sock.send(JSON.stringify({ id: m.id, shown: here }));
+    // note = something she brings up herself (agent.js): said calmly, and not during focus mode (then it's a DM).
+    const shown = here && !(m.note && (focus.isFocusing() || !ui.win || ui.win.isDestroyed()));
+    if (shown) { if (m.note) ui.win.webContents.send('wa-say', String(m.text || '')); else petRemind(String(m.text || '')); }
+    sock.send(JSON.stringify({ id: m.id, shown }));
     return;
   }
   if (m.type !== 'tool' || !m.id || !m.name) return;
@@ -147,4 +156,4 @@ const configured = () => !!(process.env.DESKPET_RELAY_URL && process.env.DESKPET
 
 function stop() { stopped = true; clearTimeout(timer); try { ws?.close(); } catch {} ws = null; state.status = 'off'; }
 
-module.exports = { start, stop, awayDm, configured, chat, connected: isOpen, getState: () => ({ ...state }) };
+module.exports = { shareGoogle, start, stop, awayDm, configured, chat, connected: isOpen, getState: () => ({ ...state }) };

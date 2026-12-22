@@ -264,7 +264,55 @@ async function ask(ch, text, ms = CONFIRM_MS) {
   });
 }
 
+// A reply drafted for the user: send it, change it first (a text box with the draft in it), or don't.
+// Resolves { text } to send (edited: true when they changed it), or null. cancel() on the returned
+// promise takes the question back, e.g. when the user already answered on their phone.
+function askDraft(text, draft, ms) {
+  const c = cfg();
+  let cancel = () => {};
+  const job = (async () => {
+    if (!client || state.status !== 'ready' || !c.ownerId) return null;
+    const ch = await (await client.users.fetch(c.ownerId)).createDM();
+    const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+    const id = crypto.randomBytes(6).toString('hex');
+    const button = (what, label, style) => new ButtonBuilder().setCustomId(`pet:${id}:${what}`).setLabel(label).setStyle(style);
+    const row = new ActionRowBuilder().addComponents(button('yes', 'Kirim', ButtonStyle.Success), button('edit', 'Ubah', ButtonStyle.Primary), button('no', 'Nggak', ButtonStyle.Secondary));
+    const m = await ch.send({ content: `${text}\n> ${draft.split(' / ').join('\n> ')}`, components: [row] });
+    return new Promise((resolve) => {
+      const finish = async (answer, interaction) => {
+        if (!pending.delete(id)) return;
+        clearTimeout(timer);
+        const edited = typeof answer === 'string' && answer !== 'cancel';
+        resolve(edited ? { text: answer, edited: answer !== draft } : answer === true ? { text: draft, edited: false } : null);
+        const end = edited ? `→ **Dikirim:** ${answer}` : answer === true ? '→ **Dikirim**' : answer === 'cancel' ? '→ Kamu udah bales sendiri.' : interaction ? '→ Nggak dikirim' : '→ Gak dijawab, jadi gak dikirim.';
+        const edit = { content: `${text}\n> ${draft.split(' / ').join('\n> ')}\n${end}`, components: [] };
+        try { if (interaction) await interaction.update(edit); else await m.edit(edit); } catch {}
+      };
+      finish.draft = draft;
+      cancel = () => finish('cancel');
+      const timer = setTimeout(() => finish(false), ms);
+      pending.set(id, finish);
+    });
+  })();
+  job.cancel = () => cancel();
+  return job;
+}
+
 async function handleInteraction(i) {
+  const e = /^pet:([0-9a-f]+):(edit|text)$/.exec(i.customId || '');
+  if (e && i.user?.id === cfg().ownerId) {
+    const finish = pending.get(e[1]);
+    if (!finish) { await i.reply?.({ content: 'Udah lewat waktunya.', ephemeral: true }).catch(() => {}); return; }
+    if (e[2] === 'text') { // the text box was sent
+      const t = String(i.fields.getTextInputValue('t') || '').trim().replace(/\s*\n+\s*/g, ' / ');
+      await finish(t || false, i);
+      return;
+    }
+    const { ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+    const input = new TextInputBuilder().setCustomId('t').setLabel('Pesannya (baris baru = bubble baru)').setStyle(TextInputStyle.Paragraph).setMaxLength(1500).setValue(finish.draft.split(' / ').join('\n'));
+    await i.showModal(new ModalBuilder().setCustomId(`pet:${e[1]}:text`).setTitle('Ubah balasan').addComponents(new ActionRowBuilder().addComponents(input)));
+    return;
+  }
   if (!i.isButton?.()) return;
   const m = /^pet:([0-9a-f]+):(yes|no)$/.exec(i.customId || '');
   if (!m || i.user?.id !== cfg().ownerId) return; // not ours, or not the owner: ignore
@@ -321,6 +369,6 @@ function split(text, max = 1900) {
 }
 
 module.exports = {
-  start, stop, restart, unpair, dm, askOwner, dmFile, notifyAway, getState: publicState, blockReason, PC_TOOLS, DEFAULTS,
+  start, stop, restart, unpair, dm, askOwner, askDraft, dmFile, notifyAway, getState: publicState, blockReason, PC_TOOLS, DEFAULTS,
   _test: { deleteRequest, handleMessage, handleInteraction, ask, split, setHooks: (x) => { h = { ...h, ...x }; }, setReady: (c) => { client = c; state.status = 'ready'; }, pairing: () => pairing },
 };

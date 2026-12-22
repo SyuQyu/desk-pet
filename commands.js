@@ -43,7 +43,7 @@ function record(name, args, out, via) {
   log = log.filter((e) => at - e.at < LOG_DAYS * 86400000).slice(-400);
   saveLog();
 }
-const NOT_LOGGED = new Set(['action_log', 'memory_recall', 'get_ai_cost', 'habits_summary']);
+const NOT_LOGGED = new Set(['action_log', 'memory_recall', 'get_ai_cost', 'habits_summary', 'user_profile']);
 function shortArgs(a) {
   const o = {};
   for (const [k, v] of Object.entries(a || {})) o[k] = typeof v === 'string' ? v.slice(0, 120) : v;

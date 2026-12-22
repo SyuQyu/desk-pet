@@ -118,6 +118,26 @@ test('confirm asks with buttons; the owner answers, others cannot; silence is a 
   assert.match(ch2.sent[0].edits[0].content, /No answer/);
 });
 
+test('a WhatsApp draft: send, change it in a text box, or take the question back', async () => {
+  reset({ ownerId: '1' });
+  const ch = channel();
+  t.setReady({ users: { fetch: async () => ({ createDM: async () => ch }) } });
+  const wait = () => new Promise((r) => setTimeout(r, 5));
+  const idOf = (what) => ch.sent.at(-1).payload.components[0].components.map((b) => b.data.custom_id).find((x) => x.endsWith(what));
+  let modal = null;
+  const click = (customId, extra = {}) => ({ isButton: () => true, customId, user: { id: '1' }, update: async () => {}, showModal: async (m) => { modal = m.toJSON(); }, ...extra });
+  let p = discord.askDraft('Bales?', 'oke / gas', 5000); await wait();
+  await t.handleInteraction(click(idOf(':yes')));
+  assert.deepEqual(await p, { text: 'oke / gas', edited: false });
+  p = discord.askDraft('Bales?', 'oke / gas', 5000); await wait();
+  await t.handleInteraction(click(idOf(':edit')));
+  assert.equal(modal.components[0].components[0].value, 'oke\ngas');
+  await t.handleInteraction(click(modal.custom_id, { isButton: () => false, fields: { getTextInputValue: () => 'gas\nntar malem' } }));
+  assert.deepEqual(await p, { text: 'gas / ntar malem', edited: true });
+  p = discord.askDraft('Bales?', 'oke', 5000); await wait(); p.cancel();
+  assert.equal(await p, null);
+});
+
 test('away DMs only when idle long enough, and long text is split', async () => {
   reset({ ownerId: '1', awayDm: true, awayMinutes: 10 });
   const sent = [];

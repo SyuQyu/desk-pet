@@ -17,6 +17,8 @@ const google = require('./google');
 const briefing = require('./briefing');
 const usage = require('./usage');
 const relay = require('./server/relay');
+const agent = require('./agent');
+const persona = require('./wapersona');
 
 const DIR = process.env.DESKPET_DIR || __dirname;
 const CONFIG_FILE = path.join(DIR, 'config.json');
@@ -69,8 +71,10 @@ relay.on('memory', (m) => sync.handle(m));
 relay.on('turns', (m) => sync.handle(m));
 relay.on('wawatch', (m) => sync.handle(m));
 // ---------- the pet's conversation (the PC sends every chat turn here; one mind for both places) ----------
+let lastChat = 0; // when the user last talked to her, anywhere
 const pcChats = new Map(); // id -> AbortController
 relay.on('chat', async (m) => {
+  lastChat = Date.now();
   const id = m.id, ac = new AbortController();
   pcChats.set(id, ac);
   const images = (Array.isArray(m.images) ? m.images : []).filter((u) => typeof u === 'string' && /^data:image\//.test(u)).slice(0, 3);
@@ -110,6 +114,12 @@ relay.on('keys', (m) => {
   log('[keys] from the PC:', keys.map(([k]) => k).join(', '));
   if (keys.some(([k]) => k === 'DISCORD_BOT_TOKEN')) log('[keys] new Discord token: used after the next restart');
 });
+// Google connected (again) in the PC's Settings: the login is used here, where the calendar and mail are read.
+relay.on('google-token', (m) => {
+  if (!google.adopt(m.token)) return;
+  log('[google] login from the PC');
+  google.startReminders(remindUser, { leadMin: gc.remindMinutes });
+});
 relay.on('chat-cancel', (m) => pcChats.get(m.id)?.abort());
 relay.on('dm', (m) => discord.dm(`⏰ ${String(m.text || '').slice(0, 1500)}`).catch(() => {})); // PC timer, user away
 // A reminder rings once: on the PC when the user is at it, otherwise as a Discord DM.
@@ -137,6 +147,7 @@ discord.start({
     if (s.status === 'ready') waNotifyQr();
   },
   chat: async (text, ctx) => {
+    lastChat = Date.now();
     if (/^\W*(qr|login|scan)\s*(wa|whatsapp)?\W*$/i.test(text)) { // a fresh WhatsApp login QR
       if (wa.getState().status === 'ready') return { emotion: 'happy', text: 'WhatsApp-nya udah nyambung kok, gak perlu scan lagi.' };
       await wa.stop().catch(() => {}); waQrSent = null; waQrMsg = null; waQrSince = 0; waRun();
@@ -164,12 +175,71 @@ require('./commands').startScheduler(async (s) => {
   await discord.dm(`🗓️ ${s.task}\n${String(r.text || '').slice(0, 1800)}`);
 });
 
+// ---------- working on her own (agent.js): the half-hourly look at the user's day, her own to-dos, the night run ----------
+const hhmm = (d) => new Date(d).toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
+async function signals() {
+  const out = [];
+  if (google.isConnected()) {
+    try {
+      const now = new Date(), list = (await google.events(now, new Date(+now + 30 * 3600000))).filter((e) => !e.allDay);
+      for (let i = 1; i < list.length; i++) {
+        const a = list[i - 1], b = list[i];
+        if (b.start < a.end && a.title !== b.title) out.push({ key: `clash:${a.id}:${b.id}`, text: `Calendar clash: "${a.title}" ${hhmm(a.start)}-${hhmm(a.end)} overlaps "${b.title}" at ${hhmm(b.start)}` });
+      }
+      const early = list.find((e) => e.start.toDateString() !== now.toDateString());
+      if (early && Number(hhmm(early.start).slice(0, 2)) < 9 && Number(hhmm(now).slice(0, 2)) >= 19) out.push({ key: `early:${early.id}`, text: `Tomorrow starts early: "${early.title}" at ${hhmm(early.start)}` });
+    } catch (e) { log('[agent] calendar', e.message); }
+    try { // already filtered and masked by google.js
+      for (const m of (await google.gmailUnread(5)).items) out.push({ key: `mail:${m.from}:${m.subject}`.slice(0, 120), text: `Unread mail from ${m.from}: "${m.subject}" (${m.snippet})`, repeatMs: 7 * 86400000 });
+    } catch (e) { log('[agent] mail', e.message); }
+  }
+  try {
+    for (const c of await wa.waiting()) out.push({ key: `wa:${c.chatId}:${c.at}`, dmOnly: true, repeatMs: 7 * 86400000, text: `${c.name} is waiting for an answer on WhatsApp since ${hhmm(c.at)}: "${String(c.text).slice(0, 160)}" (you can offer to draft a reply)` });
+  } catch (e) { log('[agent] wa', e.message); }
+  return out;
+}
+const agentCtx = (label) => ({
+  remote: 'discord', via: label, server: true, delegate, blockTool, remind: remindUser, statusLines: statusLines(),
+  confirm: (text) => discord.askOwner(`🗓️ (${label}) ${text}`, 10 * 60000),
+  sendImage: (buffer, name) => discord.dmFile('', buffer, name), status() {}, focus: null, images: [],
+});
+agent.start({
+  log, signals, voice: brain.voice, think: brain.think,
+  lastChat: () => lastChat,
+  config: () => config.agent || {},
+  // At the PC she says it herself; away, or about WhatsApp (the user wants that in Discord only), it's a DM.
+  say: async (text, { dmOnly }) => {
+    const r = dmOnly ? null : await relay.request({ type: 'remind', note: true, text }, 10000);
+    if (!r?.shown) await discord.dm(`💭 ${text}`);
+  },
+  act: async (t) => {
+    const r = await brain.runAs('to-do', () => brain.chat(`[A to-do of your own whose time has come; do it now and report the result] ${t.text}`, agentCtx('to-do')));
+    await discord.dm(`✅ ${t.text}\n${String(r.text || '').slice(0, 1800)}`);
+  },
+});
+// A connection that needs the user (WhatsApp QR, Google login) is said once a day until it's fixed.
+const nagged = {};
+setInterval(() => {
+  const h = Number(hhmm(Date.now()).slice(0, 2));
+  if (h < 9 || h >= 21 || discord.getState().status !== 'ready') return;
+  const nag = (key, broken, text) => {
+    if (!broken) { nagged[key] = { since: 0, last: 0 }; return; }
+    const n = nagged[key] = nagged[key]?.since ? nagged[key] : { since: Date.now(), last: 0 };
+    if (Date.now() - n.since < 30 * 60000 || Date.now() - n.last < 24 * 3600000) return;
+    n.last = Date.now();
+    discord.dm(text).catch(() => {});
+  };
+  nag('wa', waCfg().enabled && ['off', 'error'].includes(wa.getState().status), '📵 WhatsApp-ku belum login, jadi aku gak bisa baca atau bales chat kamu. Ketik **qr wa** di sini, terus scan dari HP (Perangkat tertaut).');
+  nag('google', config.google && !google.isConnected(), '📅 Login Google-ku udah kedaluwarsa, jadi kalender sama email kamu gak kebaca. Sambungin lagi di PC: Settings → Google → Connect; nanti otomatis kekirim ke aku.');
+}, 10 * 60000).unref();
+
 // What she knows for sure about her connections, so she never guesses them from old messages.
 function statusLines() {
   const w = wa.getState();
   return [
     w.status === 'ready' ? `WhatsApp is connected (as ${w.me || 'the user'}): you can read, send and delete messages.`
       : `WhatsApp is not connected (${w.status}); the user can type "qr wa" to get a login QR here.`,
+    google.isConnected() ? 'Google Calendar and Gmail are connected.' : 'Google is not connected: calendar and mail can\'t be read until the user reconnects it at the PC (Settings, Google).',
     relay.connected() ? 'The user\'s PC is on and connected: PC things work.' : 'The user\'s PC is off or Desk Pet isn\'t running there: PC things can\'t be done now.',
   ];
 }
@@ -224,6 +294,7 @@ function waRun() {
       if (waQr) waNotifyQr();
     },
     message: waIncoming,
+    mine: waMine,
   });
 }
 function waIncoming(m) {
@@ -235,58 +306,100 @@ function waIncoming(m) {
   p.timer = setTimeout(() => { waPending.delete(m.chatId); waQueue = waQueue.then(() => waHandle(m.chatId, p)).catch((e) => log('[wa]', e.message)); }, 6000);
   waPending.set(m.chatId, p);
 }
-// ---------- how the user writes on WhatsApp (for drafts that read like them) ----------
-// Their own sent messages from recent chats, refreshed every 12 h; what Hana sent for them is left out.
-const store = require('./store');
-const styleFile = path.join(DIR, 'data', 'wa-style.json');
-const sentFile = path.join(DIR, 'data', 'wa-sent-by-hana.json');
-let waStyle = store.read(styleFile) || { updated: 0, samples: [] };
-let hanaSent = store.read(sentFile) || [];
-const noteHanaSent = (text) => { hanaSent = [...hanaSent, ...String(text).split(' / ').map((t) => t.trim())].slice(-300); store.write(sentFile, hanaSent); };
+// ---------- how the user writes on WhatsApp (wapersona.js), so drafts read like them ----------
 async function refreshStyle(force) {
-  if (!force && Date.now() - waStyle.updated < 12 * 3600 * 1000) return;
+  if (!force && persona.age() < 12 * 3600 * 1000 && persona._state().data.pairs.length) return;
   try {
-    const sent = new Set(hanaSent);
-    const samples = await wa.myStyle({ skip: (t) => sent.has(t) });
-    if (!samples.length) return;
-    waStyle = { updated: Date.now(), samples: samples.slice(-600) };
-    store.write(styleFile, waStyle);
-    log('[wa] style samples:', waStyle.samples.length);
+    const h = await wa.myStyle({ skip: persona.wasSent });
+    if (persona.setHistory(h)) log('[wa] style:', h.samples.length, 'messages,', h.pairs.length, 'answers');
   } catch (e) { log('[wa] style', e.message); }
 }
 setInterval(() => { if (wa.getState().status === 'ready') refreshStyle(); }, 3600 * 1000).unref();
-const styleFor = (chatId) => ({
-  same: waStyle.samples.filter((m) => m.chatId === chatId).map((m) => m.text),
-  other: waStyle.samples.filter((m) => m.chatId !== chatId).map((m) => m.text),
-});
-// A draft may be several bubbles ("a / b"): sent as separate messages, like the user does.
+async function knowPerson(chatId, name) {
+  if (!persona.personDue(chatId, Date.now())) return;
+  try {
+    const chat = (await wa.recent(chatId, 80)).filter((m) => m.text);
+    if (chat.length >= 6) persona.setPerson(chatId, name, await brain.describePerson({ name, conversation: chat }));
+  } catch (e) { log('[wa] person', e.message); }
+}
+// When somebody asks about time, the draft may use the calendar: busy times only, no titles.
+async function busyTimes(said) {
+  if (!google.isConnected() || !/\b(kapan|jam|bisa|free|kosong|sibuk|luang|ketemu|besok|bsk|nanti|ntar|hari ini|lusa|when|today|tomorrow|available|meet)\b/i.test(said)) return '';
+  try {
+    const now = new Date(), list = (await google.events(now, new Date(+now + 48 * 3600000))).filter((e) => !e.allDay);
+    const day = (d) => d.toLocaleDateString('en-GB', { timeZone: 'Asia/Jakarta', weekday: 'long' });
+    return list.length ? `Busy: ${list.slice(0, 12).map((e) => `${day(e.start)} ${hhmm(e.start)}-${hhmm(e.end)}`).join(', ')}. Otherwise nothing planned in the next two days.` : 'Nothing planned in the next two days.';
+  } catch { return ''; }
+}
+async function makeDraft(chatId, name, said, { hint = '', auto = false } = {}) {
+  await refreshStyle();
+  await knowPerson(chatId, name);
+  const conversation = await wa.recent(chatId, 40).catch(() => []);
+  if (!conversation.length) return null;
+  const heard = said || conversation.filter((m) => !m.fromMe).slice(-3).map((m) => m.text).join(' / ');
+  // Without the user reading it first, nothing from their calendar goes out.
+  return brain.draftReply({ name, conversation, hint, who: persona.forChat(chatId, heard), known: auto ? '' : await busyTimes(heard) });
+}
+wa.replyFor = (c, hint) => makeDraft(c.chatId, c.name, '', { hint }); // the whatsapp_reply tool (actions.js)
+// A draft may be several bubbles ("a / b"): sent as separate messages with a typing pause, like the user does.
 async function waSendDraft(chatId, draft) {
-  for (const part of String(draft).split(' / ').map((t) => t.trim()).filter(Boolean)) await wa.send(chatId, part);
-  noteHanaSent(draft);
+  for (const [i, part] of persona.bubbles(draft).entries()) {
+    if (i) await new Promise((r) => setTimeout(r, Math.min(4000, 700 + part.length * 45)));
+    await wa.send(chatId, part);
+  }
+}
+
+// The user answered themselves: the open question about that chat is taken back, and what they wrote instead of
+// the draft is kept as a lesson.
+const waAsking = new Map(); // chatId -> { ask, draft, said, wrote: [], timer }
+function waMine({ chatId, text }) {
+  const a = waAsking.get(chatId);
+  if (!a) return;
+  a.wrote.push(text);
+  a.ask?.cancel?.();
+  clearTimeout(a.timer);
+  a.timer = setTimeout(() => {
+    waAsking.delete(chatId);
+    if (persona.learn({ chatId, them: a.said, draft: a.draft, wrote: a.wrote.join(' / ') })) log('[wa] learned from the user\'s own answer');
+  }, 45000);
 }
 
 async function waHandle(chatId, p) {
   const c = waCfg();
   const said = p.texts.join(' / ').slice(0, 500);
   if (!p.saved) { await discord.dm(`💬 WA dari ${p.name} (gak ada di kontak): "${said}"`); return; }
-  await refreshStyle();
-  const conversation = await wa.recent(chatId, 25).catch(() => []);
-  const draft = await brain.draftReply({ name: p.name, conversation, style: styleFor(chatId) });
-  const auto = c.autoReply.some((n) => n && p.name.toLowerCase().includes(String(n).toLowerCase()));
+  const careful = persona.sensitive(said);
+  const listed = !careful && c.autoReply.some((n) => n && p.name.toLowerCase().includes(String(n).toLowerCase()));
+  const d = await makeDraft(chatId, p.name, said, { auto: listed });
+  const draft = d?.text;
   if (!draft) {
     const paused = !usage.allows('whatsapp') ? ' (draft balasan dijeda, budget AI hari ini habis)' : '';
     await discord.dm(`💬 WA dari ${p.name}: "${said}"${paused}`);
     return;
   }
+  const auto = listed && !d.unsure; // what only the user knows is asked, even for people on the auto-reply list
+  // Answered while the draft was being written: nothing left to do.
+  const last = (await wa.recent(chatId, 1).catch(() => []))[0];
+  if (last?.fromMe) return;
   if (auto) {
-    await waSendDraft(chatId, draft).catch((e) => log('[wa] send', e.message));
+    try { await waSendDraft(chatId, draft); }
+    catch (e) { log('[wa] send', e.message); await discord.dm(`Gagal bales ${p.name}: ${e.message}`); return; }
     await discord.dm(`💬 WA dari ${p.name}: "${said}"\nAku udah bales: "${draft}"`);
     return;
   }
-  const yes = await discord.askOwner(`WA dari ${p.name}: "${said}"\nBales: "${draft}"?`, 10 * 60000);
-  if (!yes) return;
-  try { await waSendDraft(chatId, draft); await discord.dm('Udah aku kirim.'); }
-  catch (e) { await discord.dm(`Gagal kirim: ${e.message}`); }
+  // Not waited for here: other chats go on while this one waits for the user.
+  const ask = discord.askDraft(`💬 WA dari ${p.name}: "${said}"${careful ? '\n-# ⚠️ Ini soal penting/uang, cek dulu ya.' : d.unsure ? `\n-# 🤔 Yang ini cuma kamu yang tau jawabannya${d.wants ? ` (${d.wants})` : ''}, jadi aku ngulur dulu. Tekan Ubah kalau mau jawab langsung.` : ''}\nBales gini?`, draft, 30 * 60000);
+  const old = waAsking.get(chatId);
+  if (old) { old.ask?.cancel?.(); clearTimeout(old.timer); }
+  const mine = { ask, draft, said, wrote: [] };
+  waAsking.set(chatId, mine);
+  ask.then(async (r) => {
+    if (!mine.wrote.length && waAsking.get(chatId) === mine) waAsking.delete(chatId);
+    if (!r) return;
+    if (r.edited && persona.learn({ chatId, them: said, draft, wrote: r.text })) log('[wa] learned from an edited draft');
+    try { await waSendDraft(chatId, r.text); }
+    catch (e) { await discord.dm(`Gagal kirim ke ${p.name}: ${e.message}`); }
+  }).catch((e) => log('[wa] ask', e.message));
 }
 if (waCfg().enabled) waRun();
 // WhatsApp sometimes hangs in "connecting"/"starting" after a restart: past 5 minutes, start it again
