@@ -8,7 +8,7 @@ const steps = [
   ['--require', stub, 'test-habits.js'],
   ['--require', stub, 'test-focus.js'],
   ['--require', stub, 'test-secretguard.js'],
-  ['--require', stub, '--test', '--test-concurrency=4', 'test-quick.js', 'test-wake.js', 'test-clipboard.js', 'test-spotify.js', 'test-discord.js', 'test-brain.js', 'test-sync.js', 'test-wawatch.js', 'test-wa-watch-flow.js', 'test-store.js', 'test-commands.js', 'test-agent.js', 'test-wapersona.js', 'test-ack.js', 'test-calendar.js', 'test-edges.js', 'test-jobs.js', 'test-gwrite.js', 'test-assist.js'],
+  ['--require', stub, '--test', '--test-concurrency=4', 'test-quick.js', 'test-wake.js', 'test-clipboard.js', 'test-spotify.js', 'test-discord.js', 'test-brain.js', 'test-sync.js', 'test-wawatch.js', 'test-wa-watch-flow.js', 'test-store.js', 'test-commands.js', 'test-agent.js', 'test-wapersona.js', 'test-ack.js', 'test-calendar.js', 'test-edges.js', 'test-jobs.js', 'test-wa-stall.js', 'test-gwrite.js', 'test-assist.js'],
 ];
 const run = (s) => new Promise((resolve) => {
   const args = s.map((a) => (/^(test-.*|check)\.js$/.test(a) ? path.join(__dirname, a) : a));

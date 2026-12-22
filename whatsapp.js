@@ -22,10 +22,37 @@ let handlers = { status() {}, message() {}, mine() {} };
 let readyAt = Infinity; // ms; messages sent before WhatsApp connected are old news (synced backlog)
 const chatsById = new Map(); // chatId -> { name, lastFrom }
 
-function setState(patch) { state = { ...state, ...patch }; handlers.status(state); }
+function setState(patch) { state = { ...state, ...patch }; watch(state.status); handlers.status(state); }
+
+// Now and then WhatsApp Web is logged in and synced, but the library never says "ready" (it waits for an answer of
+// the page that doesn't come) and nothing works until a restart. So it is restarted here, a few times at most.
+const PATIENCE = { starting: 180000, connecting: 90000 };
+let stallTimer = null, stalls = 0;
+function watch(status) {
+  clearTimeout(stallTimer); stallTimer = null;
+  if (status === 'ready') stalls = 0;
+  if (!PATIENCE[status]) return;
+  stallTimer = setTimeout(async () => {
+    const old = client;
+    if (!old || state.status !== status) return;
+    if (++stalls > 4) { stalls = 0; await quit(old); setState({ status: 'error', error: 'WhatsApp keeps getting stuck while connecting.' }); return; }
+    console.log(`[wa] stuck at "${status}", starting it again (${stalls})`);
+    await quit(old);
+    if (again && !client) start(...again).catch((e) => console.error('[wa]', e.message));
+  }, PATIENCE[status]);
+  stallTimer.unref?.();
+}
+// Closes a browser that may not answer any more.
+async function quit(c) {
+  if (client === c) client = null;
+  await Promise.race([Promise.resolve(c.destroy()).catch(() => {}), new Promise((r) => setTimeout(r, 10000))]);
+  try { c.pupBrowser?.process()?.kill('SIGKILL'); } catch {}
+}
+let again = null; // the arguments of the last start()
 
 async function start(userDir, on) {
   handlers = { ...handlers, ...on };
+  again = [userDir, on];
   wawatch.init(userDir);
   persona.init(userDir);
   if (client) return state;
@@ -37,21 +64,22 @@ async function start(userDir, on) {
     authStrategy: new LocalAuth({ dataPath: path.join(userDir, 'wa-session') }),
     puppeteer: { executablePath: exe, headless: true, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'] },
   });
+  const self = client, on1 = (event, fn) => self.on(event, (...a) => { if (client === self) return fn(...a); }); // one that was given up says nothing any more
   setState({ status: 'starting', qr: null, error: null, loggedOut: false });
-  client.on('qr', async (qr) => setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 260 }) }));
-  client.on('authenticated', () => setState({ status: 'connecting', qr: null }));
-  client.on('ready', () => { readyAt = Date.now(); }); // listeners run in order: this one first
-  client.on('ready', () => setState({ status: 'ready', qr: null, me: client.info?.pushname || client.info?.wid?.user || null }));
-  client.on('auth_failure', (m) => setState({ status: 'error', error: `Login failed: ${m}` }));
+  on1('qr', async (qr) => setState({ status: 'qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 260 }) }));
+  on1('authenticated', () => setState({ status: 'connecting', qr: null }));
+  on1('ready', () => { readyAt = Date.now(); }); // listeners run in order: this one first
+  on1('ready', () => setState({ status: 'ready', qr: null, me: client.info?.pushname || client.info?.wid?.user || null }));
+  on1('auth_failure', (m) => setState({ status: 'error', error: `Login failed: ${m}` }));
   // Logged out (or the old session refused): close this browser for good, or it keeps making QRs nobody can
   // use. state.loggedOut tells the caller a fresh start (new QR) is needed.
-  client.on('disconnected', (r) => {
+  on1('disconnected', (r) => {
     console.log('[wa] disconnected:', r);
     const old = client; client = null;
     setState({ status: 'off', qr: null, error: r === 'LOGOUT' ? null : `Disconnected: ${r}`, loggedOut: r === 'LOGOUT' });
     old?.destroy().catch(() => {});
   });
-  client.on('message', async (msg) => {
+  on1('message', async (msg) => {
     try {
       if (msg.fromMe || msg.isStatus || msg.from === 'status@broadcast') return;
       // Backlog synced on connect (written while the app was closed): skip it, only new messages count.
@@ -86,21 +114,21 @@ async function start(userDir, on) {
     } catch (err) { console.error('[wa] message', err.message); }
   });
   // What the user types themselves on any of their devices (hers are skipped): wapersona.js learns from it.
-  client.on('message_create', async (msg) => {
+  on1('message_create', async (msg) => {
     try {
       if (!msg.fromMe || msg.type !== 'chat' || persona.wasSent(msg.body) || !msg.timestamp || msg.timestamp * 1000 < readyAt - 60000) return;
       const chat = await msg.getChat();
       handlers.mine({ chatId: chat.id._serialized, name: chat.name, text: msg.body });
     } catch (err) { console.error('[wa] own message', err.message); }
   });
-  client.initialize().catch((err) => { setState({ status: 'error', error: err.message }); client = null; });
+  self.initialize().catch((err) => { if (client !== self) return; setState({ status: 'error', error: err.message }); client = null; });
   return state;
 }
 
 // Message types worth telling the user about.
 const CONTENT = new Set(['chat', 'image', 'video', 'audio', 'ptt', 'document', 'sticker', 'location', 'vcard', 'multi_vcard', 'poll_creation']);
 
-async function stop() { try { await client?.destroy(); } catch {} client = null; setState({ status: 'off', qr: null }); }
+async function stop() { again = null; try { await client?.destroy(); } catch {} client = null; setState({ status: 'off', qr: null }); }
 async function logout() { try { await client?.logout(); } catch {} await stop(); }
 
 async function send(chatId, text) {
