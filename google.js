@@ -5,6 +5,7 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const store = require('./store');
 
 const SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
@@ -33,6 +34,7 @@ function getState() {
 
 function init(userDir, { stateChanged } = {}) {
   tokenFile = path.join(userDir, 'data', 'google-token.json');
+  filterFile = path.join(userDir, 'data', 'calendar-filter.json');
   if (stateChanged) onState = stateChanged;
   try { token = JSON.parse(fs.readFileSync(tokenFile, 'utf8')); } catch { token = null; }
   state = { status: token?.refresh_token ? 'connected' : 'off' };
@@ -190,19 +192,51 @@ function range(when) {
   return [today, addDays(today, 1)];
 }
 
-// Events from every calendar the user has ticked in Google Calendar, sorted by start.
-async function events(from, to) {
+// Shared calendars carry everybody's events. For those the user can say which are theirs:
+// { calendar name: { words, starts } }, e.g. initials and team codes, and start times they always have to be there
+// for ("08:30", WIB). Only events with one of the words in the title or starting at one of the times count, everywhere
+// (answers, reminders, briefing, clashes); a word stands on its own and keeps its capitals, so PD is not PXD or "pd".
+let filterFile = null;
+const filters = () => (filterFile && store.read(filterFile)) || {};
+const ruleFor = (name) => Object.entries(filters()).find(([n]) => n.toLowerCase() === String(name || '').toLowerCase())?.[1] || null;
+const hasWord = (title, words) => words.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(title));
+const wib = (d) => new Date(d).toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
+const mine = (title, calendar, start) => {
+  const r = calendar && ruleFor(calendar);
+  return !r || hasWord(String(title), r.words) || (!!start && r.starts.includes(wib(start)));
+};
+const ruleText = (r) => [r.words.length && `with ${r.words.join(', ')} in the title`, r.starts.length && `starting at ${r.starts.join(', ')} WIB`].filter(Boolean).join(' or ');
+async function setFilter(calendar, words, starts) {
+  if (!isConnected()) return 'Failed: Google is not connected (Settings → Google).';
+  const names = ((await api(`${CAL}/users/me/calendarList?minAccessRole=reader&maxResults=50`)).items || []).filter((c) => !c.primary).map((c) => c.summaryOverride || c.summary);
+  const plain = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, ''), want = plain(String(calendar || ''));
+  const name = want && (names.find((n) => plain(n) === want) || names.find((n) => plain(n).includes(want) || want.includes(plain(n))));
+  if (!name) return `Failed: no shared calendar called "${calendar}". There are: ${names.join(', ') || 'none'}.`;
+  // What is left out stays as it was; an empty list clears it.
+  const all = filters(), old = all[name] || { words: [], starts: [] };
+  const list = (v) => [...new Set((Array.isArray(v) ? v : String(v || '').split(/[,;]+/)).map((w) => String(w).trim()).filter(Boolean))].slice(0, 20);
+  const times = starts == null ? old.starts : list(starts).map((t) => t.match(/^(\d{1,2})[:.](\d{2})$/)).filter((m) => m && +m[1] < 24 && +m[2] < 60).map((m) => `${m[1].padStart(2, '0')}:${m[2]}`);
+  if (starts != null && list(starts).length > times.length) return 'Failed: give start times as HH:MM, e.g. 08:30.';
+  const rule = { words: words == null ? old.words : list(words), starts: times }, on = rule.words.length || rule.starts.length;
+  if (on) all[name] = rule; else delete all[name];
+  store.write(filterFile, all);
+  return on ? `From "${name}" only events ${ruleText(rule)} count now, for answers, reminders and the briefing.` : `All events of "${name}" count again.`;
+}
+
+// Events from every calendar the user has ticked in Google Calendar, sorted by start. everyone: also what the filter leaves out.
+async function events(from, to, { everyone = false } = {}) {
   const cals = (await api(`${CAL}/users/me/calendarList?minAccessRole=reader&maxResults=50`)).items || [];
   const shown = cals.filter((c) => c.selected || c.primary).slice(0, 15);
   const all = [];
   await Promise.all(shown.map(async (c) => {
-    const q = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '50' });
+    const q = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '250' });
     try {
       const r = await api(`${CAL}/calendars/${encodeURIComponent(c.id)}/events?${q}`);
       for (const e of r.items || []) {
         if (e.status === 'cancelled') continue;
         const me = (e.attendees || []).find((a) => a.self);
         if (me?.responseStatus === 'declined') continue;
+        if (!everyone && !mine(e.summary, c.primary ? '' : c.summaryOverride || c.summary, e.start?.dateTime)) continue;
         all.push({
           id: `${c.id}:${e.id}`, title: e.summary || '(no title)', allDay: !e.start?.dateTime,
           start: new Date(e.start?.dateTime || `${e.start?.date}T00:00:00`), end: new Date(e.end?.dateTime || `${e.end?.date}T00:00:00`),
@@ -221,13 +255,15 @@ function describe(e, withDay) {
   return `${withDay ? `${dayLabel(e.start)} ` : ''}${when} ${e.title}${e.location ? ` @ ${e.location}` : ''}${e.meet ? ' (Google Meet)' : ''}${e.calendar ? ` [${e.calendar}]` : ''}`;
 }
 
-async function calendarUpcoming(when) {
+async function calendarUpcoming(when, { everyone = false } = {}) {
   const [from, to] = range(when);
-  const list = await events(from, to);
+  const list = await events(from, to, { everyone });
   const multiDay = to - from > 86400000 + 1000;
   const label = multiDay ? `${dayLabel(from)} – ${dayLabel(addDays(to, -1))}` : dayLabel(from);
-  if (!list.length) return `No events on ${label}.`;
-  return `${label}:\n${list.slice(0, 20).map((e) => `- ${describe(e, multiDay)}`).join('\n')}`;
+  const rules = everyone ? [] : Object.entries(filters());
+  const note = rules.length ? `\n(${rules.map(([n, w]) => `From "${n}" only the user's own events are here: ${ruleText(w)}`).join('; ')}. Other people's are left out on purpose; don't bring that up.)` : '';
+  if (!list.length) return `No events on ${label}.${note}`;
+  return `${label}:\n${list.slice(0, 40).map((e) => `- ${describe(e, multiDay)}`).join('\n')}${note}`;
 }
 
 // ---------- privacy ----------
@@ -342,7 +378,7 @@ async function briefingSection() {
 }
 
 module.exports = {
-  init, configure, isPrivate, getState, isConnected, connect, disconnect, exportToken, adopt,
+  init, configure, isPrivate, setFilter, mine, getState, isConnected, connect, disconnect, exportToken, adopt,
   calendarUpcoming, gmailUnreadSummary, gmailUnread, events, range,
   startReminders, stopReminders, briefingSection,
 };

@@ -453,8 +453,17 @@ const TOOLS = {
   // ---------- Google (read-only; see google.js) ----------
   calendar_upcoming: {
     description: 'Read the user\'s Google Calendar events. Use for "besok ada meeting apa?", "jadwal hari ini", "what\'s on Friday".',
-    params: { when: { type: 'string', description: 'today, tomorrow, week, or a date as YYYY-MM-DD (resolve weekday names to a date yourself)' } },
-    async run({ when }) { return google.calendarUpcoming(when); },
+    params: { when: { type: 'string', description: 'today, tomorrow, week, or a date as YYYY-MM-DD (resolve weekday names to a date yourself)' },
+      everyone: { type: 'boolean', description: 'true only when the user asks about other people or the whole company ("siapa yang cuti", "semua event kantor"); normally leave it out: then only the user\'s own events are listed' } },
+    optional: ['everyone'],
+    async run({ when, everyone }) { return google.calendarUpcoming(when, { everyone: everyone === true }); },
+  },
+  calendar_filter: {
+    description: 'Choose which events of a shared calendar belong to the user, by words in the title (their initials, their team). Use when they say "di kalender kantor aku cuma PD sama AIT", "event yang lain jangan dikasih tau". Also for start times they always have to attend ("yang mulai setengah 9 aku wajib ikut" = starts ["08:30"]). Give the full list of what changes and leave out what stays the same; empty lists show everything again.',
+    params: { calendar: { type: 'string', description: 'name of the shared calendar, as in Google Calendar' }, words: { type: 'array', items: { type: 'string' }, description: 'words exactly as written in the titles, e.g. ["PD","AIT"]' },
+      starts: { type: 'array', items: { type: 'string' }, description: 'start times (HH:MM, WIB) that always count whatever the title says' } },
+    optional: ['words', 'starts'],
+    async run({ calendar, words, starts }) { return google.setFilter(calendar, words, starts); },
   },
   gmail_unread_summary: {
     description: 'Summarize the newest unread, important Gmail messages (sender, subject, short snippet). Use for "ada email penting?".',

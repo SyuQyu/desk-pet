@@ -84,6 +84,8 @@ instead of sitting, hops procedurally, and so on); without any clips she uses si
 
 ## Using her
 - Drag to move (she dangles, then drops onto the taskbar when you let go). Click to poke. **Double-click or Ctrl+Alt+H to chat**, Esc closes.
+- On a shared (office) calendar she can stick to your own events: "di kalender CRHT aku cuma PD sama AIT, dan yang
+  mulai setengah 9 aku wajib ikut". Answers, reminders, the briefing and clash warnings all follow it.
 - When an answer takes more than a second she says so first ("Bentar, aku cek jadwal kamu dulu ya."), the real
   answer follows, and on long jobs she lets you hear from her every fifteen seconds (`ack.js`).
 - She starts talking as soon as the first sentence of her reply is written: the reply streams in and
