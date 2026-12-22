@@ -32,6 +32,7 @@ public static class W {
     return l;
   }
   [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
   [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmGetRect(IntPtr h, int attr, out RECT val, int size);
   // The visible frame, without the invisible resize borders GetWindowRect includes (attr 9 = EXTENDED_FRAME_BOUNDS).
@@ -103,6 +104,7 @@ while ($true) {
           $sb = New-Object Text.StringBuilder 256; [void][W]::GetWindowText($h, $sb, 256)
           $fr = [W]::Frame($h)
           $items += @{ hwnd = [int64]$h; proc = $name; title = $sb.ToString(); x = $r.L; y = $r.T; w = $r.R - $r.L; h = $r.B - $r.T;
+                       glass = (([W]::GetWindowLong($h, -20) -band 0x20) -ne 0); # clicks go through it: an overlay, nothing to see
                        zoomed = [W]::IsZoomed($h); frame = @{ x = $fr.L; y = $fr.T; w = $fr.R - $fr.L; h = $fr.B - $fr.T } }
         }
         $o = @{ ok = $true; windows = $items }

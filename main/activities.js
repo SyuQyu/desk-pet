@@ -7,6 +7,7 @@ const win32 = require('../win32');
 const screenLook = require('../screen');
 const { W, H, FEET, ui } = require('./context');
 const { OWN_PROC, foregroundShared, dipRect } = require('./windows');
+const { openEdge, edgeOpen } = require('./edges');
 
 // Windows that are probably playing a video: by title (sites, "nonton") or by player.
 const VIDEO_TITLE = /youtube|netflix|twitch|vimeo|prime video|disney\+|hotstar|vidio|\bviu\b|iqiyi|wetv|bilibili|crunchyroll|dailymotion|\banime|nonton|\bmovie|\bfilm\b|\bepisode|\beps?\s?\d|\bvlc\b/i;
@@ -43,6 +44,25 @@ const FITS = {
   peek: (t) => !t.maximized && !t.fullscreen && t.h >= 300 && t.w >= 300 && t.y >= 120,
   sit: (t) => !t.maximized && !t.fullscreen && t.w >= 360 && t.y >= 380,
 };
+const NOT_A_WINDOW = /overlay|^(textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|lockapp)$/i;
+// How much of the edge she needs, and how much room over it.
+const EDGE = { peek: { up: 90, down: 40, min: 260 }, sit: { up: 200, down: 20, min: 300 } };
+// Every window she could use or that could be in the way, front to back.
+async function stack() {
+  const r = await win32.visibleWindows();
+  return (r.ok ? r.windows : []).filter((w) => w.hwnd && !w.glass && !OWN_PROC.test(w.proc || '') && !NOT_A_WINDOW.test(w.proc || '') && !(/^explorer$/i.test(w.proc || '') && /^program manager$/i.test(w.title || '')))
+    .map((w) => describe(w));
+}
+const inFront = (list, hwnd) => { const i = list.findIndex((w) => w.hwnd === hwnd); return i < 0 ? null : list.slice(0, i); };
+// Its top edge where it can be seen, or null when other windows cover it.
+function openAt(t, need, list) {
+  const above = inFront(list, t.hwnd);
+  if (!above) return null; // not on screen (another desktop, closed meanwhile)
+  const spans = openEdge(t, above, EDGE[need]);
+  if (!spans.length) return null;
+  const s = spans.reduce((a, c) => (c.x1 - c.x0 > a.x1 - a.x0 ? c : a));
+  return need === 'sit' ? { ...t, x: s.x0, w: s.x1 - s.x0, spans } : { ...t, spans }; // she stays on the part that shows
+}
 async function targetWindow(need) {
   let t = null;
   const f = await foregroundShared();
@@ -52,14 +72,15 @@ async function targetWindow(need) {
     const i = hwnd ? await win32.windowInfo(hwnd) : null;
     if (i?.ok && !i.minimized && i.w) t = describe(i, hwnd);
   }
-  if (!need || (t && FITS[need](t))) return t;
-  const r = await win32.visibleWindows();
-  for (const w of r.ok ? r.windows : []) {
-    if (!w.hwnd || OWN_PROC.test(w.proc || '') || /^(explorer|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost)$/i.test(w.proc || '') || !w.title) continue;
-    const d = describe(w);
-    if (FITS[need](d)) return d;
+  if (!need) return t;
+  const list = await stack();
+  const own = t && FITS[need](t) && openAt(t, need, list);
+  if (own) return own;
+  for (const d of list) {
+    const o = d.title && FITS[need](d) && openAt(d, need, list);
+    if (o) return o;
   }
-  return t;
+  return null;
 }
 ipcMain.handle('target-window', (_e, need) => targetWindow(need));
 
@@ -90,9 +111,10 @@ ipcMain.handle('peek-start', async (_e, where) => {
     lean = 0;
   } else {
     target = await targetWindow('peek');
-    if (!target || !FITS.peek(target)) return null;
+    if (!target) return null;
     // Standing behind it, only her head over its top edge (somewhere along the middle, clear of its buttons).
-    x = target.x + target.w * (0.25 + Math.random() * 0.45) - W / 2;
+    const s = target.spans.reduce((a, c) => (c.x1 - c.x0 > a.x1 - a.x0 ? c : a));
+    x = s.x0 + 130 + (s.x1 - s.x0 - 260) * (0.15 + Math.random() * 0.6) - W / 2;
     y = target.y - (FEET - HEAD_PX + SHOW_PX);
     lean = 0;
     where = 'window-top';
@@ -101,7 +123,7 @@ ipcMain.handle('peek-start', async (_e, where) => {
   ui.win.setPosition(x, y);
   clip = target ? { hide: { x: target.x - x, y: target.y - y, w: target.w, h: target.h } }
     : { show: { x: db.x - x, y: db.y - y, w: db.width, h: db.height } };
-  peek = { home, hwnd: target?.hwnd || null, tx: target?.x, ty: target?.y };
+  peek = { home, hwnd: target?.hwnd || null, tx: target?.x, ty: target?.y, looks: 0 };
   if (peek.hwnd) peekTimer = setInterval(followPeek, 300);
   return { where, clip, lean, title: target?.title || null };
 });
@@ -117,8 +139,19 @@ async function followPeek() {
     return;
   }
   const r = rectOf(i);
-  if (r.x === p.tx && r.y === p.ty) return;
   const b = ui.win.getBounds();
+  // Another window slid over the edge she hides behind: she'd be a head in mid-air, so she comes out.
+  if (++p.looks % 3 === 0) {
+    const list = await stack();
+    if (peek !== p) return;
+    const above = inFront(list, p.hwnd), cx = b.x + W / 2;
+    if (list.length && (!above || !edgeOpen(r, above, cx - 90, cx + 90, EDGE.peek))) {
+      stopPeekFollow();
+      if (ui.win && !ui.win.isDestroyed()) ui.win.webContents.send('peek-lost');
+      return;
+    }
+  }
+  if (r.x === p.tx && r.y === p.ty) return;
   ui.win.setPosition(Math.round(b.x + r.x - p.tx), Math.round(b.y + r.y - p.ty));
   p.tx = r.x; p.ty = r.y;
 }

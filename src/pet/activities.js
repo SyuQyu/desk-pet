@@ -302,7 +302,7 @@ async function startPeek({ where, auto } = {}) {
   where = where === 'window' || where === 'top' || where === 'left' || where === 'right' ? where : null;
   if (where === 'window') {
     const f = await window.pet.targetWindow('peek').catch(() => null);
-    if (!f || f.maximized || f.fullscreen || f.h < 300 || f.w < 300 || f.y < 120) return 'Failed: there is no window she can hide behind (it needs a window that is not maximized, at least 300 px tall, with room above it).';
+    if (!f || f.maximized || f.fullscreen || f.h < 300 || f.w < 300 || f.y < 120) return 'Failed: there is no window she can hide behind (it needs one that is not maximized, not behind another window, at least 300 px tall, with room above it).';
   }
   const go = async () => {
     if (!auto) await whenFree();
@@ -349,7 +349,7 @@ async function startSitWindow() {
   if (S.hanging) return 'Failed: she is hanging from a window right now.';
   if (S.focus.phase === 'focus') return 'Failed: focus mode is on, so she stays on the taskbar.';
   const f = await window.pet.targetWindow('sit').catch(() => null);
-  if (!f) return 'Failed: no window to sit on: the user needs to have a window open (and click on it first).';
+  if (!f) return 'Failed: no window to sit on: she needs one that is not maximized, not behind another window, and has room above it.';
   if (f.maximized || f.fullscreen) return `Failed: the ${f.title ? `"${f.title}"` : ''} window is maximized, so there is no room above it to sit. It works on a window that isn't maximized.`;
   if (f.y < 380 || f.w < 360) return 'Failed: that window is too close to the top of the screen (or too narrow) for her to sit on.';
   (async () => { await whenFree(); await clearStage(); console.log('[activity] sat on the window:', await roamUp(now(), f, 150 + Math.random() * 150), screenX, screenY); })();
