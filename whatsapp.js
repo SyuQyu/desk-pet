@@ -26,7 +26,9 @@ function setState(patch) { state = { ...state, ...patch }; watch(state.status); 
 
 // Now and then WhatsApp Web is logged in and synced, but the library never says "ready" (it waits for an answer of
 // the page that doesn't come) and nothing works until a restart. So it is restarted here, a few times at most.
-const PATIENCE = { starting: 180000, connecting: 45000 }; // connecting normally takes 3-4 s
+// Connecting normally takes 3-4 s. "Starting" gets long: after a new login WhatsApp first downloads the chats, and
+// closing it in the middle of that can break the login.
+const PATIENCE = { starting: 15 * 60000, connecting: 45000 };
 let stallTimer = null, stalls = 0;
 function watch(status) {
   clearTimeout(stallTimer); stallTimer = null;
@@ -51,8 +53,9 @@ function mainFrameOnly(page) {
 // Closes a browser that may not answer any more.
 async function quit(c) {
   if (client === c) client = null;
-  await Promise.race([Promise.resolve(c.destroy()).catch(() => {}), new Promise((r) => setTimeout(r, 10000))]);
-  try { c.pupBrowser?.process()?.kill('SIGKILL'); } catch {}
+  // Killed only when it doesn't close by itself: a browser killed while it is saving can lose the login.
+  const closed = await Promise.race([Promise.resolve(c.destroy()).then(() => true, () => false), new Promise((r) => setTimeout(r, 20000))]);
+  if (!closed) try { c.pupBrowser?.process()?.kill('SIGKILL'); } catch {}
 }
 let again = null; // the arguments of the last start()
 
@@ -76,6 +79,7 @@ async function start(userDir, on) {
   on1('authenticated', () => { mainFrameOnly(self.pupPage); setState({ status: 'connecting', qr: null }); });
   on1('ready', () => { readyAt = Date.now(); }); // listeners run in order: this one first
   on1('ready', () => setState({ status: 'ready', qr: null, me: client.info?.pushname || client.info?.wid?.user || null }));
+  self.on('loading_screen', () => { if (client === self && state.status === 'starting') watch('starting'); }); // still downloading: start counting again
   on1('auth_failure', (m) => setState({ status: 'error', error: `Login failed: ${m}` }));
   // Logged out (or the old session refused): close this browser for good, or it keeps making QRs nobody can
   // use. state.loggedOut tells the caller a fresh start (new QR) is needed.
@@ -134,7 +138,7 @@ async function start(userDir, on) {
 // Message types worth telling the user about.
 const CONTENT = new Set(['chat', 'image', 'video', 'audio', 'ptt', 'document', 'sticker', 'location', 'vcard', 'multi_vcard', 'poll_creation']);
 
-async function stop() { again = null; try { await client?.destroy(); } catch {} client = null; setState({ status: 'off', qr: null }); }
+async function stop() { again = null; stalls = 0; try { await client?.destroy(); } catch {} client = null; setState({ status: 'off', qr: null }); }
 async function logout() { try { await client?.logout(); } catch {} await stop(); }
 
 async function send(chatId, text) {
