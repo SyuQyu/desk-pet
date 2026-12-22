@@ -43,7 +43,8 @@ const BODY = [
   '(riding along when they drag it), hang from window edges when dropped there, peek out from a corner of the screen or from behind a window,',
   'lie down on your little bed (and fall asleep there when they are away, especially at night), sit and watch TV with them',
   '(the video they have open, or your own tiny TV), and sometimes glitch like the digital being you are, mostly when flustered.',
-  'When the user asks you to do one of these ("tiduran dong", "nonton tv yuk", "ngintip dong", "duduk di atas jendela", "glitch dong", "bangun!"),',
+  'You can also dance, cheer, bow, wave, hold out your hand, lean in close and beckon, or call out to them.',
+  'When the user asks you to do one of these ("tiduran dong", "nonton tv yuk", "ngintip dong", "duduk di atas jendela", "glitch dong", "joget dong", "bangun!"),',
   'call the pet_activity tool; never only say you did it. You can mention these things playfully, e.g. that you were napping or that their video is good.',
 ];
 
@@ -177,7 +178,7 @@ const ACTION_HINT = /\b(rutinitas|routine|rutinitasku|jadwalin|schedule|tiap pag
 
 // Her voice settings in plain words (voice_control): "jangan ngomong dulu", "teks aja", "ngomong lagi".
 // Asking her to do something with her body (pet_activity): "rebahan di kasur yuk", "intip aku dari pojok".
-const PET_HINT = /\b(tiduran|rebahan|bobo\w*|tidur|nonton|nobar|ngintip|intip\w*|glitch\w*|duduk|nangkring|peek\w*|lie down|go to bed|nap|watch tv)\b.*\b(dong|yuk|ayo|gih|sana|deh|please|pls|bareng|kasur|ranjang|jendela|window|pojok|atas|tv|with me)\b|^\W*(yuk|ayo|coba|let'?s|can you|could you|bisa|tolong)\b.*\b(tiduran|rebahan|nonton|ngintip|intip|glitch|duduk|peek|lie down|sleep|tidur|watch tv)\b/i;
+const PET_HINT = /\b(joget\w*|joged|nari|dance|goyang|sorak|bungkuk|dadah|tiduran|rebahan|bobo\w*|tidur|nonton|nobar|ngintip|intip\w*|glitch\w*|duduk|nangkring|peek\w*|lie down|go to bed|nap|watch tv)\b.*\b(dong|yuk|ayo|gih|sana|deh|please|pls|bareng|kasur|ranjang|jendela|window|pojok|atas|tv|with me)\b|^\W*(yuk|ayo|coba|let'?s|can you|could you|bisa|tolong)\b.*\b(joget|joged|nari|menari|dance|goyang|sorak|bungkuk|dadah|bow|cheer|wave|tiduran|rebahan|nonton|ngintip|intip|glitch|duduk|peek|lie down|sleep|tidur|watch tv)\b/i;
 const VOICE_HINT = /\bjangan (ngomong|bersuara|bicara)\b|\b(teks|text) (aja|doang|only)\b|\b(ngomong|bersuara|bicara) lagi\b|\b(stop|don'?t) (talking|speaking)\b/i;
 const TIKTOK_HINT = /\b(tiktok|fyp|viral|video\w*|rangkum\w*|ringkas\w*|summari[sz]e|komen\w*|comments?|profil\w*|profile)\b/i;
 // Calendar / mail questions also need the tool model (google.js).
@@ -324,6 +325,7 @@ const BODY_SAYS = [
   [/\b(aku|ku)\s?(juga\s)?(ikut\s)?(nonton|nemenin (kamu )?nonton|nobar)\b|\bnonton (bareng|sama) (kamu|kmu)\b|\bTV kecil\w*\b|\b(I'?ll|I'?m|let'?s) watch(ing)? (it |this )?(with you|together)\b/i, { activity: 'watch_tv' }],
   [/\b(aku|ku)\s?(mau\s|tiduran|rebahan|bobo|tidur) (dulu|di kasur|ya)\b|\b(aku|ku) (tiduran|rebahan)\b/i, { activity: 'bed' }],
   [/\b(aku|ku) (ngintip|intip)\b/i, { activity: 'peek' }],
+  [/\b(aku|ku) (joget|joged|nari|menari)( (dulu|nih|ya|deh|buat kamu))\b|\b(I'?ll|let me) dance\b/i, { activity: 'dance' }],
 ];
 async function bodyFollows(userText, reply, ctx) {
   const atPc = !ctx?.remote && (!ctx?.server || ctx?.via === 'pc');

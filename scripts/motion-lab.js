@@ -20,7 +20,7 @@ function config() {
   const urls = (d, re) => Object.fromEntries((fs.existsSync(d) ? fs.readdirSync(d) : []).filter((f) => re.test(f))
     .map((f) => [path.basename(f, path.extname(f)).toLowerCase(), pathToFileURL(path.join(d, f)).href]));
   return { ...c, ...c.characters[who], characterKey: who, hasKeys: {}, speak: false, wakeWord: false, walk: true, selftestAct: 'lab', ...(process.env.LAB_CONFIG ? JSON.parse(process.env.LAB_CONFIG) : {}),
-    modelUrl: Object.values(urls(dir, /\.(vrm|glb)$/i))[0], animations: urls(path.join(APP, 'animations'), /\.fbx$/i),
+    modelUrl: Object.values(urls(dir, /\.(vrm|glb)$/i))[0], animations: { ...urls(path.join(APP, 'animations'), /\.(fbx|json)$/i), ...(process.env.LAB_CLIPS ? urls(process.env.LAB_CLIPS, new RegExp(process.env.LAB_CLIPS_RE || '\\.json$', 'i')) : {}) },
     props: urls(path.join(APP, 'models', 'props'), /^(tv|bed|pouf)\.glb$/i) };
 }
 

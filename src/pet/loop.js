@@ -19,6 +19,7 @@ import { WALK_FACING, WALK_SPEED } from './rig-vrm.js';
 import { Spring } from './motion.js';
 import { glitching, drawGlitch } from './glitch.js';
 import { updateProps, propsMoving } from './props.js';
+import { placeBubble } from './bubble.js';
 
 // Everything that moves her as a whole goes through a spring: no abrupt starts, stops or turns.
 const sp = { facing: new Spring(), walk: new Spring(), baseX: new Spring(), slide: new Spring(), scale: new Spring(1), peek: new Spring(), yaw: new Spring(), pitch: new Spring(), lean: new Spring(), sway: new Spring() };
@@ -29,6 +30,15 @@ const timer = new THREE.Timer();
 let blinkIn = 2 + Math.random() * 3, blinkT = 0;
 // Little in-place hop (poke, happy, called): 1 → 0.
 let hopT = 0;
+const crown = new THREE.Vector3();
+// The mouse resting somewhere: she doesn't stare at it, but looks about a little, and back.
+const glance = { yaw: 0, pitch: 0, next: 0 };
+function lookAbout(t) {
+  if (t < glance.next) return;
+  const away = Math.random() < 0.55;
+  glance.yaw = away ? (Math.random() - 0.5) * 0.8 : 0; glance.pitch = away ? (Math.random() - 0.6) * 0.3 : 0;
+  glance.next = t + (away ? 1.2 + Math.random() * 2.2 : 2.5 + Math.random() * 4);
+}
 export function hopInPlace() { hopT = 1; }
 
 function busyMoving() {
@@ -115,8 +125,10 @@ function tick() {
   const looking = S.mode !== 'walk' && S.mode !== 'sleep' && S.pose !== 'lie';
   const calm = S.focus.phase === 'focus' ? 0.35 : 1; // focusing: only glances, slowly
   const at = S.lookAt || cursor;
-  const yaw = looking ? clamp((at.x - innerWidth / 2) / 600, -0.7, 0.7) * calm : 0;
-  const pitch = looking ? clamp((at.y - innerHeight * 0.36) / 600, -0.4, 0.4) * calm : 0;
+  const resting = looking && !S.lookAt && S.mode === 'idle' && !S.activity && !S.chatOpen && !S.busy && calm === 1 && now() - (cursor.movedAt || 0) > 5;
+  if (resting) lookAbout(now()); else glance.yaw = glance.pitch = 0;
+  const yaw = looking ? clamp((at.x - innerWidth / 2) / 600 + glance.yaw, -0.7, 0.7) * calm : 0;
+  const pitch = looking ? clamp((at.y - innerHeight * 0.36) / 600 + glance.pitch, -0.4, 0.4) * calm : 0;
   S.lookYawTo = yaw; S.lookPitchTo = pitch;
   // Typing (keys keep the system awake while the mouse sits still): she watches the cursor more closely.
   const typing = looking && cursor.idle < 1.5 && now() - (cursor.movedAt || 0) > 2;
@@ -141,6 +153,7 @@ function tick() {
   S.speaking = voiceActive() || S.talking;
   rig.pose(S, t, dt);
   updateProps(dt, rig, root);
+  if (rig.headTop?.(crown)) { crown.project(camera); placeBubble(((crown.x + 1) / 2) * innerWidth, ((crown.y + 1) / 2) * innerHeight, dt); }
   renderer.render(scene, camera);
   drawGlitch();
   frameNo++;

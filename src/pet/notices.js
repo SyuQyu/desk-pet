@@ -2,7 +2,7 @@
  * Things main.js asks her to say on her own: WhatsApp lines, Discord notes, reminders, the morning briefing,
  * habit nudges and focus-mode lines.
  */
-import { S, setMode, setEmotion } from './state.js';
+import { S, setMode, setEmotion, gesture } from './state.js';
 import { say, hideBubble } from './bubble.js';
 import { speak } from './speech.js';
 import { hopInPlace } from './loop.js';
@@ -20,7 +20,7 @@ window.pet.onRemind(async (text) => {
 // Morning briefing (briefing.js): wake up, wave, and say it.
 window.pet.onBriefing(async ({ emotion, text, lang }) => {
   if (S.mode === 'sleep') setMode('idle');
-  hideBubble(); setMode('wave', 2); setEmotion(emotion || 'happy', 10); hopInPlace();
+  hideBubble(); if (!gesture('greet')) setMode('wave', 2); setEmotion(emotion || 'happy', 10); hopInPlace();
   console.log('[briefing]', text);
   if (S.speak) await speak(text, lang, { ms: 15000 }).catch(() => say(text, { ms: 15000 })); else say(text, { ms: 15000 });
 });
@@ -35,6 +35,6 @@ window.pet.onFocusSay(async ({ text, emotion, cheer }) => {
   for (let i = 0; asking && i < 240; i++) await wait(500); // never talk over a Yes/No
   if (S.mode === 'sleep') setMode('idle');
   setEmotion(emotion || 'neutral', cheer ? 8 : 5);
-  if (cheer) { hopInPlace(); setMode('wave', 2); }
+  if (cheer) { hopInPlace(); if (!gesture('cheer')) setMode('wave', 2); }
   if (S.speak) await speak(text).catch(() => say(text)); else say(text, { ms: 12000 });
 });

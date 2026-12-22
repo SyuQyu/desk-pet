@@ -4,11 +4,33 @@
  */
 import { $ } from './config.js';
 import { S } from './state.js';
+import { clamp } from './util.js';
+import { Spring } from './motion.js';
 
 export const bubbleEl = $('bubble'), textEl = $('text');
 let bubbleTimer, typeTimer, typeDone = null, typeTarget = '', sayHook = null;
 /** Runs `fn` whenever she is about to say something (activities.js: a peek ends so the bubble can be read). */
 export function onSay(fn) { sayHook = fn; }
+
+// ---------- where it is: just above her head, wherever that is (standing, sitting, lying in bed, on a window) ----------
+const at = { x: new Spring(innerWidth / 2), y: new Spring(386) }, aim = { x: innerWidth / 2, y: 386 };
+let placed = '';
+/** Called every frame with the top of her head, in px from the left and the bottom of the window. */
+export function placeBubble(x, y, dt) {
+  // Small sways don't move it: it would be hard to read.
+  if (Math.abs(x - aim.x) > 9) aim.x = x;
+  if (Math.abs(y - 4 - aim.y) > 7) aim.y = y - 4;
+  const shown = bubbleEl.classList.contains('show'), half = bubbleEl.offsetWidth / 2;
+  const cx = clamp(aim.x, Math.min(half + 8, innerWidth / 2), Math.max(innerWidth - half - 8, innerWidth / 2));
+  const by = Math.max(60, Math.min(aim.y, innerHeight - bubbleEl.offsetHeight - 14)); // all of it in the window, clear of the chat box
+  if (shown) { at.x.to(cx, 0.09, dt); at.y.to(by, by > at.y.x ? 0.04 : 0.09, dt); } else { at.x.set(cx); at.y.set(by); }
+  const tail = clamp(aim.x - at.x.x, -Math.max(0, half - 24), Math.max(0, half - 24));
+  const css = `${at.x.x.toFixed(1)}px ${at.y.x.toFixed(1)}px ${tail.toFixed(1)}px`;
+  if (css === placed) return;
+  placed = css;
+  const [l, b, t] = css.split(' ');
+  bubbleEl.style.left = l; bubbleEl.style.bottom = b; bubbleEl.style.setProperty('--tail', t);
+}
 
 /** Cancels the pending auto-hide. */
 export function clearBubbleTimer() { clearTimeout(bubbleTimer); }

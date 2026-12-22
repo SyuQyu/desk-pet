@@ -3,9 +3,9 @@
  * emotion and one-shot clips. Each change wakes the render loop.
  */
 import { cfg } from './config.js';
-import { now } from './util.js';
+import { now, pick } from './util.js';
 import { rig } from './model.js';
-import { IDLE_FIDGETS } from './rig-vrm.js';
+import { isFidget } from './rig-vrm.js';
 import { kick } from './loop.js';
 import { glitch } from './glitch.js';
 
@@ -51,7 +51,7 @@ export const S = {
 
 export function setMode(m, secs = 0) {
   if (m !== S.mode) S.modeSince = now();
-  if (m !== 'idle' && IDLE_FIDGETS.includes(S.oneShot)) S.oneShot = null; // a fidget never holds up real moves
+  if (m !== 'idle' && isFidget(S.oneShot)) S.oneShot = null; // a fidget never holds up real moves
   S.mode = m; S.modeUntil = secs ? now() + secs : 0;
   kick();
 }
@@ -61,6 +61,17 @@ export function playOnce(name) {
   if (!d) return 0;
   S.oneShot = name; S.oneShotUntil = now() + d - 0.12;
   kick();
+  return d;
+}
+const lastVersion = {};
+/** Dances, greets, bows... (rig-vrm.js): one of the versions she has, not the last one again. Seconds, 0 if she can't now. */
+export function gesture(kind) {
+  if (S.perched || S.pose || S.dragging || S.hanging || S.activity || S.mode === 'sleep') return 0;
+  const all = rig?.clipsOf?.(kind) || [], name = pick(all.length > 1 ? all.filter((n) => n !== lastVersion[kind]) : all);
+  if (!name) return 0;
+  if (S.mode !== 'idle') setMode('idle');
+  const d = playOnce(name);
+  if (d) { lastVersion[kind] = name; S.modeSince = now(); if (kind === 'dance' || kind === 'cheer') setEmotion('happy', d); }
   return d;
 }
 export function setEmotion(e, secs = 6) {

@@ -5,5 +5,5 @@ const base = require('./package.json').build;
 
 module.exports = {
   ...base,
-  files: [...base.files, 'models/**/*.vrm', 'models/**/*.glb', 'animations/*.fbx'],
+  files: [...base.files, 'models/**/*.vrm', 'models/**/*.glb', 'animations/*.fbx', 'animations/*.json'],
 };

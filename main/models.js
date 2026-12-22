@@ -26,12 +26,12 @@ function findModelIn(dir) {
   return found ? pathToFileURL(found).href : null;
 }
 
-// Shared Mixamo clips (animations/<name>.fbx) — retargeted at runtime onto VRM models.
+// Shared clips: Mixamo (animations/<name>.fbx, retargeted at runtime onto VRM models) and motion recordings (<name>.json, tools/bvh_to_clip.py).
 function findAnimations() {
   const out = {};
   for (const dir of [path.join(APP_DIR, 'animations'), ANIM_DIR]) {
     if (!fs.existsSync(dir)) continue;
-    for (const f of fs.readdirSync(dir).filter((x) => /\.fbx$/i.test(x))) {
+    for (const f of fs.readdirSync(dir).filter((x) => /\.(fbx|json)$/i.test(x))) {
       out[path.basename(f, path.extname(f)).toLowerCase()] = pathToFileURL(path.join(dir, f)).href;
     }
   }
@@ -62,7 +62,7 @@ function seedFromInstall() {
   }
   const anims = path.join(APP_DIR, 'animations');
   if (!fs.existsSync(anims)) return;
-  for (const f of fs.readdirSync(anims).filter((x) => /\.fbx$/i.test(x))) {
+  for (const f of fs.readdirSync(anims).filter((x) => /\.(fbx|json)$/i.test(x))) {
     const to = path.join(ANIM_DIR, f);
     if (!fs.existsSync(to)) { fs.mkdirSync(ANIM_DIR, { recursive: true }); fs.copyFileSync(path.join(anims, f), to); }
   }

@@ -200,9 +200,9 @@ const TOOLS = {
     },
   },
   pet_activity: {
-    description: 'Do something with your own body on the desktop. watch_tv: sit down on your pouf and watch TV with the user ("duduk di pouf" = this) (the video they have open on screen, or your own tiny TV). bed: lie down on your little bed (sleep=true to doze off right away). peek: peek out from a corner of the screen or from behind a window (where: left, right, top or window; leave it out to pick). sit_window: sit on top of the window the user is using; you ride along when they move it. glitch: flicker like a digital glitch. stretch, wave, yawn, look_around: a quick move. stop: stop what you are doing and stand up. Call it whenever the user asks for one of these ("tiduran dong", "nonton tv yuk", "ngintip dong", "duduk di atas jendela", "glitch dong", "bangun!", "go to bed"); never just say you did it.',
+    description: 'Do something with your own body on the desktop. watch_tv: sit down on your pouf and watch TV with the user ("duduk di pouf" = this) (the video they have open on screen, or your own tiny TV). bed: lie down on your little bed (sleep=true to doze off right away). peek: peek out from a corner of the screen or from behind a window (where: left, right, top or window; leave it out to pick). sit_window: sit on top of the window the user is using; you ride along when they move it. glitch: flicker like a digital glitch. dance: dance for them. cheer: both arms up, for good news. bow: a polite bow. invite: hold out your hand to them. beckon: lean in close and wave them over. call_out: shout "hey!" with your hands round your mouth. shy: fidget shyly. stretch, wave, yawn, look_around: a quick move. stop: stop what you are doing and stand up. Call it whenever the user asks for one of these ("tiduran dong", "nonton tv yuk", "ngintip dong", "duduk di atas jendela", "glitch dong", "joget dong", "bangun!", "go to bed"); never just say you did it.',
     params: {
-      activity: { type: 'string', enum: ['watch_tv', 'bed', 'peek', 'sit_window', 'glitch', 'stretch', 'wave', 'yawn', 'look_around', 'stop'] },
+      activity: { type: 'string', enum: ['watch_tv', 'bed', 'peek', 'sit_window', 'glitch', 'dance', 'cheer', 'bow', 'invite', 'beckon', 'call_out', 'shy', 'stretch', 'wave', 'yawn', 'look_around', 'stop'] },
       where: { type: 'string', enum: ['left', 'right', 'top', 'window'], description: 'peek only: where to peek from' },
       sleep: { type: 'boolean', description: 'bed only: fall asleep' },
     },
@@ -606,8 +606,12 @@ const PET_CMDS = [
   [/^(?:(?:ayo|yuk|coba) )?(?:ngintip|intip|peek)(?: (?:dari|from))? (?:balik|belakang|behind|behind the|samping|ujung|pinggir) ?(?:jendela|window|the window)(?:nya)?PLEASE$/, { activity: 'peek', where: 'window' }],
   [/^(?:(?:ayo|yuk|coba) )?(?:duduk|nangkring|naik|sit|climb)(?: (?:di|ke|on|onto))?(?: (?:atas|top of|the top of))? (?:jendela|window|the window|windownya|jendelanya|jendela ini|this window)PLEASE$/, { activity: 'sit_window' }],
   [/^(?:(?:ayo|yuk|coba) )?(?:glitch|ngeglitch|nge glitch|glitching|glitchin|error(?:in)? dong)PLEASE$/, { activity: 'glitch' }],
+  [/^(?:(?:ayo|yuk|coba|mau liat kamu|let s|can you|bisa) )?(?:joget|jogetin|jogetan|joged|nari|menari|dance|dancing|goyang)(?: (?:lagi|again|for me|buat aku|bareng|with me))?PLEASE$/, { activity: 'dance' }],
+  [/^(?:(?:ayo|yuk|coba) )?(?:dadah|dadahin|dada|lambaiin tangan|lambaikan tangan|melambai|wave|wave at me|wave to me)PLEASE$/, { activity: 'wave' }],
+  [/^(?:(?:ayo|yuk|coba) )?(?:sorak|bersorak|semangatin aku|cheer|cheer for me|cheer me on)PLEASE$/, { activity: 'cheer' }],
+  [/^(?:(?:ayo|yuk|coba) )?(?:bungkuk|membungkuk|kasih hormat|bow|take a bow)PLEASE$/, { activity: 'bow' }],
   [/^(?:bangun|berdiri|udahan|udah udahan|stand up|wake up|get up)(?: (?:hana|ren))?PLEASE$/, { activity: 'stop' }],
-  [/^(?:udahan|stop|berhenti|selesai) (?:nonton|nontonnya|tidur|tidurnya|tiduran|tiduranya|tiduranny|rebahan|ngintip|ngintipnya)(?:nya)?PLEASE$/, { activity: 'stop' }],
+  [/^(?:udahan|stop|berhenti|selesai) (?:nonton|nontonnya|tidur|tidurnya|tiduran|tiduranya|tiduranny|rebahan|ngintip|ngintipnya|joget|jogetnya|nari|narinya)(?:nya)?PLEASE$/, { activity: 'stop' }],
 ].map(([re, args]) => [new RegExp(re.source.replace('PLEASE', PLEASE)), args]);
 function petCommand(text) {
   const t = norm(text).replace(/^(?:hana|hanna|hannah|ren)\s+/, '').replace(/\s+(?:hana|hanna|hannah|ren)$/, '');

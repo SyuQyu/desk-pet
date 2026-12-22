@@ -65,7 +65,7 @@ export class Inertia {
   /** The bones hold this frame's target pose; turns it into what she really shows. */
   apply(dt) {
     dt = Math.max(dt, 1e-3);
-    const { p } = this, half = this.fresh ? 0 : this.pending, cap = 9; // rad/s: a glitchy frame must not fling a limb
+    const { p } = this, half = this.fresh ? 0 : this.pending, cap = 14; // rad/s: a glitchy frame must not fling a limb
     if (half) {
       this.left = half * 7;
       for (const it of this.items) {

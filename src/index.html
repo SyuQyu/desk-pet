@@ -23,7 +23,8 @@
 
     /* Speech bubble */
     #bubble {
-      /* Anchored by its bottom just above her head and grows upward, so long replies never cover her face. */
+      /* Anchored by its bottom just above her head and grows upward, so long replies never cover her face.
+         pet/bubble.js moves it (and its tail) with her head: sitting, lying down, on a window. */
       position: absolute; left: 50%; top: auto; bottom: 386px; width: max-content; max-width: 256px;
       padding: 12px 16px 12px; border-radius: 20px;
       background: var(--paper); color: var(--ink); border: 2px solid var(--lavender);
@@ -33,7 +34,7 @@
     }
     #bubble.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
     #bubble::after { /* tail */
-      content: ""; position: absolute; left: 50%; bottom: -8px; width: 13px; height: 13px;
+      content: ""; position: absolute; left: calc(50% + var(--tail, 0px)); bottom: -8px; width: 13px; height: 13px;
       background: var(--paper); border-right: 2px solid var(--lavender); border-bottom: 2px solid var(--lavender);
       border-bottom-right-radius: 4px; transform: translateX(-50%) rotate(45deg);
     }

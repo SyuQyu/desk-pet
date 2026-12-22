@@ -82,6 +82,19 @@ They're retargeted onto any VRM model at runtime (`src/mixamo-vrm.js`). Any othe
 or emotion (`sad.fbx`, `shy.fbx` ...) is picked up too. Missing clips are skipped (she stands on the title bar
 instead of sitting, hops procedurally, and so on); without any clips she uses simple procedural motion.
 
+### More moves (Bandai Namco motion dataset)
+Dances, waves, bows, cheers and so on come from the
+[Bandai Namco Research Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset)
+(dataset 1, CC BY-NC 4.0: personal, non-commercial use; not shipped here). Download its `.bvh` files into a folder and run:
+
+```bash
+python tools/bvh_to_clip.py <folder with the .bvh files> animations tools/clips.json   # needs numpy
+```
+
+`tools/clips.json` says which piece of which recording becomes which clip. `dance.female` / `dance.male` belong to one
+character, a plain name (`shy`) to both, and `dance2`, `dance3` are other versions she picks from. She does them on
+her own now and then, or when asked ("joget dong", "dance for me", "dadah").
+
 ## Using her
 - Drag to move (she dangles, then drops onto the taskbar when you let go). Click to poke. **Double-click or Ctrl+Alt+H to chat**, Esc closes.
 - On a shared (office) calendar she can stick to your own events: "di kalender CRHT aku cuma PD sama AIT, dan yang

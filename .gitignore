@@ -10,6 +10,7 @@ models/**/*.vrm
 models/**/*.glb
 models/**/*.gltf
 animations/*.fbx
+animations/*.json
 
 # installer output
 wa-session/

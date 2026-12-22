@@ -10,14 +10,15 @@
 import { cfg } from './config.js';
 import { now, pick, wait } from './util.js';
 import { PX, root } from './stage.js';
-import { S, rig, setMode, setEmotion, playOnce } from './state.js';
-import { say, bubbleEl, onSay } from './bubble.js';
+import { S, rig, setMode, setEmotion, playOnce, gesture } from './state.js';
+import { say, onSay } from './bubble.js';
 import { glitch, setClip } from './glitch.js';
 import { showProp, coverBed, flickTv, TV_SEAT, TV_LOOK, POUF_TOP, BED_TOP, BED_FACING } from './props.js';
 import { cursor } from './pointer.js';
 import { roamUp, roamDown, isPerched, hopGround, walkIn } from './behavior.js';
 import { closeChat, asking } from './chat.js';
 import { QUIET } from './listen.js';
+import { isFidget } from './rig-vrm.js';
 
 const act = { kind: null, token: 0, since: 0, until: Infinity, next: 0, data: {} };
 /** The activity going on now, or null. */
@@ -41,7 +42,7 @@ function begin(kind, secs = 0) {
 function resetPose() {
   Object.assign(S, { pose: null, slide: 0, slideTo: 0, slideX: 0, slideY: 0, peekDir: 0, peekOut: 0, seatLift: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
   S.actMoving = now() + 1.2;
-  applyClip(null); bubbleLow(false);
+  applyClip(null);
   for (const p of ['tv', 'pouf', 'bed']) showProp(p, false);
 }
 // Sitting down on something `top` high and standing up again: she leans forward over her feet on the way, as
@@ -56,8 +57,6 @@ async function steps(tok, list) {
 }
 const sitDown = (tok, top) => { S.seatLift = top; return steps(tok, [['crouch', 230], ['sit', 600]]); };
 const standUp = (tok) => steps(tok, [['crouch', 250], [null, 380]]);
-// The bubble sits lower while she lies on the bed, so it isn't floating far above her.
-function bubbleLow(on) { bubbleEl.style.bottom = on ? '210px' : ''; }
 
 // ---------- clipping (peeking) ----------
 let clip = null;
@@ -118,10 +117,8 @@ async function finish(why) {
     coverBed(0);
     if (S.pose === 'lie') {
       if (!(await steps(tok, [['lie', 420], ['prop', 520]]))) return;
-      bubbleLow(false);
       if (!(await steps(tok, slow ? [['sit', 480], ['drowsy', 1900], ['sit', 420]] : [['sit', 520]]))) return;
     }
-    bubbleLow(false);
     if (!(await standUp(tok))) return;
     resetPose();
     if (slow) { await wait(500); if (tok === act.token && S.mode === 'idle') playOnce(Math.random() < 0.6 ? 'stretch' : 'yawn'); }
@@ -239,7 +236,6 @@ export async function startBed({ sleep, auto, rest } = {}) {
   act.data = { nap: !!sleep && !auto, auto: !!auto, dozeAt: now() + 25 + Math.random() * 35 };
   await wait(520);
   if (tok !== act.token || !(await sitDown(tok, BED_TOP))) return 'Stopped.';
-  bubbleLow(true);
   if (!(await steps(tok, [['sit', 250], ['prop', 520], ['lie', 650]]))) return 'Stopped.';
   coverBed(1);
   if (sleep) setTimeout(() => { if (tok === act.token) fallAsleep(); }, 1300);
@@ -409,19 +405,24 @@ export function sleepInBed() {
 
 // ---------- asked for (pet_activity tool) ----------
 const MOVES = { stretch: 'stretch', yawn: 'yawn', look_around: 'lookaround' };
+const GESTURES = { dance: ['dance', 'She is dancing (about 10 seconds).'], cheer: ['cheer', 'She is cheering with both arms up.'], bow: ['bow', 'She took a bow.'],
+  invite: ['invite', 'She is holding out her hand to the user.'], beckon: ['beckon', 'She leaned in close and beckoned the user over.'], call_out: ['callout', 'She is calling out with her hands round her mouth.'] };
 async function run(kind, opts = {}) {
   if (kind === 'watch_tv') return startTv();
   if (kind === 'bed') return startBed({ sleep: !!opts.sleep });
   if (kind === 'peek') return startPeek({ where: opts.where });
   if (kind === 'sit_window') return startSitWindow();
   if (kind === 'glitch') { doGlitch(true, false); return 'She glitched on purpose: a quick digital flicker (colour split, scanlines).'; }
-  if (kind === 'wave') { await clearStage(); setMode('wave', 2); return 'She waved.'; }
+  if (kind === 'wave') { await clearStage(); if (!gesture('greet')) setMode('wave', 2); return 'She waved.'; }
+  if (GESTURES[kind]) { await clearStage(); return gesture(GESTURES[kind][0]) ? `${GESTURES[kind][1]}` : `Failed: this character has no ${kind} animation.`; }
+  if (kind === 'shy') { await clearStage(); setEmotion('shy', 7); return 'She is fidgeting shyly.'; }
   if (MOVES[kind]) { await clearStage(); return playOnce(MOVES[kind]) ? `She did a ${kind.replace('_', ' ')}.` : `Failed: this character has no ${kind} animation.`; }
   if (kind === 'stop') {
-    const was = act.kind || (isPerched() ? 'sitting on the window' : S.mode === 'sleep' ? 'sleeping' : null);
+    const was = act.kind || (isPerched() ? 'sitting on the window' : S.mode === 'sleep' ? 'sleeping' : isFidget(S.oneShot) ? 'dancing or posing' : null);
     if (act.kind) await endActivity('stop');
     else if (isPerched()) await roamDown();
     else if (S.mode === 'sleep') setMode('idle');
+    if (isFidget(S.oneShot)) S.oneShot = null;
     return was ? `She stopped (${was === 'tv' ? 'watching TV' : was === 'bed' ? 'lying on the bed' : was === 'peek' ? 'peeking' : was}) and is standing up again.` : 'She wasn\'t doing anything special; she is just standing there.';
   }
   return `Failed: unknown activity "${kind}".`;

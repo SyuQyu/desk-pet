@@ -5,8 +5,8 @@
 import { cfg, $ } from './config.js';
 import { now, pick, wait } from './util.js';
 import { view, LEDGE_PX } from './stage.js';
-import { S, rig, setMode, setEmotion, playOnce } from './state.js';
-import { IDLE_FIDGETS, WALK_SPEED } from './rig-vrm.js';
+import { S, rig, setMode, setEmotion, playOnce, gesture } from './state.js';
+import { IDLE_FIDGETS, WALK_SPEED, isFidget } from './rig-vrm.js';
 import { say, hideBubble } from './bubble.js';
 import { speak } from './speech.js';
 import { hopInPlace } from './loop.js';
@@ -92,7 +92,7 @@ export function think(t) {
   if (view.covered) return; // a game or video is fullscreen: stand still, don't wander over it
 
   if (t > videoCheckAt) checkVideo(t);
-  if (S.mode === 'idle' && t > nextDecision && !roamBusy) {
+  if (S.mode === 'idle' && t > nextDecision && !roamBusy && !isFidget(S.oneShot)) {
     if (cfg.selftestAct) { nextDecision = t + 999; return; } // PET_SELFTEST_ACT: only what the test asks for
     if (t > nextMischief && cursor.idle < 90) { mischief(t); nextDecision = t + 6; return; }
     if (perch) {
@@ -113,7 +113,9 @@ const CHOICES = [
   ['stand', 16, 0],
   ['walk', 20, 0, () => S.walkEnabled],
   ['fidget', 12, 15, (t) => !S.oneShot && t - S.modeSince > 8],
-  ['wave', 4, 40],
+  ['wave', 5, 40],
+  ['dance', 6, 150, () => cursor.idle < 90],
+  ['gesture', 10, 35, () => cursor.idle < 90],
   ['climb', 12, 60, () => cfg.roam !== false],
   ['tv', 9, 200, () => cursor.idle < 90], // a video playing changes this one (see decide)
   ['bed', 7, 260, () => cursor.idle < 90],
@@ -142,7 +144,11 @@ function decide(t) {
   if (cfg.perfLog) console.log('[decide]', pickd);
   nextDecision = t + 6 + Math.random() * 8;
   if (pickd === 'walk') { walkDir = Math.random() < 0.5 ? -1 : 1; setMode('walk', 2.5 + Math.random() * 4); return; }
-  if (pickd === 'wave') { setMode('wave', 2); return; }
+  if (pickd === 'wave' || pickd === 'dance' || pickd === 'gesture') {
+    const d = gesture(pickd === 'wave' ? 'greet' : pickd === 'dance' ? 'dance' : pick(['cheer', 'beckon', 'callout', 'invite', 'bow', 'beckon', 'callout']));
+    if (d) nextDecision = t + d + 3 + Math.random() * 6; else if (pickd === 'wave') setMode('wave', 2);
+    return;
+  }
   if (pickd === 'fidget') {
     const fidget = cursor.idle > 40 && Math.random() < 0.6 ? 'yawn' : pick(IDLE_FIDGETS);
     if (playOnce(fidget)) { S.modeSince = t; nextDecision = t + rig.clipDuration(fidget) + 3 + Math.random() * 5; }

@@ -6,12 +6,20 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { loadMixamoClip } from '../mixamo-vrm.js';
+import { loadJsonClip, relaxFingers } from '../clip-json.js';
 import { cfg } from './config.js';
 import { body, frameModel } from './stage.js';
 import { makeVrmRig, faceForward } from './rig-vrm.js';
 import { makeGlbRig } from './rig-glb.js';
 import { makePlaceholderRig } from './rig-placeholder.js';
 
+// <name>.female and <name>.male belong to one of them; anything else is for both.
+function ownClips(all = {}) {
+  const who = cfg.characterKey === 'male' ? 'male' : 'female', out = {};
+  for (const [name, url] of Object.entries(all)) if (!/\.(fe)?male$/.test(name)) out[name] = url;
+  for (const [name, url] of Object.entries(all)) if (name.endsWith(`.${who}`)) out[name.slice(0, -who.length - 1)] = url;
+  return out;
+}
 async function loadModel(url) {
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
@@ -23,9 +31,10 @@ async function loadModel(url) {
     VRMUtils.rotateVRM0(vrm);
     // Retarget clips while the model is still at its original scale (hip motion is scaled to it).
     vrm.scene.updateMatrixWorld(true);
-    const clips = (await Promise.all(Object.entries(cfg.animations || {}).map(([name, u]) =>
-      loadMixamoClip(u, vrm, name).catch((err) => { console.error('clip failed', name, err); return null; })))).filter(Boolean);
-    for (const c of clips) faceForward(c, vrm.humanoid.getNormalizedBoneNode('hips'));
+    const clips = (await Promise.all(Object.entries(ownClips(cfg.animations)).map(([name, u]) =>
+      (/\.json$/i.test(u) ? loadJsonClip : loadMixamoClip)(u, vrm, name).catch((err) => { console.error('clip failed', name, err); return null; })))).filter(Boolean);
+    relaxFingers(clips, vrm);
+    for (const c of clips) if (!c.steps) faceForward(c, vrm.humanoid.getNormalizedBoneNode('hips'));
     console.log('[vrm] clips:', clips.map((c) => c.name).join(', ') || 'none');
     body.add(vrm.scene);
     frameModel(vrm.scene, 1.6, vrm.humanoid.getNormalizedBoneNode('hips'));

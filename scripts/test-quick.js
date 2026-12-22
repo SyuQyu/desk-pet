@@ -45,7 +45,12 @@ test('asking her to do things with her body (pet_activity)', () => {
   assert.deepStrictEqual(a('intip dari balik jendela'), { activity: 'peek', where: 'window' });
   assert.deepStrictEqual(a('duduk di atas jendela dong'), { activity: 'sit_window' });
   assert.deepStrictEqual(a('glitch dong'), { activity: 'glitch' });
+  assert.deepStrictEqual(a('joget dong'), { activity: 'dance' });
+  assert.deepStrictEqual(a('Hana, nari lagi dong'), { activity: 'dance' });
+  assert.deepStrictEqual(a('dance for me please'), { activity: 'dance' });
+  assert.deepStrictEqual(a('dadah'), { activity: 'wave' });
+  assert.deepStrictEqual(a('udahan jogetnya'), { activity: 'stop' });
   assert.deepStrictEqual(a('bangun!'), { activity: 'stop' });
   assert.deepStrictEqual(a('udahan nontonnya'), { activity: 'stop' });
-  for (const t of ['aku mau tidur', 'kemarin aku nonton film', 'tv nya rusak', 'jendelanya kebuka', 'I watched tv yesterday', 'ngantuk banget']) assert.strictEqual(q(t), null, JSON.stringify(t));
+  for (const t of ['aku mau tidur', 'kemarin aku nonton film', 'tv nya rusak', 'jendelanya kebuka', 'I watched tv yesterday', 'ngantuk banget', 'kemarin aku joget di pesta', 'dance music enak ya', 'wave function itu apa']) assert.strictEqual(q(t), null, JSON.stringify(t));
 });
