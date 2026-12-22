@@ -1,7 +1,7 @@
 /**
  * Activities: things she does on the desktop besides walking about, on her own or when asked (pet_activity):
  *   tv          sit on her pouf and watch the video open on screen with the user, or her own tiny TV, reacting
- *   bed         lie down on her bed (and doze off there when the user is away, always at night)
+ *   bed         lie down on her bed (and doze off there when the user is away)
  *   peek        peek out from a bottom corner of the screen, upside down from the top edge, or from behind a window
  *   sit_window  hop onto the user's window and sit on it, riding along when it is moved (behavior.js roamUp)
  *   glitch      a digital flicker (glitch.js)
@@ -387,11 +387,11 @@ export function autoActivity(kind) {
   if (kind === 'glitch') { doGlitch(false, true); return true; }
   return false;
 }
-/** Where she goes when she dozes off because the user is away: the bed (always at night, else half the time). */
+/** Dozing off because the user is away: always in her bed. False only for a model that can't lie on it. */
+let goingToBed = false; // from the decision until the activity has begun, so it isn't started twice
 export function sleepInBed() {
-  const h = new Date().getHours();
-  if (!rig.hasPoses || (!(h >= 22 || h < 6) && Math.random() < 0.5)) return false;
-  startBed({ auto: true, sleep: true });
+  if (!rig.hasPoses) return false;
+  if (!goingToBed) { goingToBed = true; startBed({ auto: true, sleep: true }).finally(() => { goingToBed = false; }); }
   return true;
 }
 

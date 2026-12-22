@@ -99,8 +99,8 @@ instead of sitting, hops procedurally, and so on); without any clips she uses si
   - *Watch TV* ("nonton tv yuk"): with a YouTube/Netflix/VLC… window open she hops beside it, sits on her pouf
     and watches it with you; otherwise she puts out her own tiny TV. Her reactions only show in the bubble,
     she never talks over the video. She joins in by herself when you've gone still in front of a video.
-  - *Bed* ("tiduran dong", "tidur sana"): she lies down on her bed. When you're away she dozes off there instead
-    of standing (always at night), and gets up when you come back.
+  - *Bed* ("tiduran dong", "tidur sana"): she lies down on her bed. When you're away she dozes off there and
+    gets up when you come back.
   - *Peek* ("ngintip dong", "ngintip dari atas", "intip dari balik jendela"): from a bottom corner of the screen,
     upside down from the top edge, or from behind the side of a window (she moves with it). Move the mouse onto
     her and she's caught.

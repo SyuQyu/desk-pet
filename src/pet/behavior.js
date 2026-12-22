@@ -75,7 +75,7 @@ export function think(t) {
   // A video playing means you're watching, not away: she stays up (unless you've been gone 20 minutes).
   if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep' && !(video && cursor.idle < VIDEO_AWAKE)) {
     if (perch) { if (!roamBusy) roamDown(); return; } // doze on the taskbar, not on a window's edge
-    if (!roamBusy && sleepInBed()) return; // in her bed (always at night)
+    if (roamBusy || sleepInBed()) return; // always in her bed; the clip below lies flat on the floor, for models without poses
     setMode('sleep'); if (!QUIET) say('Zzz...', { ms: 0, typewriter: false });
   }
   if (S.mode === 'sleep') {
