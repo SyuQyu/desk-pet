@@ -4,7 +4,7 @@
  */
 import { clamp } from './util.js';
 import { S } from './state.js';
-import { sayMore, holdBubble, stopTyping } from './bubble.js';
+import { sayMore, holdBubble, stopTyping, addDots } from './bubble.js';
 
 let audioCtx, analyser;
 const voiceLevel = new Uint8Array(256);
@@ -63,6 +63,14 @@ export class Utterance {
     } else this.rest += piece;
     this.cut(false);
   }
+  // A short "bentar, aku cek dulu" while the reply is still being worked out: spoken first, and the reply then
+  // starts a fresh bubble. Too late once the reply has begun.
+  ack(text) {
+    if (this.cancelled || this.done || this.raw) return;
+    this.push(text);
+    this.items.at(-1).ack = true;
+    this.fresh = true;
+  }
   finish() {
     if (!this.done) {
       if (this.emotion === null) { this.emotion = 'neutral'; this.rest = this.raw.trimStart(); }
@@ -94,7 +102,8 @@ export class Utterance {
     }
   }
   push(text) {
-    const item = { text };
+    const item = { text, first: !this.items.length || !!this.fresh };
+    this.fresh = false;
     if (!this.silent) {
       const context = `${this.context} ${this.items.map((i) => i.text).join(' ')}`.slice(-400);
       item.audio = this.fetching
@@ -109,7 +118,7 @@ export class Utterance {
   async run() {
     let i = 0;
     while (!this.cancelled) {
-      if (i < this.items.length) { await this.play(this.items[i++], i === 1); continue; }
+      if (i < this.items.length) { const item = this.items[i++]; await this.play(item, item.first); if (item.ack) this.typing.then(() => { if (i === this.items.length && !this.cancelled && !this.done) addDots(); }); continue; }
       if (this.done) break;
       await new Promise((r) => (this.wakeFn = r));
     }

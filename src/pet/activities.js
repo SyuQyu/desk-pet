@@ -82,9 +82,21 @@ export function hiddenAt(x, y) {
 
 // ---------- ending ----------
 /** Ends the current activity. why: 'drag' (picked up: leave the window where it is), 'caught', 'stop', 'wake'... */
-export async function endActivity(why = 'done') {
+// Ending takes a while (creeping back behind the edge, getting out of bed) and puts everything away at the end.
+// Whatever comes next waits for that (clearStage, tickActivity): started in between, it would have its own bed or
+// TV put away under it.
+let ending = null;
+export function endActivity(why = 'done') {
+  if (!act.kind) {
+    // Picked up while she is getting out of bed or off the pouf: no more of that.
+    if (why === 'drag' && ending && S.pose) { act.token++; coverBed(0); resetPose(); }
+    return ending || Promise.resolve();
+  }
+  const p = finish(why).catch((e) => console.error('[activity]', e)).finally(() => { if (ending === p) ending = null; });
+  return (ending = p);
+}
+async function finish(why) {
   const kind = act.kind;
-  if (!kind) return;
   act.kind = null; S.activity = null;
   const tok = ++act.token;
   if (kind === 'peek') {
@@ -120,7 +132,7 @@ export async function endActivity(why = 'done') {
 }
 // Makes room for a new activity: ends the old one, hops off a window, wakes up.
 async function clearStage() {
-  if (act.kind) await endActivity('switch');
+  if (act.kind || ending) await endActivity('switch');
   if (isPerched()) await roamDown();
   if (S.mode === 'sleep' || S.mode === 'walk' || S.mode === 'wave') setMode('idle');
 }
@@ -372,7 +384,7 @@ export function pokeActivity() {
 // ---------- every frame (behavior.js think) ----------
 /** Runs the current activity's step. Returns true while one is going on (nothing else should be decided). */
 export function tickActivity(t) {
-  if (!act.kind) return false;
+  if (!act.kind) return !!ending;
   if (S.dragging || act.busy) return true;
   const step = act.kind === 'tv' ? tickTv : act.kind === 'bed' ? tickBed : act.kind === 'peek' ? tickPeek : null;
   if (step) { act.busy = true; Promise.resolve(step(t)).catch((e) => console.error('[activity]', e)).finally(() => { act.busy = false; }); }

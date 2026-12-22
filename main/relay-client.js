@@ -72,14 +72,17 @@ async function handle(sock, data) {
   try { m = JSON.parse(data); } catch { return; }
   if (sync?.handle(m)) return;
   // The pet's conversation, held by the server: the reply streaming in, status lines, the end.
-  if (m.type === 'chat-delta' || m.type === 'chat-status' || m.type === 'chat-done') {
+  if (m.type === 'chat-delta' || m.type === 'chat-ack' || m.type === 'chat-status' || m.type === 'chat-done') {
     const c = chats.get(m.id);
     if (!c) return;
     if (m.type === 'chat-delta') c.onDelta?.(String(m.d || ''));
+    else if (m.type === 'chat-ack') c.onAck?.(String(m.text || ''));
     else if (m.type === 'chat-status') actionCtx.status(String(m.text || ''));
     else { chats.delete(m.id); c.resolve(m.reply || { emotion: 'sad', text: 'Server gak ngasih jawaban.', error: true }); }
     return;
   }
+  // The server has no Google login (its own ran out): it gets the one made here, if there is one.
+  if (m.type === 'google-need') { googlePending = true; pushGoogle(); return; }
   // The server's nightly database backup: kept in data/backups, the newest 7.
   if (m.type === 'backup' && /^hana-\d{4}-\d{2}-\d{2}\.db$/.test(String(m.name || '')) && m.data) {
     const dir = path.join(USER_DIR, 'data', 'backups');
@@ -136,12 +139,12 @@ async function handle(sock, data) {
 // the caller answers locally instead.
 const chats = new Map(); // id -> { resolve, onDelta }
 let chatSeq = 0;
-function chat(text, { images, onDelta, signal } = {}) {
+function chat(text, { images, onDelta, onAck, signal } = {}) {
   if (!isOpen()) return null;
   const id = `c${Date.now().toString(36)}${++chatSeq}`;
   return new Promise((resolve) => {
     const timer = setTimeout(() => { if (chats.delete(id)) resolve({ emotion: 'sad', text: 'Server-nya kelamaan jawab. Coba lagi ya.', error: true }); }, 5 * 60000);
-    chats.set(id, { onDelta, resolve: (r) => { clearTimeout(timer); resolve(r); } });
+    chats.set(id, { onDelta, onAck, resolve: (r) => { clearTimeout(timer); resolve(r); } });
     signal?.addEventListener('abort', () => { send({ type: 'chat-cancel', id }); if (chats.delete(id)) { clearTimeout(timer); resolve({ emotion: 'neutral', text: '', error: true }); } });
     if (!send({ type: 'chat', id, text, images: images || [] })) { chats.delete(id); clearTimeout(timer); resolve(null); }
   });

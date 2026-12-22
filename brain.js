@@ -6,6 +6,7 @@ const actions = require('./actions');
 const store = require('./store');
 const memory = require('./memory');
 const agent = require('./agent');
+const ack = require('./ack');
 const persona = require('./wapersona');
 const screenLook = require('./screen');
 const usage = require('./usage');
@@ -334,9 +335,24 @@ async function bodyFollows(userText, reply, ctx) {
   reply.action = reply.action ? `${reply.action},pet_activity` : 'pet_activity';
 }
 
+// ctx.ack(text), where the user is waiting for the answer: a short "bentar, aku cek dulu" goes out first when the
+// reply takes a while (ack.js), and the reply follows.
+async function acknowledged(userText, ctx, stream) {
+  if (!ctx?.ack) return chatTurn(userText, ctx, stream);
+  const action = isActionish(userText) || screenLook.wantsLook(userText) || !!actions.quickCommand(userText);
+  const a = ack.start({ text: userText, action, images: !!ctx.images?.length, say: ctx.ack });
+  const { confirm } = ctx;
+  const own = { ...ctx, onTool: a.tool, ...(confirm ? { confirm: (...x) => a.hold(() => confirm(...x)) } : {}) };
+  const live = stream && { ...stream, onDelta: stream.onDelta && ((d) => { a.stop(); stream.onDelta(d); }) };
+  try { return await chatTurn(userText, own, live); } finally { a.stop(); }
+}
+const isActionish = (t) => looksLikeAction(t) || WA_HINT.test(t) || VOICE_HINT.test(t) || PET_HINT.test(t);
+// Maybe a request, in words the hints don't know; a question about facts; or a follow-up to what she just did.
+const isSoft = (t) => soundsLikeRequest(t) || asksFact(t) || (Date.now() - lastTools < 4 * 60000 && t.length < 80);
+
 let lastTools = 0; // when the last turn that used tools ended: a short follow-up ("yang kedua", "terus?") belongs to it
 async function chat(userText, ctx, stream) {
-  const reply = await chatTurn(userText, ctx, stream);
+  const reply = await acknowledged(userText, ctx, stream);
   try { await bodyFollows(userText, reply, ctx); } catch (e) { console.error('[brain] body', e.message); }
   if (!reply.error && reply.text) { try { agent.noteTurn(userText, reply, ctx?.via || (ctx?.remote ? 'discord' : 'pc')); } catch (e) { console.error('[agent] note', e.message); } }
   if (/\w/.test(reply.action || '')) lastTools = Date.now();
@@ -433,9 +449,8 @@ async function chatTurn(userText, ctx, stream) {
     { role: 'user', content: userText },
   ];
   // 2) Something to do or look up → tool-calling model, up to MAX_ROUNDS rounds of tools for jobs with several steps.
-  const actionish = looksLikeAction(userText) || WA_HINT.test(userText) || VOICE_HINT.test(userText) || PET_HINT.test(userText);
-  // Maybe a request, in words the hints don't know; a question about facts; or a follow-up to what she just did.
-  const soft = !actionish && (soundsLikeRequest(userText) || asksFact(userText) || (Date.now() - lastTools < 4 * 60000 && userText.length < 80));
+  const actionish = isActionish(userText);
+  const soft = !actionish && isSoft(userText);
   if (cfg.ai.toolModel && (actionish || soft)) {
     try {
       // Only recent history: a long run of "udah!" replies teaches the model to answer "udah" again without calling a tool.
@@ -451,7 +466,6 @@ async function chatTurn(userText, ctx, stream) {
       const seen = new Map(); // the same call twice in one turn: the first result is given back, nothing runs again
       for (let round = 0; round < MAX_ROUNDS; round++) {
         if (stream?.signal?.aborted) break;
-        if (round > 0 && done.length) ctx?.status?.(isIndonesian(userText) ? 'bentar, masih aku kerjain…' : 'working on it…');
         const msg = await callModel(cfg.ai.toolModel, msgs, key, actions.schema, { feature: TIKTOK_HINT.test(userText) ? 'tiktok' : 'tools', max_tokens: 1200 });
         if (!msg.tool_calls?.length) {
           // First try made no tool call: ask once more without any history, which is what usually tricked it.
@@ -472,6 +486,7 @@ async function chatTurn(userText, ctx, stream) {
         for (const call of msg.tool_calls) {
           let args = {};
           try { args = JSON.parse(call.function.arguments || '{}'); } catch {}
+          ctx?.onTool?.(call.function.name);
           const same = `${call.function.name} ${JSON.stringify(args)}`;
           const result = seen.has(same) ? `(Already done in this turn, not run again.) ${seen.get(same)}` : await actions.execute(call.function.name, args, tctx);
           seen.set(same, result);

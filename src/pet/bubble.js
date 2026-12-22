@@ -68,6 +68,8 @@ export function sayMore(text, { cps, first } = {}) {
 }
 // Bubble states: animated dots while thinking, a live level meter while listening.
 export function showDots(text = '') { say(text, { ms: 0, typewriter: false, thinking: true }); bubbleEl.classList.add('dots'); }
+/** The dots under a line she has just said ("bentar ya"): the rest is still coming. */
+export function addDots() { bubbleEl.classList.add('dots'); }
 export function showListening(text) { say(text, { ms: 0, typewriter: false, thinking: true }); bubbleEl.classList.add('listening'); }
 export function hideBubble() { clearTimeout(bubbleTimer); stopTyping(); bubbleEl.classList.remove('show'); }
 window.petSay = say;

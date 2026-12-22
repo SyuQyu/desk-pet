@@ -54,6 +54,13 @@ export const WALK_SPEED = cfg.walkSpeed >= 80 && cfg.walkSpeed !== 140 ? cfg.wal
 export const WALK_FACING = 1.24;
 const TEMPO = 0.94; // of the clip's own step rate, at full walking speed
 
+// How she carries herself while walking, on top of the clip (a man's walk, as retargeted): her hips swing and tip over
+// the leg she stands on, her shoulders answer the other way so her head stays level, her feet land nearly on one line,
+// her elbows are softly bent with the hands turned a little out, and her chin is up. Radians and world units; null
+// plays the clip as it is. config.json: characters.<who>.walkStyle = "plain" turns it off, "feminine" turns it on.
+const STYLE = (cfg.walkStyle ? cfg.walkStyle === 'feminine' : cfg.characterKey === 'female')
+  ? { tip: 0.1, turn: 0.17, shift: 0.017, line: 0.3, counter: 0.85, chin: 0.05, armIn: 0.07, armSwing: 0.62, elbow: 0.08, wrist: 0.22, tall: 0.012 } : null;
+
 // Which clip to play: walking/waving/sleeping win; otherwise talk while speaking,
 // then the current emotion's body language, then idle.
 // Emotion clips play a couple of times, then she settles back to idle (no endless head-shaking).
@@ -141,6 +148,7 @@ export function makeVrmRig(vrm, clips = []) {
       else if (a.isScheduled()) a.stop();
     }
   }
+  let phase0 = 0; // where in the walk clip her left foot is furthest ahead (0..1)
   // How fast the planted foot travels under her in the walk clip (px/s at normal rate), at a given mix with standing.
   let gait = null;
   if (actions.walk && actions.idle && hips) {
@@ -154,6 +162,11 @@ export function makeVrmRig(vrm, clips = []) {
         hips.position.x = hipsRest.x; hips.position.z = hipsRest.z;
         vrm.scene.updateMatrixWorld(true);
         at.push(foot.map((f) => { body.worldToLocal(f.getWorldPosition(p)); return [p.y, p.z]; }));
+      }
+      if (k === 1) { // the swing of her legs as one wave: its peak is the left foot's landing
+        let c = 0, s1 = 0;
+        for (let i = 0; i < N; i++) { const d = at[i][0][1] - at[i][1][1], a = (i / N) * 2 * Math.PI; c += d * Math.cos(a); s1 += d * Math.sin(a); }
+        phase0 = Math.atan2(s1, c) / (2 * Math.PI);
       }
       const speeds = [];
       for (let i = 1; i <= N; i++) {
@@ -211,6 +224,49 @@ export function makeVrmRig(vrm, clips = []) {
       ankle.copy(l.rest); ankle.x *= 0.95; ankle.y -= body.position.y; ankle.z += 0.03;
       plantLeg(l, body.localToWorld(ankle), ahead, frame, k);
     }
+  }
+  const footQ = [new THREE.Quaternion(), new THREE.Quaternion()], footAt = [new THREE.Vector3(), new THREE.Vector3()], unswing = new THREE.Quaternion();
+  // STYLE, by where she is in her step: th 0 = left foot lands in front, a quarter on = standing on it, half = the right lands.
+  function stylizeWalk(k) {
+    if (!STYLE || k < 0.01) return;
+    const c = actions.walk.getClip().duration, th = (actions.walk.time / c - phase0) * 2 * Math.PI, st = STYLE;
+    const over = Math.sin(th) * k, fore = Math.cos(th) * k; // over the left (+) or right (-) leg; left (+) or right (-) leg in front
+    vrm.scene.updateMatrixWorld(true);
+    // Where the clip puts her feet: they stay on the ground there, only closer to one line.
+    LEGS.forEach((l, i) => {
+      l.foot.getWorldQuaternion(footQ[i]);
+      body.worldToLocal(l.foot.getWorldPosition(footAt[i]));
+      footAt[i].x *= 1 - (1 - st.line) * k;
+    });
+    hips.position.x += (st.shift * over * flip) / sc;
+    hips.position.y += (st.tall * k) / sc; // up on her legs, not sunk into her knees
+    hips.quaternion.premultiply(euler(0, -st.turn * fore, st.tip * over));
+    // Chest and shoulders turn back the other way, a bit at each joint.
+    for (const [n, w] of [['spine', 0.45], ['chest', 0.35], ['upperChest', 0.2]]) B(n)?.quaternion.multiply(euler(0, st.turn * fore * st.counter * w * 1.5, -st.tip * over * st.counter * w));
+    bones.neck?.quaternion.multiply(euler(-st.chin * k, -st.turn * fore * 0.25, 0));
+    for (const [n, side] of [['left', 1], ['right', -1]]) {
+      const up = B(`${n}UpperArm`), low = B(`${n}LowerArm`), hand = B(`${n}Hand`);
+      // Closer to her sides, a smaller swing, the elbow giving a little as the arm comes forward, wrist turned out.
+      if (up) { unswing.copy(up.quaternion).slerp(REST_ARM[n], (1 - st.armSwing) * k); up.quaternion.copy(unswing).premultiply(euler(0, 0, -st.armIn * side * k)); }
+      low?.quaternion.multiply(euler(0, -side * (st.elbow + Math.max(0, -side * fore) * 0.06) * k, 0));
+      hand?.quaternion.multiply(euler(0, 0, side * st.wrist * k));
+    }
+    vrm.scene.updateMatrixWorld(true);
+    body.getWorldQuaternion(frame); ahead.set(0, 0, 1).applyQuaternion(frame);
+    LEGS.forEach((l, i) => plantLeg(l, body.localToWorld(footAt[i]), ahead, footQ[i], 1));
+  }
+  // Her upper arms in the middle of their swing.
+  const REST_ARM = {};
+  if (actions.walk) {
+    const clip = actions.walk.getClip();
+    actions.walk.reset().play(); actions.walk.setEffectiveWeight(1);
+    for (const n of ['left', 'right']) REST_ARM[n] = new THREE.Quaternion(0, 0, 0, 0);
+    for (let i = 0; i < 24; i++) {
+      actions.walk.time = (clip.duration * i) / 24; mixer.update(0);
+      for (const n of ['left', 'right']) { const q = B(`${n}UpperArm`)?.quaternion, r = REST_ARM[n]; if (!q) continue; const s = r.dot(q) < 0 ? -1 : 1; r.set(r.x + q.x * s, r.y + q.y * s, r.z + q.z * s, r.w + q.w * s); }
+    }
+    for (const n of ['left', 'right']) REST_ARM[n].normalize();
+    mixer.stopAllAction();
   }
   // A key pose replaces the clip's body; fingers and small sways stay the idle clip's.
   function strike(name, s) {
@@ -272,6 +328,7 @@ export function makeVrmRig(vrm, clips = []) {
           // On a ledge the clip's chair height goes: her hips rest on the edge itself (hip joint ~0.1 above it).
           if (current === 'perch') hips.position.y = hipY(0.1);
           if (isPose(current)) strike(current, s);
+          if (walkK > 0) stylizeWalk(Math.min(1, walkK / (gait?.stride || 1)));
         }
         for (const [bone, r] of Object.entries(CLIP_FIX[current] || {})) B(bone)?.quaternion.premultiply(euler(...r));
         inertia?.apply(dt);

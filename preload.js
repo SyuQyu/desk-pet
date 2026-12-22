@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('pet', {
   activityDone: (id, text) => ipcRenderer.send('pet-activity-done', id, text),
   chatStream: (id, text, images) => ipcRenderer.invoke('chat-stream', id, text, images),
   chatCancel: (id) => ipcRenderer.send('chat-cancel', id),
+  onChatAck: (fn) => ipcRenderer.on('chat-ack', (_e, id, t) => fn(id, t)),
   onChatDelta: (fn) => ipcRenderer.on('chat-delta', (_e, id, d) => fn(id, d)),
   tts: (text, lang, context) => ipcRenderer.invoke('tts', text, lang, context),
   stt: (buf, mime, hint) => ipcRenderer.invoke('stt', buf, mime, hint),

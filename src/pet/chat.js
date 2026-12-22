@@ -46,6 +46,7 @@ addEventListener('blur', () => { if (S.chatOpen && !S.busy && !S.listening && !i
 // A new message, Esc or turning speech off interrupts it (stopSpeech / Utterance.mute).
 let chatSeq = 0, chatId = null;
 window.pet.onChatDelta((id, d) => { if (id === chatId && utter?.chatId === id) utter.feed(d); });
+window.pet.onChatAck?.((id, text) => { if (id === chatId && utter?.chatId === id && !asking) utter.ack(text); });
 /** Cancels the reply in progress: the request and the voice. */
 export function stopSpeech() {
   if (chatId) { window.pet.chatCancel(chatId); chatId = null; }

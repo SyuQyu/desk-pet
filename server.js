@@ -83,6 +83,7 @@ relay.on('chat', async (m) => {
     ...(images.length ? { images } : {}),
     // Yes/No goes to the pet's bubble; no answer (or no PC) is a No.
     confirm: async (text, ms = 60000) => !!(await relay.request({ type: 'confirm', text: String(text) }, ms + 5000))?.yes,
+    ack: (text) => relay.send({ type: 'chat-ack', id, text: String(text) }),
     status: (text) => relay.send({ type: 'chat-status', id, text: String(text) }),
     runClip: async (clip) => (await relay.request({ type: 'clip', clip }, 120000))?.reply || { emotion: 'sad', text: 'Clipboard-nya gak bisa aku baca sekarang.', error: true },
   };
@@ -421,7 +422,7 @@ const gc = { reminders: true, remindMinutes: 10, mailPrivacy: true, mailHide: []
 google.configure(gc);
 if (gc.reminders && google.isConnected()) google.startReminders(remindUser, { leadMin: gc.remindMinutes });
 
-relay.start({ dir: DIR, port: Number(process.env.DESKPET_RELAY_PORT) || 8787, token: process.env.DESKPET_RELAY_TOKEN, logger: log, connected: () => { sync.connected(); watchdog?.pcConnected(); } });
+relay.start({ dir: DIR, port: Number(process.env.DESKPET_RELAY_PORT) || 8787, token: process.env.DESKPET_RELAY_TOKEN, logger: log, connected: () => { sync.connected(); if (config.google && !google.isConnected()) relay.send({ type: 'google-need' }); watchdog?.pcConnected(); } });
 
 log(`[server] Desk Pet server mode (${config.characters[config.character].name}), data in ${DIR}`);
 const quit = async () => { log('[server] stopping'); watchdog?.stopped(); await wa.stop().catch(() => {}); await discord.stop?.().catch(() => {}); process.exit(0); };

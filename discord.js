@@ -216,6 +216,7 @@ function remoteCtx(ch, c, images = []) {
     // A timer set from the phone rings on the PC and in Discord.
     remind: (text) => { h.petRemind(text); dm(`⏰ ${text}`).catch((err) => console.error('[discord] remind', err.message)); },
     status() {},
+    ack: (text) => ch.send(text), // "bentar, aku cek dulu": its own message, the reply follows
     focus: h.focus,
     blockTool: (name) => h.blockTool?.(name) || blockReason(name), // read live, so a Settings change counts at once
     sendImage: (buffer, name) => ch.send({ files: [{ attachment: buffer, name }] }),

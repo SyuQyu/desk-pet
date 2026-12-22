@@ -84,6 +84,8 @@ instead of sitting, hops procedurally, and so on); without any clips she uses si
 
 ## Using her
 - Drag to move (she dangles, then drops onto the taskbar when you let go). Click to poke. **Double-click or Ctrl+Alt+H to chat**, Esc closes.
+- When an answer takes more than a second she says so first ("Bentar, aku cek jadwal kamu dulu ya."), the real
+  answer follows, and on long jobs she lets you hear from her every fifteen seconds (`ack.js`).
 - She starts talking as soon as the first sentence of her reply is written: the reply streams in and
   each sentence is voiced while the next one is still being written and synthesized. **Esc** stops
   her mid-sentence (a second Esc closes the chat), a new message interrupts her, and turning
