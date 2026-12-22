@@ -161,7 +161,7 @@ const tools = {
       w.last = keep; w.start = r.price; w.checked = host.now(); w.next = w.checked + w.every * MIN;
       if (k === 'price' ? target != null && r.price <= target : r.met) return `No need to watch, it is already so: ${k === 'price' ? `the price is ${money(r.price, r.currency)}` : r.now}${r.quote ? ` ("${r.quote}")` : ''}. ${r.url || w.url || ''}`;
       list = [...list.filter((x) => x.on || host.now() - (x.done || x.made) < 30 * DAY), w]; save();
-      return `Watching "${w.what}" [${w.id}] every ${w.every >= 60 ? `${+(w.every / 60).toFixed(1)} hours` : `${w.every} minutes`}, for up to ${LAST_DAYS} days. Right now: ${state(w)}${r.quote ? ` ("${r.quote}")` : ''}. You will tell the user by yourself when it is ${goal(w)}.`;
+      return `Watching "${w.what}" [${w.id}] every ${w.every >= 60 ? `${+(w.every / 60).toFixed(1)} hours` : `${w.every} minutes`}, for up to ${LAST_DAYS} days. Right now: ${state(w).replace(/^now /, '')}${r.quote ? ` ("${r.quote}")` : ''}. You will tell the user by yourself when it is ${goal(w)}.`;
     },
   },
 };

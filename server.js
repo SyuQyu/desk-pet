@@ -251,7 +251,7 @@ agent.start({
 money.init(DIR, true);
 jobs.start({
   log, model: brain.step, allowed: () => usage.allows('jobs'),
-  check: (m) => brain.think(m, { feature: 'jobs', max_tokens: 900, temperature: 0, timeout: 150000 }), // the second look before anything is sent
+  check: (m) => brain.think(m, { feature: 'jobs', max_tokens: 1500, temperature: 0, timeout: 150000 }), // the second look before anything is sent
   ask: (j, q, options, other) => discord.askText(`❓ Soal tugas **${j.title}**: ${q}\n-# Kalau gak kamu jawab dalam 30 menit: ${other}`, { options }),
   progress: (j) => discord.dm(`🛠️ "${j.title}" masih aku kerjain (langkah ${j.steps}: ${j.last || '...'}).`),
   deliver: async (j, files) => {

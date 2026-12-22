@@ -66,7 +66,7 @@ test('watch: amounts as people and shops write them', () => {
 });
 test('watch: a price that drops is told once, an unchanged page costs no AI call', async () => {
   const { seen, later } = watching([`${long}Rp4.500.000`, `${long}Rp4.500.000`, `${long}Rp4.500.000 (12 ulasan baru)`, `${long}Rp3.999.000`], [{ price: 'Rp4.500.000', currency: 'IDR', quote: 'Rp4.500.000' }, { price: 'Rp3.999.000', currency: 'IDR', quote: 'Rp3.999.000' }]);
-  assert.match(await add({ kind: 'price', url: 'toko.id/xm5' }), /Watching[\s\S]*Right now: now Rp4\.500\.000/);
+  assert.match(await add({ kind: 'price', url: 'toko.id/xm5' }), /Watching[\s\S]*Right now: Rp4\.500\.000/);
   await later(140); await later(140);
   assert.equal(seen.asked, 1); assert.equal(seen.told.length, 0);
   await later(140);
@@ -124,9 +124,11 @@ test('job: what is still wrong the second time is said, and a broken check never
 test('job: asks the user and waits; the answer can come by button or in the chat, or not at all', async () => {
   const q = call('ask_user', { question: 'Buat siapa dokumennya?', options: ['Bos', 'Klien'], otherwise: 'umum' });
   let asked = null;
-  const a = job([q, done], () => ({ ask: async (j, t, o) => { asked = [t, o]; return 'Bos'; } }));
+  let looked = '';
+  const a = job([q, done], () => ({ ask: async (j, t, o) => { asked = [t, o]; return 'Bos'; }, check: async (m) => { looked = m[1].content; return '{"ok":true}'; } }));
   jobs.add('dokumen', 'D'); await over();
   assert.deepEqual(asked, ['Buat siapa dokumennya?', ['Bos', 'Klien']]); assert.match(a.model[1], /The user answered: Bos/);
+  assert.match(looked, /TASK:\ndokumen\n\nASKED WHILE WORKING[\s\S]*Buat siapa dokumennya\?\n  The user answered: Bos[\s\S]*SUMMARY/); // the check knows it too
   let cancelled = false;
   const b = job([q, done], () => ({ ask: () => Object.assign(new Promise(() => {}), { cancel: () => { cancelled = true; } }) }));
   jobs.add('dokumen', 'D');
