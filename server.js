@@ -19,6 +19,11 @@ const usage = require('./usage');
 const relay = require('./server/relay');
 const agent = require('./agent');
 const persona = require('./wapersona');
+const jobs = require('./jobs');
+const money = require('./money');
+const reports = require('./reports');
+const promises = require('./promises');
+const work = require('./work');
 
 const DIR = process.env.DESKPET_DIR || __dirname;
 const CONFIG_FILE = path.join(DIR, 'config.json');
@@ -85,6 +90,7 @@ relay.on('chat', async (m) => {
     confirm: async (text, ms = 60000) => !!(await relay.request({ type: 'confirm', text: String(text) }, ms + 5000))?.yes,
     ack: (text) => relay.send({ type: 'chat-ack', id, text: String(text) }),
     status: (text) => relay.send({ type: 'chat-status', id, text: String(text) }),
+    sendFile: (buffer, name) => discord.dmFile('', buffer, name), // files and pictures she made: to Discord
     runClip: async (clip) => (await relay.request({ type: 'clip', clip }, 120000))?.reply || { emotion: 'sad', text: 'Clipboard-nya gak bisa aku baca sekarang.', error: true },
   };
   let reply;
@@ -99,7 +105,7 @@ relay.on('chat', async (m) => {
   relay.send({ type: 'chat-done', id, reply });
 });
 // API keys saved in the PC's Settings: written to the server's .env and used at once.
-const SYNC_KEYS = ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'FISH_API_KEY', 'MONID_API_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SPOTIFY_CLIENT_ID', 'DISCORD_BOT_TOKEN'];
+const SYNC_KEYS = ['OPENROUTER_API_KEY', 'GROQ_API_KEY', 'FISH_API_KEY', 'MONID_API_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SPOTIFY_CLIENT_ID', 'DISCORD_BOT_TOKEN', 'GITHUB_TOKEN', 'SLACK_TOKEN'];
 relay.on('keys', (m) => {
   const keys = Object.entries(m.keys || {}).filter(([k, v]) => SYNC_KEYS.includes(k) && typeof v === 'string' && v.trim() && v.length < 500);
   if (!keys.length) return;
@@ -197,6 +203,7 @@ async function signals() {
   try {
     for (const c of await wa.waiting()) out.push({ key: `wa:${c.chatId}:${c.at}`, dmOnly: true, repeatMs: 7 * 86400000, text: `${c.name} is waiting for an answer on WhatsApp since ${hhmm(c.at)}: "${String(c.text).slice(0, 160)}" (you can offer to draft a reply)` });
   } catch (e) { log('[agent] wa', e.message); }
+  try { out.push(...await work.signals()); } catch (e) { log('[agent] work', e.message); }
   return out;
 }
 const agentCtx = (label) => ({
@@ -218,6 +225,34 @@ agent.start({
     await discord.dm(`✅ ${t.text}\n${String(r.text || '').slice(0, 1800)}`);
   },
 });
+// ---------- long jobs on her sandbox computer, reports, promises, spending ----------
+money.init(DIR, true);
+jobs.start({
+  log, model: brain.step, allowed: () => usage.allows('jobs'),
+  progress: (j) => discord.dm(`🛠️ "${j.title}" masih aku kerjain (langkah ${j.steps}: ${j.last || '...'}).`),
+  deliver: async (j, files) => {
+    await discord.dm(`${j.status === 'done' ? '✅' : '⚠️'} **${j.title}**\n${String(j.summary || '').slice(0, 5000)}`);
+    for (const f of files) {
+      if (f.size > 8 * 1024 * 1024) await discord.dm(`${f.name} kegedean buat Discord (${(f.size / 1048576).toFixed(1)} MB), aku simpen di /work/${j.folder}.`);
+      else await discord.dmFile('', fs.readFileSync(f.full), f.name);
+    }
+  },
+});
+reports.start({
+  log, think: brain.think, config: () => config.reports || {},
+  events: async (from, to) => { if (!google.isConnected()) throw new Error('Google is not connected'); return google.events(from, to); },
+  mailAbout: async (q) => (google.isConnected() ? google.mailAbout(q) : []),
+  waiting: () => wa.waiting(), work: async () => (await work.look()).items,
+  // The chat with someone in the meeting; only a contact whose name really starts with theirs.
+  chatWith: async (name) => {
+    const first = name.toLowerCase().split(/\s+/)[0], c = first.length >= 4 && wa.getState().status === 'ready' ? await wa.findChat(name).catch(() => null) || await wa.findChat(first) : null;
+    if (!c || c.isGroup || !c.name.toLowerCase().startsWith(first)) return null;
+    const msgs = (await wa.recent(c.chatId, 15)).filter((m) => Date.now() - m.at < 7 * 86400000);
+    return msgs.length ? { name: c.name, lines: msgs.map((m) => `${m.fromMe ? 'User' : c.name}: ${String(m.text).slice(0, 200)}`).join('\n') } : null;
+  },
+  dm: (text) => (discord.getState().status === 'ready' ? discord.dm(text) : false),
+});
+promises.start({ log, think: brain.think, recent: (id, n) => wa.recent(id, n), dm: (text) => discord.dm(text) });
 // A connection that needs the user (WhatsApp QR, Google login) is said once a day until it's fixed.
 const nagged = {};
 setInterval(() => {
@@ -240,7 +275,7 @@ function statusLines() {
   return [
     w.status === 'ready' ? `WhatsApp is connected (as ${w.me || 'the user'}): you can read, send and delete messages.`
       : `WhatsApp is not connected (${w.status}); the user can type "qr wa" to get a login QR here.`,
-    google.isConnected() ? 'Google Calendar and Gmail are connected.' : 'Google is not connected: calendar and mail can\'t be read until the user reconnects it at the PC (Settings, Google).',
+    google.isConnected() ? `Google Calendar and Gmail are connected${google.granted('https://www.googleapis.com/auth/calendar.events') ? ': you can also change events and prepare mail' : ' (reading only; to change events or write mail the user reconnects Google in Settings)'}.` : 'Google is not connected: calendar and mail can\'t be read until the user reconnects it at the PC (Settings, Google).',
     relay.connected() ? 'The user\'s PC is on and connected: PC things work.' : 'The user\'s PC is off or Desk Pet isn\'t running there: PC things can\'t be done now.',
   ];
 }
@@ -343,7 +378,8 @@ async function makeDraft(chatId, name, said, { hint = '', auto = false } = {}) {
 }
 wa.replyFor = (c, hint) => makeDraft(c.chatId, c.name, '', { hint }); // the whatsapp_reply tool (actions.js)
 // A draft may be several bubbles ("a / b"): sent as separate messages with a typing pause, like the user does.
-async function waSendDraft(chatId, draft) {
+async function waSendDraft(chatId, draft, name) {
+  promises.heard({ chatId, name, text: draft }); // "besok aku kirim ya" in an approved draft is the user's promise too
   for (const [i, part] of persona.bubbles(draft).entries()) {
     if (i) await new Promise((r) => setTimeout(r, Math.min(4000, 700 + part.length * 45)));
     await wa.send(chatId, part);
@@ -353,7 +389,8 @@ async function waSendDraft(chatId, draft) {
 // The user answered themselves: the open question about that chat is taken back, and what they wrote instead of
 // the draft is kept as a lesson.
 const waAsking = new Map(); // chatId -> { ask, draft, said, wrote: [], timer }
-function waMine({ chatId, text }) {
+function waMine({ chatId, name, text }) {
+  promises.heard({ chatId, name, text });
   const a = waAsking.get(chatId);
   if (!a) return;
   a.wrote.push(text);
@@ -383,7 +420,7 @@ async function waHandle(chatId, p) {
   const last = (await wa.recent(chatId, 1).catch(() => []))[0];
   if (last?.fromMe) return;
   if (auto) {
-    try { await waSendDraft(chatId, draft); }
+    try { await waSendDraft(chatId, draft, p.name); }
     catch (e) { log('[wa] send', e.message); await discord.dm(`Gagal bales ${p.name}: ${e.message}`); return; }
     await discord.dm(`💬 WA dari ${p.name}: "${said}"\nAku udah bales: "${draft}"`);
     return;
@@ -398,7 +435,7 @@ async function waHandle(chatId, p) {
     if (!mine.wrote.length && waAsking.get(chatId) === mine) waAsking.delete(chatId);
     if (!r) return;
     if (r.edited && persona.learn({ chatId, them: said, draft, wrote: r.text })) log('[wa] learned from an edited draft');
-    try { await waSendDraft(chatId, r.text); }
+    try { await waSendDraft(chatId, r.text, p.name); }
     catch (e) { await discord.dm(`Gagal kirim ke ${p.name}: ${e.message}`); }
   }).catch((e) => log('[wa] ask', e.message));
 }

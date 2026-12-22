@@ -26,8 +26,10 @@ function run(language, code, { seconds = 60 } = {}) {
 
 // A file in /work, for sending to the user. null if it isn't there (or tries to leave /work).
 function file(rel) {
-  const full = path.resolve(WORK, String(rel || '').replace(/^\/?work\/?/, ''));
-  if (!full.startsWith(WORK + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) return null;
+  // realpath: a script could leave a link in /work that points at a file of this server.
+  let full, root;
+  try { root = fs.realpathSync(WORK); full = fs.realpathSync(path.resolve(WORK, String(rel || '').replace(/^\/?work\//, ''))); } catch { return null; }
+  if (!full.startsWith(root + path.sep) || !fs.statSync(full).isFile()) return null;
   return { full, name: path.basename(full), size: fs.statSync(full).size };
 }
 

@@ -88,6 +88,10 @@ function undoFor(name, a, out) {
       const id = /\[id (\w+)\]/.exec(out);
       return a.action === 'add' && id ? { name: 'schedule_task', args: { action: 'remove', id: id[1] } } : null;
     }
+    case 'expense': {
+      const id = /\[id (\w+)\]/.exec(out);
+      return a.action === 'add' && id ? { name: 'expense', args: { action: 'remove', what: id[1] } } : null;
+    }
     case 'memory_save': return null; // "lupain itu" does this better
     default: return null;
   }
@@ -95,7 +99,7 @@ function undoFor(name, a, out) {
 
 // ---------- standing permissions ----------
 // Never skipped, whatever the user said: these send, delete, spend, run code or turn the PC off.
-const NEVER_TRUST = /send|delete|power|run_code|box_file|lock_pc|forget|gmail|reply|discord/;
+const NEVER_TRUST = /send|delete|power|run_code|long_task|email_|calendar_change|box_file|lock_pc|forget|gmail|reply|discord/;
 const trusted = (name) => trust.includes(name) && !NEVER_TRUST.test(name);
 
 // ---------- tools ----------

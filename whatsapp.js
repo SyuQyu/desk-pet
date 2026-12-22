@@ -89,7 +89,8 @@ async function start(userDir, on) {
   client.on('message_create', async (msg) => {
     try {
       if (!msg.fromMe || msg.type !== 'chat' || persona.wasSent(msg.body) || !msg.timestamp || msg.timestamp * 1000 < readyAt - 60000) return;
-      handlers.mine({ chatId: (await msg.getChat()).id._serialized, text: msg.body });
+      const chat = await msg.getChat();
+      handlers.mine({ chatId: chat.id._serialized, name: chat.name, text: msg.body });
     } catch (err) { console.error('[wa] own message', err.message); }
   });
   client.initialize().catch((err) => { setState({ status: 'error', error: err.message }); client = null; });

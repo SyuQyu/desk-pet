@@ -50,6 +50,7 @@ const KEY_NAMES = [
   'MONID_API_KEY', // TikTok lookups (tiktok.js)
   'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', // Google Calendar + Gmail (google.js)
   'SPOTIFY_CLIENT_ID', // Spotify (spotify.js, PKCE: no secret)
+  'GITHUB_TOKEN', 'SLACK_TOKEN', // the user's work, read only (work.js)
   'DISCORD_BOT_TOKEN', // chat from the phone (discord.js)
 ];
 // Which keys are set (never the values).

@@ -325,11 +325,12 @@ and pick **Translate / Summarize / Explain / Fix** in her bubble.
   Requests about a page, the screen, a video, email or chat still go to those features ("rangkumin halaman ini" is a
   screen look); "jelasin kenapa langit biru" is a normal question.
 
-### Google Calendar & Gmail (`google.js`, optional, read-only)
+### Google Calendar & Gmail (`google.js`, `gwrite.js`, optional)
 Ask "besok ada meeting apa?", "jadwal hari Jumat?" or "ada email penting?", and she speaks up about 10 minutes
 before each timed event (Settings → Google, also during focus mode: a meeting beats a Pomodoro). The morning
-briefing gets today's calendar too. Only the `calendar.readonly` and `gmail.readonly` scopes are asked for: she
-can't send, delete or change anything. Mail is read as sender, subject and Gmail's short preview, never stored.
+briefing gets today's calendar too. Besides reading, the login allows
+`calendar.events` and `gmail.compose`: events are changed and mail is sent only after your Yes (see `gwrite.js` below);
+an older read-only login keeps working for reading. Mail is read as sender, subject and Gmail's short preview, never stored.
 **Private mail stays private** (on by default): mail that looks like OTP/verification codes, passwords and sign-in
 alerts, banking and e-wallets, payments and bills, health results or ID documents is skipped before anything reaches
 the AI; she only says how many were hidden. Numbers, email addresses and links in the rest are masked. Add your own
@@ -346,11 +347,11 @@ You need your own OAuth client (free, once, about 5 minutes):
 4. **Audience** → Test users → **Add users** → your Gmail address → Save.
 5. **Clients** → **Create client** → Application type **Desktop app** → Create. Copy the **Client ID** and **Client secret**.
 6. Desk Pet: Settings → Google Calendar & Gmail → paste both → **Connect Google**. Your browser opens; pick your
-   account, click **Continue** on "Google hasn't verified this app" (it's your own app) and allow both permissions.
+   account, click **Continue** on "Google hasn't verified this app" (it's your own app) and allow the permissions.
 
 The login is kept in `data/google-token.json` (in `%APPDATA%\Desk Pet` when installed; never commit it) and refreshed
 by itself. While the app is in "Testing", Google ends the login after 7 days and she asks you to reconnect;
-Audience → **Publish app** stops that. **Disconnect** revokes the login at Google and deletes the file.
+Audience → **Publish app**, then connecting once more, stops that. **Disconnect** revokes the login at Google and deletes the file.
 
 ### Spotify (`spotify.js`, optional)
 "Puterin lagu yang santai", "play some lofi", "puterin playlist gym", "lagu apa ini?", "skip", "ulang yang tadi",
@@ -434,6 +435,40 @@ In server mode she works for you, she doesn't only answer:
 Mail and WhatsApp text can make her tell you something, never do something. The notes, profile and style samples are
 kept in the server's database; what one reply needs is sent to the AI model through OpenRouter.
 
+### In your own words (`intent.js`)
+
+You don't have to know commands. What the keyword lists don't recognise is read by a small, fast model that decides
+whether something has to be done and where; plain talk doesn't wait for it.
+
+### Her own computer (`box.js`, `browse.js`, `jobs.js`, server mode)
+
+She has a sandboxed Linux box on the server (`server/box/setup.sh`) and a browser that is signed in to nothing.
+"Coba di vm kamu bikin program tebak angka" or "servermu sisa memorinya berapa": she writes the script herself, runs it
+and fixes it when it fails. One Yes covers one request; after she has read your mail or chats in the same request, every
+script is shown first. "Riset kompetitor hotel halal di Jepang terus jadiin dokumen" is a long job: she works on it in the
+background (at most 45 steps or an hour, and never past the daily AI budget) and sends the result with its files to
+Discord. "Udah sampe mana?", "batalin tugasnya" and "lanjutin tugasnya" work too. The box can't reach your files,
+accounts or keys.
+
+### Changing the calendar and writing mail (`gwrite.js`)
+
+"Masukin futsal jumat jam 7", "pindahin ke jam 8", "bikinin email ke Pak Andi izin gak masuk besok". Events in your own
+calendar are changed only after a Yes that shows exactly what will happen. A mail is first a draft in Gmail; it is sent
+only after a Yes that shows the address, subject and text, and not if the draft was changed in the meantime.
+
+### Reports, meetings, promises, spending, work (server mode, in Discord)
+
+- `reports.js`: a morning report at 07:00 (events, to-dos, who waits for an answer), an evening report at 18:00 (what got
+  done, what is left, tomorrow), and a short preparation 20 minutes before a meeting when there is a description, mail or
+  chat about it. "Laporan paginya jam 6 aja", "gak usah laporan sore".
+- `promises.js`: "besok aku kirim ya" in one of your WhatsApp chats becomes a to-do; she asks about it when its time
+  comes, unless the chat shows it was done.
+- `money.js`: "makan 35rb" or a photo of a receipt is noted; "pengeluaran bulan ini?" gives a recap by category, and the
+  report on the 1st has last month's.
+- `work.js`: pull requests waiting for your review, failed builds and mentions on GitHub, and mentions on Slack. Read only.
+  GitHub: a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with Pull requests, Issues and
+  Actions set to read-only. Slack: a user token (`xoxp-`) with `search:read`. Both go in Settings → Connections.
+
 ## Your own character
 Put a `.vrm` in `models/female/` or `models/male/` ([VRoid Studio](https://vroid.com/en/studio) makes them for free).
 A `.vrm` wins over `.glb`. Name, personality, poke lines and voices per character are in `config.json`.
@@ -499,7 +534,7 @@ that the way the `pet_activity` tool does and logs her answer; several with comm
 9. ✅ Morning briefing: date, weather, reminders, WhatsApp, habits, pluggable sections (calendar from Google)
 10. ✅ Focus mode: Pomodoro with a quiet pet, held WhatsApp, distraction teasing, today's sessions
 11. ✅ Looking at your screen when asked (vision model, private windows refused, keys blacked out by on-device OCR, nothing stored)
-12. ✅ Google Calendar & Gmail, read-only: "besok ada meeting apa?", "ada email penting?", spoken reminders before meetings
+12. ✅ Google Calendar & Gmail: "besok ada meeting apa?", "ada email penting?", spoken reminders before meetings
 13. ✅ AI cost: every call logged with its cost, a daily cap with a cheaper fallback model, "habis berapa hari ini?"
 14. ✅ Spotify: "puterin lagu yang santai", "lagu apa ini?", skip, volume, save songs; media keys without Premium
 

@@ -365,8 +365,8 @@
       <button class="ghost" type="button" id="gConnect">Connect Google</button>
       <button class="ghost" type="button" id="gDisconnect" hidden>Disconnect</button>
     </span>
-    <span class="hint">Read-only: she can see your calendar and the sender, subject and preview of unread mail.
-      She can't send, delete or change anything, and no mail is saved on this computer.</span>
+    <span class="hint">She reads your calendar and the sender, subject and preview of mail. She can add or change events in
+      your own calendar and prepare mail drafts. An event is only changed, and a mail only sent, after your Yes.</span>
   </div>
   <label><span class="lab">OAuth client ID <span class="state" data-key="GOOGLE_CLIENT_ID"></span></span>
     <input type="text" data-env="GOOGLE_CLIENT_ID" autocomplete="off" placeholder="…apps.googleusercontent.com" /></label>
@@ -384,10 +384,11 @@
       <li><a data-href="https://console.cloud.google.com/auth/clients">Clients</a> → Create client → Application type <b>Desktop app</b>
         → Create. Copy the client ID and client secret into the two fields above.</li>
       <li>Click <b>Connect Google</b>, pick your account, then "Continue" on the "Google hasn't verified this app" screen
-        (it's your own app) and allow both permissions.</li>
+        (it's your own app) and allow the permissions.</li>
+      <li>Audience → <b>Publish app</b> → Confirm, so the login doesn't end after 7 days.</li>
     </ol>
     <span class="hint">While the app is in "Testing", Google ends the login after 7 days and she'll ask you to reconnect.
-      Audience → Publish app stops that; you'll still see the unverified-app screen once.</span>
+      A login made before publishing still ends then: connect once more afterwards.</span>
   </details>
   <label class="check"><input type="checkbox" id="gPrivacy" /><span><span class="lab">Keep private mail private</span>
     <span class="hint">Mail that looks like codes, passwords, banking, payments, health or ID documents is skipped:
@@ -398,6 +399,18 @@
   <label class="check"><input type="checkbox" id="gRemind" /><span><span class="lab">Remind me before meetings</span>
     <span class="hint">She speaks up before each timed event in your calendar (all-day events are skipped).</span></span></label>
   <label><span class="lab">Minutes before</span><input type="number" id="gRemindMin" min="1" max="60" step="1" /></label>
+
+  <h3>GitHub &amp; Slack</h3>
+  <span class="hint" style="margin:-4px 0 14px">Your work, read only: pull requests waiting for your review, failed builds and mentions.
+    "Ada PR yang nunggu aku?" She can't reply, merge or change anything there.</span>
+  <label><span class="lab">GitHub token <span class="state" data-key="GITHUB_TOKEN"></span></span>
+    <input type="password" data-env="GITHUB_TOKEN" autocomplete="off" placeholder="Leave empty to keep the saved token" />
+    <span class="hint"><a data-href="https://github.com/settings/personal-access-tokens/new">Make a fine-grained token</a>: pick your repositories,
+      then Permissions → Repository: Pull requests, Issues and Actions, all <b>Read-only</b>.</span></label>
+  <label><span class="lab">Slack token <span class="state" data-key="SLACK_TOKEN"></span></span>
+    <input type="password" data-env="SLACK_TOKEN" autocomplete="off" placeholder="Leave empty to keep the saved token" />
+    <span class="hint"><a data-href="https://api.slack.com/apps">Create an app</a> → OAuth &amp; Permissions → User Token Scopes →
+      <b>search:read</b> → Install. Copy the User OAuth Token (xoxp-…). Your workspace may need to approve it.</span></label>
 
   <h3>Spotify</h3>
   <div class="row">

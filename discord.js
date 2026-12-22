@@ -250,7 +250,7 @@ async function ask(ch, text, ms = CONFIRM_MS) {
     new ButtonBuilder().setCustomId(`pet:${id}:yes`).setLabel('Yes').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`pet:${id}:no`).setLabel('No').setStyle(ButtonStyle.Secondary),
   );
-  const question = `❓ ${text}`;
+  const question = `❓ ${String(text).slice(0, 1850)}`; // Discord takes 2000 characters
   const m = await ch.send({ content: `${question}\n-# ${Math.round(ms / 1000)} s to answer, then it's a no.`, components: [row] });
   return new Promise((resolve) => {
     const finish = async (yes, interaction) => {

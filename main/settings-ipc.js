@@ -63,5 +63,5 @@ ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return 
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('usage-summary', () => usage.summary());
 ipcMain.handle('settings-open-link', (_e, url) => {
-  if (/^https:\/\/(discord\.com|fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|developer\.spotify\.com|www\.spotify\.com|www\.mixamo\.com|github\.com\/SyuQyu\/desk-pet)\//.test(url) || url === 'https://github.com/SyuQyu/desk-pet') shell.openExternal(url);
+  if (/^https:\/\/(discord\.com|fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|developer\.spotify\.com|www\.spotify\.com|www\.mixamo\.com|github\.com\/SyuQyu\/desk-pet|github\.com\/settings|api\.slack\.com)\//.test(url) || url === 'https://github.com/SyuQyu/desk-pet') shell.openExternal(url);
 });

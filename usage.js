@@ -12,8 +12,8 @@ const path = require('path');
 const { dateKey } = require('./util');
 
 const API = 'https://openrouter.ai/api/v1';
-const FEATURES = ['chat', 'tools', 'memory', 'whatsapp', 'briefing', 'screen', 'tiktok', 'clipboard'];
-const OPTIONAL = new Set(['memory', 'whatsapp', 'screen']); // paused past the cap
+const FEATURES = ['chat', 'tools', 'memory', 'whatsapp', 'briefing', 'screen', 'tiktok', 'clipboard', 'jobs'];
+const OPTIONAL = new Set(['memory', 'whatsapp', 'screen', 'jobs']); // paused past the cap
 const DEFAULT_CAP = 0.5;
 const DEFAULT_CHEAP = 'google/gemini-2.5-flash-lite'; // $0.10 / $0.40 per M tokens (Dec 2026), vs $1 / $3 for Hermes 4 405B
 const MAX_CALLS_KEPT = 400; // per day file; totals keep counting past it
@@ -217,6 +217,8 @@ const ASK = /\b(cost|costs|costing|spend|spent|spending|biaya|habis berapa|ngabi
 function isCostQuestion(text) {
   const t = String(text || '');
   if (!ASK.test(t)) return false;
+  // The user's own spending (money.js), unless she herself is named.
+  if (/\b(pengeluaran\w*|(uang|duit)(ku| aku| gue| gw)|(aku|gue|gw|ku) (udah |dah )?(habis|abis)|buat (makan|jajan|bensin|transport|belanja)\w*|my spending|did i spend|i spent)\b/i.test(t) && !/\b(kamu|you|hana|ren|ai|openrouter)\b/i.test(t)) return false;
   return /\b(habis berapa|abis berapa|ngabisin|berapa|how much|what did)\b/i.test(t)
     && /\b(kamu|you|hana|ren|ai|openrouter|hari ini|today|minggu|week|bulan|month|kemarin|yesterday)\b/i.test(t);
 }

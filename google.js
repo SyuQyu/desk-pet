@@ -1,4 +1,5 @@
-// Google Calendar + Gmail, read-only. OAuth 2.0 for desktop apps: the user's own OAuth client
+// Google Calendar + Gmail: the login, and everything that reads. Changes (events, mail drafts, sending after a Yes)
+// are in gwrite.js. OAuth 2.0 for desktop apps: the user's own OAuth client
 // (Desktop app type), PKCE, redirect to a one-shot loopback server on 127.0.0.1. The token is kept in
 // USER_DIR/data/google-token.json and refreshed automatically. Mail bodies are never stored.
 const http = require('http');
@@ -10,6 +11,8 @@ const store = require('./store');
 const SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/calendar.events', // gwrite.js: create, move and delete events
+  'https://www.googleapis.com/auth/gmail.compose', // gwrite.js: drafts, and sending one after a Yes
 ];
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -40,6 +43,8 @@ function init(userDir, { stateChanged } = {}) {
   state = { status: token?.refresh_token ? 'connected' : 'off' };
 }
 const isConnected = () => !!token?.refresh_token;
+// What the user allowed at the login; an older, read-only login lacks the last two.
+const granted = (scope) => String(token?.scope || '').split(' ').includes(scope);
 
 // The login made on the PC (Settings → Google), handed to the server over the relay, and the other way to read it.
 const exportToken = () => (token?.refresh_token ? { ...token } : null);
@@ -103,7 +108,7 @@ function connect(openBrowser) {
         saveToken();
         try { token.email = (await api(`${GMAIL}/profile`)).emailAddress; saveToken(); } catch {}
         const missing = SCOPES.filter((s) => !granted.includes(s)).map((s) => s.split('/').pop());
-        finish(true, 'Connected!', `Desk Pet can now read your calendar and inbox${missing.length ? ` (not granted: ${missing.join(', ')})` : ''}. You can close this tab.`);
+        finish(true, 'Connected!', `Desk Pet can now use your calendar and mail${missing.length ? ` (not granted: ${missing.join(', ')})` : ''}. You can close this tab.`);
         setState({ status: 'connected', missing });
         resolve(getState());
       } catch (err) {
@@ -168,9 +173,10 @@ async function accessToken() {
   }
 }
 
-async function api(url) {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${await accessToken()}` }, signal: AbortSignal.timeout(20000) });
-  if (res.status === 401) { token.expires_at = 0; return api(url); }
+async function api(url, { method = 'GET', body, again = false } = {}) {
+  const res = await fetch(url, { method, headers: { Authorization: `Bearer ${await accessToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20000) });
+  if (res.status === 401 && !again) { token.expires_at = 0; return api(url, { method, body, again: true }); }
+  if (res.status === 204) return null;
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error?.message || `HTTP ${res.status}`);
   return json;
@@ -241,6 +247,8 @@ async function events(from, to, { everyone = false } = {}) {
           id: `${c.id}:${e.id}`, title: e.summary || '(no title)', allDay: !e.start?.dateTime,
           start: new Date(e.start?.dateTime || `${e.start?.date}T00:00:00`), end: new Date(e.end?.dateTime || `${e.end?.date}T00:00:00`),
           location: (e.location || '').replace(/https?:\/\/\S+/gi, (u) => (/zoom\./i.test(u) ? 'Zoom' : /teams\./i.test(u) ? 'Teams' : 'link')), meet: e.hangoutLink || '', calendar: c.primary ? '' : (c.summaryOverride || c.summary || ''),
+          about: String(e.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 800),
+          people: (e.attendees || []).filter((a) => !a.self && !a.resource).map((a) => ({ name: a.displayName || '', email: a.email || '' })),
         });
       }
     } catch (err) { console.error('[google] calendar', c.summary, err.message); }
@@ -319,6 +327,15 @@ async function gmailUnread(max = 6) {
   return { count, important, hidden, items };
 }
 
+// Mail about something (meeting preparation, reports.js): the same privacy rules as the unread mail.
+async function mailAbout(q, max = 4) {
+  const ids = (await api(`${GMAIL}/messages?${new URLSearchParams({ q, maxResults: String(max * 2) })}`)).messages || [];
+  const msgs = await Promise.all(ids.map((m) => api(`${GMAIL}/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To&metadataHeaders=List-Id`)));
+  return msgs.map((m) => ({ from: header(m, 'from'), subject: header(m, 'subject'), snippet: m.snippet || '', extra: `${header(m, 'to')} ${header(m, 'list-id')}` }))
+    .filter((m) => !isPrivate(m.from, m.subject, m.snippet, m.extra)).slice(0, max)
+    .map((m) => ({ from: senderName(m.from), subject: mask(m.subject), snippet: mask(m.snippet).slice(0, 220) }));
+}
+
 async function gmailUnreadSummary() {
   const r = await gmailUnread();
   const hid = r.hidden ? ` ${r.hidden} private-looking email${r.hidden === 1 ? ' was' : 's were'} skipped for privacy (codes, banking, health…); the user can read those in Gmail.` : '';
@@ -379,6 +396,6 @@ async function briefingSection() {
 
 module.exports = {
   init, configure, isPrivate, setFilter, mine, getState, isConnected, connect, disconnect, exportToken, adopt,
-  calendarUpcoming, gmailUnreadSummary, gmailUnread, events, range,
+  api, granted, mailAbout, calendarUpcoming, gmailUnreadSummary, gmailUnread, events, range,
   startReminders, stopReminders, briefingSection,
 };
