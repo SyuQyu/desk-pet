@@ -1,13 +1,15 @@
 /**
  * Little 3D props for her activities: a tiny TV on a low table (its screen plays a looping cartoon drawn on a
  * 2D canvas), the pouf she sits on, and her bed. Plain boxes and cylinders with Lambert materials in the kamui
- * palette, built once and hidden until needed; showing one pops it in. The bed hangs under `root`, so it
- * turns with her; the TV and the pouf stand on the floor.
+ * palette, built once and hidden until needed; showing one pops it in. The pouf stands right behind her, the bed
+ * a step further back; its blanket is laid over whoever lies in it.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cfg } from './config.js';
 import { scene, root } from './stage.js';
+import { Spring } from './motion.js';
+import { SEAT_Z, BED_Z } from './poses.js';
 
 const C = {
   ink: '#3b2a46', inkSoft: '#6a5677', lavender: '#c9a8d6', lavDeep: '#9d7fae', blossom: '#e8a0b8',
@@ -97,46 +99,122 @@ export function flickTv() { staticFor = 0.4; }
 const pouf = new THREE.Group();
 pouf.add(cyl(0.15, 0.32, C.blossomDeep, 0, 0.16, 0));
 pouf.add(cyl(0.165, 0.07, C.blossom, 0, 0.345, 0));
+pouf.position.z = SEAT_Z; // under root: always right behind her
 /** Top of the pouf (world units): her seat. */
 export const POUF_TOP = 0.38;
 
-// ---------- the bed (under root, along x: head end at -x) ----------
+// ---------- the bed (along x: head end at -x) ----------
 const bed = new THREE.Group();
-const BED_L = 1.62, BED_W = 0.56;
+const BED_L = 1.46, BED_W = 0.56;
 for (const x of [-1, 1]) for (const z of [-1, 1]) bed.add(box(0.06, 0.08, 0.06, C.wood, x * (BED_L / 2 - 0.05), 0.04, z * (BED_W / 2 - 0.05)));
 bed.add(box(BED_L, 0.1, BED_W, C.lavDeep, 0, 0.13, 0));                       // frame
 bed.add(box(BED_L - 0.04, 0.1, BED_W - 0.04, C.cream, 0, 0.23, 0));           // mattress
 bed.add(box(0.07, 0.46, BED_W + 0.02, C.lavender, -BED_L / 2 - 0.02, 0.27, 0)); // headboard
 bed.add(box(0.06, 0.3, BED_W + 0.02, C.lavender, BED_L / 2 + 0.02, 0.19, 0));  // footboard
-bed.add(box(0.62, 0.04, BED_W - 0.02, C.blossom, 0.46, 0.295, 0));             // quilt over the foot end
-const pillow = box(0.28, 0.13, 0.38, C.paper, -0.62, 0.345, 0);
+const pillow = box(0.28, 0.1, 0.38, C.paper, -0.53, 0.32, 0);
 pillow.scale.set(1, 1, 1);
 bed.add(pillow);
 /** Height of the mattress top under her (world units, before root's scale). */
 export const BED_TOP = 0.28;
 
+/** The bed stands turned this much, and so does she while she is on it (S.facing units). */
+export const BED_FACING = 0.26;
+
+// The blanket: a sheet of cloth laid over the mattress and over her: every point rests on whatever part of her
+// is under it. coverBed(1) pulls it up to her chest, coverBed(0) folds it back to the foot end.
+const NX = 30, NZ = 20, HANG = 4, FOOT_X = BED_L / 2 + 0.01, THICK = 0.022;
+const cloth = new THREE.BufferGeometry();
+{
+  const idx = [], col = new Float32Array((NX + 1) * (NZ + 1) * 3), pink = new THREE.Color(C.blossom), cuff = new THREE.Color(C.paper);
+  for (let i = 0; i <= NX; i++) for (let j = 0; j <= NZ; j++) {
+    const v = i * (NZ + 1) + j, c = i < 3 ? cuff : pink;
+    col.set([c.r, c.g, c.b], v * 3);
+    if (i < NX && j < NZ) idx.push(v, v + 1, v + NZ + 1, v + 1, v + NZ + 2, v + NZ + 1);
+  }
+  cloth.setIndex(idx);
+  cloth.setAttribute('position', new THREE.BufferAttribute(new Float32Array((NX + 1) * (NZ + 1) * 3), 3));
+  cloth.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
+const blanket = new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+blanket.frustumCulled = false;
+const cover = new Spring(); let coverTo = 0;
+export function coverBed(k) { coverTo = k; }
+// The parts of her that hold the blanket up: [from, to, radius at each].
+const PARTS = [['hips', 'chest', 0.135, 0.12], ['hips', 'leftLowerLeg', 0.13, 0.065], ['leftLowerLeg', 'leftFoot', 0.065, 0.05],
+  ['hips', 'rightLowerLeg', 0.13, 0.065], ['rightLowerLeg', 'rightFoot', 0.065, 0.05],
+  ['leftFoot', 'leftToes', 0.075, 0.06], ['rightFoot', 'rightToes', 0.075, 0.06]];
+const pa = new THREE.Vector3(), pb = new THREE.Vector3(), H = new Float32Array((NX + 1) * (NZ + 1)), H2 = new Float32Array(H.length);
+function drape(rig) {
+  const parts = [];
+  if (rig?.point) for (const [a, b, ra, rb] of PARTS) {
+    if (!rig.point(a, pa) || !rig.point(b, pb)) continue;
+    bed.worldToLocal(pa); bed.worldToLocal(pb);
+    parts.push([pa.x, pa.y, pa.z, pb.x - pa.x, pb.y - pa.y, pb.z - pa.z, ra, rb]);
+  }
+  const x0 = FOOT_X - 0.2 + (-0.2 - FOOT_X + 0.2) * cover.x, half = BED_W / 2 - 0.005, at = cloth.attributes.position.array;
+  const px = (i) => x0 + (FOOT_X - x0) * (i / NX), pz = (j) => -half + (2 * half * Math.min(j, NZ - HANG)) / (NZ - HANG);
+  for (let i = 0; i <= NX; i++) for (let j = 0; j <= NZ; j++) {
+    const x = px(i), z = pz(j);
+    let y = BED_TOP + THICK * (1 + 1.6 * (1 - cover.x)); // folded up it is a thicker pile
+    for (const [ax, ay, az, dx, dy, dz, ra, rb] of parts) {
+      const u = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const r = ra + (rb - ra) * u + THICK, d = Math.hypot(x - ax - dx * u, z - az - dz * u), cy = ay + dy * u;
+      if (cy > BED_TOP + 0.32) continue; // she is sitting up: not under it
+      if (d < r) y = Math.max(y, cy + Math.sqrt(r * r - d * d));
+      else if (d < r + 0.14) { const f = 1 - (d - r) / 0.14; y = Math.max(y, BED_TOP + THICK + (cy - BED_TOP) * f * f); }
+    }
+    H[i * (NZ + 1) + j] = y;
+  }
+  for (let pass = 0; pass < 3; pass++) { // cloth doesn't follow every hollow
+    for (let i = 0; i <= NX; i++) for (let j = 0; j <= NZ; j++) {
+      const g = (a, b) => H[Math.min(NX, Math.max(0, a)) * (NZ + 1) + Math.min(NZ, Math.max(0, b))];
+      H2[i * (NZ + 1) + j] = Math.max(g(i, j) * 0.4 + (g(i - 1, j) + g(i + 1, j) + g(i, j - 1) + g(i, j + 1)) * 0.15, g(i, j) - 0.02);
+    }
+    H.set(H2);
+  }
+  for (let i = 0; i <= NX; i++) for (let j = 0; j <= NZ; j++) {
+    const v = i * (NZ + 1) + j, over = Math.max(0, j - (NZ - HANG)); // the last rows hang down over the front
+    at[v * 3] = px(i); at[v * 3 + 1] = H[v] + (BED_TOP - 0.11 - H[v]) * (over / HANG); at[v * 3 + 2] = pz(j) + (over ? 0.02 + Math.sin(px(i) * 21) * 0.006 * over : 0);
+  }
+  cloth.attributes.position.needsUpdate = true;
+  cloth.computeVertexNormals();
+}
+
 // ---------- showing and hiding ----------
 const all = { tv, pouf, bed };
 const want = { tv: 0, pouf: 0, bed: 0 }, k = { tv: 0, pouf: 0, bed: 0 };
-for (const [n, g] of Object.entries(all)) { g.visible = false; (n === 'bed' ? root : scene).add(g); }
+for (const [n, g] of Object.entries(all)) { g.visible = false; (n === 'pouf' ? root : scene).add(g); }
+bed.add(blanket);
+bed.rotation.y = BED_FACING * 1.1;
 /** Shows (pops in) or hides a prop: 'tv', 'pouf' or 'bed'. */
 export function showProp(name, on = true) { if (all[name]) want[name] = on ? 1 : 0; }
-/** Places the pouf (it stands wherever she sits). */
-export function poufAt(x) { pouf.position.x = x; }
 /** True while a prop is popping in or out (the render loop keeps the full frame rate for it). */
-export const propsMoving = () => Object.keys(all).some((n) => Math.abs(k[n] - want[n]) > 0.01);
+export const propsMoving = () => Object.keys(all).some((n) => Math.abs(k[n] - want[n]) > 0.01) || cover.busy(coverTo);
+
+const faded = new Map();
+function fade(g, o) {
+  if (faded.get(g) === o) return;
+  faded.set(g, o);
+  g.traverse((m) => { if (m.isMesh) { const see = o < 1; if (m.material.transparent !== see) { m.material.transparent = see; m.material.needsUpdate = true; } m.material.opacity = o; } });
+}
 
 let screenAcc = 0;
-/** Called every frame before drawing. */
-export function updateProps(dt) {
+/** Called every frame before drawing, after the rig has posed her. */
+export function updateProps(dt, rig) {
   for (const [n, g] of Object.entries(all)) {
-    k[n] += (want[n] - k[n]) * Math.min(1, dt * 9);
-    if (Math.abs(k[n] - want[n]) < 0.01) k[n] = want[n];
+    k[n] = Math.max(0, Math.min(1, k[n] + (want[n] ? dt : -dt) / 0.32));
     g.visible = k[n] > 0.01;
-    // pop: a slight overshoot on the way in
-    const s = k[n] <= 0 ? 0.001 : want[n] ? k[n] + Math.sin(k[n] * Math.PI) * 0.12 : k[n];
-    g.scale.setScalar(Math.max(0.001, s));
+    // Fades in while it settles to full size, and out the same way.
+    fade(g, k[n]);
+    g.scale.setScalar((0.9 + 0.1 * k[n]) * (n === 'bed' ? root.scale.x : 1));
   }
+  if (bed.visible) {
+    // A step behind her standing spot, whatever size she is drawn at.
+    bed.position.set(root.position.x + Math.sin(bed.rotation.y) * BED_Z * root.scale.x, 0, Math.cos(bed.rotation.y) * BED_Z * root.scale.x);
+    cover.to(coverTo, 0.2, dt);
+    bed.updateMatrixWorld(true);
+    drape(rig);
+  } else cover.set(coverTo = 0);
   if (tv.visible && (screenAcc += dt) > 0.12) { drawShow(screenAcc); screenAcc = 0; }
 }
 drawShow(0);
@@ -147,11 +225,12 @@ drawShow(0);
 // in the file), the bed lies along its longest side with its head end at -x, the pouf is as tall as hers.
 // A mesh or material named "Screen" in a TV model shows her cartoon. Materials become Lambert, like the
 // built-in props: same light, and cheaper than PBR on a weak PC.
-const FIT = { tv: { h: 0.56, base: 0.2 }, bed: { len: BED_L + 0.1, base: 0 }, pouf: { h: POUF_TOP, base: 0 } };
+const FIT = { tv: { h: 0.56, base: 0.2 }, bed: { len: BED_L + 0.26, x: (BED_L + 0.1) / (BED_L + 0.26), base: 0 }, pouf: { h: POUF_TOP, base: 0 } };
 async function useOwnProp(name, url) {
   const g = all[name], fit = FIT[name];
   const m = (await new GLTFLoader().loadAsync(url)).scene;
   m.traverse((o) => {
+    if (name === 'bed' && /quilt|blanket|cuff/i.test(o.name)) o.visible = false; // she has her own (above)
     if (!o.isMesh) return;
     const src = o.material;
     if (/screen/i.test(o.name) || /screen/i.test(src?.name || '')) o.material = screen.material;
@@ -161,11 +240,13 @@ async function useOwnProp(name, url) {
   let size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
   if (name === 'bed' && size.z > size.x) { m.rotation.y = Math.PI / 2; size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()); }
   m.scale.multiplyScalar(fit.len ? fit.len / size.x : fit.h / size.y);
+  if (fit.x) m.scale[m.rotation.y ? 'z' : 'x'] *= fit.x; // a little shorter, not lower
   const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3());
   m.position.set(-c.x, fit.base - box.min.y, -c.z);
   const keep = name === 'tv' ? [g.children[0]] : []; // her table
   g.clear();
   g.add(...keep, m);
+  if (name === 'bed') g.add(blanket);
   console.log('[props] using your', name, 'model');
 }
 for (const [name, url] of Object.entries(cfg.props || {})) useOwnProp(name, url).catch((e) => console.error('[props]', name, e.message));

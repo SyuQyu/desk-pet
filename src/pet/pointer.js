@@ -111,7 +111,7 @@ if (cfg.selftestHang) setTimeout(async () => {
 async function letGo() {
   const hold = await window.pet.hangOn().catch(() => null);
   if (hold) {
-    S.dragging = false; S.hanging = true; S.facing = 0;
+    S.dragging = false; S.hanging = true;
     setEmotion('surprised', 3);
     if (Math.random() < 0.7) say(line('grab'));
     hangTimer = setTimeout(() => endHang('tired'), (15 + Math.random() * 20) * 1000);

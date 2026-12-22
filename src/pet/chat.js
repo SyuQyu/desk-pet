@@ -20,7 +20,7 @@ export function openChat() {
   setIgnore(false);
   window.pet.chatFocus(true);
   chatEl.classList.add('open');
-  setMode('listen'); S.facing = 0;
+  setMode('listen');
   setEmotion('happy', 3);
   if (!bubbleEl.classList.contains('show')) say(cfg.hello || 'W-what do you want?', { ms: 0 });
   setTimeout(() => inputEl.focus(), 30);

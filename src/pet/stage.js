@@ -8,9 +8,9 @@ import { cfg } from './config.js';
 // Performance profiles (Settings > Performance). fps: frames a second while she moves / stands still / sleeps.
 // dpr caps the pixel ratio (a 4K screen at 2x draws 4x the pixels for little gain on a 320 px window).
 const PERF = {
-  smooth: { move: 30, idle: 30, sleep: 15, dpr: 2, aa: true },
-  balanced: { move: 30, idle: 15, sleep: 5, dpr: 1.25, aa: true },
-  battery: { move: 24, idle: 10, sleep: 4, dpr: 1, aa: false },
+  smooth: { move: 60, idle: 60, sleep: 30, dpr: 2, aa: true },
+  balanced: { move: 60, idle: 30, sleep: 20, dpr: 1.25, aa: true },
+  battery: { move: 30, idle: 15, sleep: 8, dpr: 1, aa: false },
 };
 const perfSetting = PERF[cfg.performance] ? cfg.performance : 'balanced';
 /** The window can't be seen / a fullscreen app is in front / running on battery (sent by main.js). */

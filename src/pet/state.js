@@ -29,15 +29,16 @@ export const S = {
   blink: 0,
   lookYaw: 0, lookPitch: 0, headYaw: 0, headPitch: 0, headRoll: 0,
   facing: 0,             // -1 left, 1 right, 0 camera
+  walkV: 0,              // px/s she is walking right now, + to the right (loop.js)
+  headLead: 0,           // radians: her head turns this far ahead of her body
   walkEnabled: cfg.walk !== false,
   chatOpen: false,
   busy: false,
   focus: { phase: 'off' }, // focus mode (Pomodoro) state from main.js, see behavior.js
   // Activities (activities.js) pose her through these; the rig and the render loop read them.
   activity: null,        // 'tv' | 'bed' | 'peek' | null
-  pose: null,            // a clip that wins over everything but being carried: 'perch' (sitting), 'idle', 'drag'
-  seatLift: 0,           // world units: sitting on something this high (the pouf)
-  lie: 0, lieTo: 0,      // 0 standing .. 1 lying on her side on the bed
+  pose: null,            // a clip or key pose (poses.js) that wins over everything but being carried: 'sit', 'lie', 'drag'
+  seatLift: 0,           // world units: sitting on something this high (the pouf, the bed)
   lean: 0,               // radians, sideways lean of her body (peeking): + leans left
   slide: 0, slideTo: 0, slideX: 0, slideY: 0, // creeping out from behind an edge: offset (world units) at slide 1
   peekDir: 0, peekOut: 0, peekK: 0, // peeking past an edge: where her head goes (-1 left, 1 right), out (1) or ducked (0)

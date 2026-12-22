@@ -13,7 +13,7 @@ import { PX, root } from './stage.js';
 import { S, rig, setMode, setEmotion, playOnce } from './state.js';
 import { say, bubbleEl, onSay } from './bubble.js';
 import { glitch, setClip } from './glitch.js';
-import { showProp, poufAt, flickTv, TV_SEAT, TV_LOOK, POUF_TOP, BED_TOP } from './props.js';
+import { showProp, coverBed, flickTv, TV_SEAT, TV_LOOK, POUF_TOP, BED_TOP, BED_FACING } from './props.js';
 import { cursor } from './pointer.js';
 import { roamUp, roamDown, isPerched, hopGround, walkIn } from './behavior.js';
 import { closeChat, asking } from './chat.js';
@@ -39,11 +39,23 @@ function begin(kind, secs = 0) {
   return act.token;
 }
 function resetPose() {
-  Object.assign(S, { pose: null, slide: 0, slideTo: 0, slideX: 0, slideY: 0, peekDir: 0, peekOut: 0, seatLift: 0, lieTo: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
+  Object.assign(S, { pose: null, slide: 0, slideTo: 0, slideX: 0, slideY: 0, peekDir: 0, peekOut: 0, seatLift: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
   S.actMoving = now() + 1.2;
   applyClip(null); bubbleLow(false);
   for (const p of ['tv', 'pouf', 'bed']) showProp(p, false);
 }
+// Sitting down on something `top` high and standing up again: she leans forward over her feet on the way, as
+// anyone does. Each step checks that nothing else has started meanwhile; false if it has.
+async function steps(tok, list) {
+  for (const [pose, ms] of list) {
+    if (tok !== act.token) return false;
+    S.pose = pose; S.actMoving = now() + ms / 1000 + 1.2;
+    await wait(ms);
+  }
+  return tok === act.token;
+}
+const sitDown = (tok, top) => { S.seatLift = top; return steps(tok, [['crouch', 230], ['sit', 600]]); };
+const standUp = (tok) => steps(tok, [['crouch', 250], [null, 380]]);
 // The bubble sits lower while she lies on the bed, so it isn't floating far above her.
 function bubbleLow(on) { bubbleEl.style.bottom = on ? '210px' : ''; }
 
@@ -86,25 +98,24 @@ export async function endActivity(why = 'done') {
     if (back?.enter) walkIn(back.enter); // and walks back in from the nearest side of the screen
     return;
   }
+  if (why === 'drag') { if (S.mode === 'sleep') setMode('idle'); coverBed(0); resetPose(); return; }
   if (kind === 'bed') {
     if (S.mode === 'sleep') setMode('idle');
+    // Throws the blanket back, pushes herself up, sits on the edge rubbing her eyes for a moment, then stands up.
+    const slow = why !== 'switch';
+    coverBed(0);
+    if (S.pose === 'lie') {
+      if (!(await steps(tok, [['lie', 420], ['prop', 520]]))) return;
+      bubbleLow(false);
+      if (!(await steps(tok, slow ? [['sit', 480], ['drowsy', 1900], ['sit', 420]] : [['sit', 520]]))) return;
+    }
     bubbleLow(false);
-    if (why === 'drag') { S.lieTo = 0; resetPose(); return; }
-    // Gets up in steps: sits up on the edge of the bed, then stands, then stretches.
-    S.actMoving = now() + 4;
-    S.pose = rig.hasClip?.('perch') ? 'perch' : S.pose; S.seatLift = BED_TOP; // knees up into a sitting pose first...
-    await wait(500);
-    if (tok !== act.token) return;
-    S.lieTo = 0; S.actFacing = 0; // ...then sits up
-    await wait(1500);
-    if (tok !== act.token) return;
-    S.pose = null; S.seatLift = 0;
-    await wait(700);
-    if (tok !== act.token) return;
+    if (!(await standUp(tok))) return;
     resetPose();
-    if (why === 'wake' || why === 'stop' || why === 'done') playOnce('stretch');
+    if (slow) { await wait(500); if (tok === act.token && S.mode === 'idle') playOnce(Math.random() < 0.6 ? 'stretch' : 'yawn'); }
     return;
   }
+  if (S.pose === 'sit') { if (!(await standUp(tok))) return; }
   resetPose();
 }
 // Makes room for a new activity: ends the old one, hops off a window, wakes up.
@@ -134,6 +145,14 @@ const TV_START = { en: ['Move over, I\'m watching too.', 'Ooh, what are we watch
 const TV_DONE = { en: ['Okay, that\'s enough TV for me.'], id: ['Udah ah, capek nonton.'] };
 const TV_GONE = { en: ['Huh, it\'s over already?'], id: ['Yah, udahan videonya?'] };
 
+// Turns to the screen first; then the pouf pops up behind her and she sits down on it.
+async function takeSeat(tok) {
+  await wait(420);
+  if (tok !== act.token) return;
+  showProp('pouf');
+  await wait(260);
+  await sitDown(tok, POUF_TOP);
+}
 async function startTv({ auto } = {}) {
   await clearStage();
   const v = await window.pet.videoWindow().catch(() => null);
@@ -148,17 +167,17 @@ async function startTv({ auto } = {}) {
     const tok = begin('tv', auto ? 150 + Math.random() * 150 : 180 + Math.random() * 180);
     const cx = v.x + v.w / 2 - screenX, cy = v.y + v.h / 2 - screenY;
     const dx = cx - innerWidth / 2;
-    S.pose = 'perch'; S.seatLift = POUF_TOP; poufAt(0); showProp('pouf');
     if (big || Math.abs(dx) < 140) { S.actFacing = (dx >= 0 ? 1 : -1) * 2.2; S.lookAt = { x: innerWidth / 2, y: Math.min(cy, innerHeight * 0.36 - 200) }; }
     else { S.actFacing = Math.sign(dx) * 0.8; S.lookAt = { x: cx, y: cy }; }
     act.data = { title: v.title, video: true, checkAt: now() + 30 };
+    takeSeat(tok);
     setEmotion('happy', 4);
     if (auto && free()) setTimeout(() => { if (tok === act.token) say(line(TV_START), { ms: 3500 }); }, 900);
     return `She sat down on her pouf and is watching ${v.title ? `"${v.title}"` : 'the video'} (open on the screen) with the user, reacting now and then.`;
   }
-  begin('tv', auto ? 50 + Math.random() * 80 : 150 + Math.random() * 150);
-  S.pose = 'perch'; S.seatLift = POUF_TOP; S.rootX = TV_SEAT.x; S.actFacing = TV_SEAT.facing;
-  poufAt(TV_SEAT.x); showProp('pouf'); showProp('tv');
+  const tok = begin('tv', auto ? 50 + Math.random() * 80 : 150 + Math.random() * 150);
+  S.rootX = TV_SEAT.x; S.actFacing = TV_SEAT.facing; showProp('tv');
+  takeSeat(tok);
   S.lookAt = px(TV_LOOK);
   act.data = { video: false };
   setEmotion('happy', 4);
@@ -200,16 +219,18 @@ function fallAsleep() {
 }
 /** Lie down on the bed. sleep: doze off right away. auto: she went on her own (the user is away). */
 export async function startBed({ sleep, auto, rest } = {}) {
-  if (!rig.hasClip?.('idle')) return 'Failed: this character model has no idle animation to lie down with.';
+  if (!rig.hasPoses) return 'Failed: this character model can\'t lie down.';
   await clearStage();
   const tok = begin('bed', auto ? 0 : rest ? 40 + Math.random() * 60 : 150 + Math.random() * 150);
-  S.pose = 'idle'; S.rootScale = 0.74; S.actFacing = 0.38;
-  showProp('bed');
+  // The bed comes up a step behind her; she sits down on the edge, leans over, lies down and pulls the blanket up.
+  S.rootScale = 0.84; S.rootX = 0.13; S.actFacing = BED_FACING; showProp('bed');
   act.data = { nap: !!sleep && !auto, auto: !!auto, dozeAt: now() + 25 + Math.random() * 35 };
-  await wait(300);
-  if (tok !== act.token) return 'Stopped.';
-  S.lieTo = 1; bubbleLow(true);
-  if (sleep) setTimeout(() => { if (tok === act.token) fallAsleep(); }, 1500);
+  await wait(520);
+  if (tok !== act.token || !(await sitDown(tok, BED_TOP))) return 'Stopped.';
+  bubbleLow(true);
+  if (!(await steps(tok, [['sit', 250], ['prop', 520], ['lie', 650]]))) return 'Stopped.';
+  coverBed(1);
+  if (sleep) setTimeout(() => { if (tok === act.token) fallAsleep(); }, 1300);
   return sleep ? 'She lay down on her bed and is falling asleep.' : 'She lay down on her bed to rest.';
 }
 async function tickBed(t) {
@@ -361,7 +382,7 @@ export function tickActivity(t) {
 export function autoActivity(kind) {
   if (S.focus.phase === 'focus' || !free()) return false;
   if (kind === 'tv') { startTv({ auto: true }); return true; }
-  if (kind === 'bed') { if (!rig.hasClip?.('idle')) return false; startBed({ rest: true }); return true; }
+  if (kind === 'bed') { if (!rig.hasPoses) return false; startBed({ rest: true }); return true; }
   if (kind === 'peek') { startPeek({ auto: true, where: Math.random() < 0.2 ? 'window' : undefined }); return true; }
   if (kind === 'glitch') { doGlitch(false, true); return true; }
   return false;
@@ -369,7 +390,7 @@ export function autoActivity(kind) {
 /** Where she goes when she dozes off because the user is away: the bed (always at night, else half the time). */
 export function sleepInBed() {
   const h = new Date().getHours();
-  if (!rig.hasClip?.('idle') || (!(h >= 22 || h < 6) && Math.random() < 0.5)) return false;
+  if (!rig.hasPoses || (!(h >= 22 || h < 6) && Math.random() < 0.5)) return false;
   startBed({ auto: true, sleep: true });
   return true;
 }

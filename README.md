@@ -114,8 +114,8 @@ instead of sitting, hops procedurally, and so on); without any clips she uses si
     Not committed.
 - **Tray → Settings…** for character, personality, voice (with a sample button), wake word, roaming,
   mischief, sleep time, performance, morning briefing, AI models and keys.
-- **Light on your PC.** She is drawn at full speed (30 fps) only while she moves: walking, talking, a gesture,
-  being dragged, turning to the cursor. Standing still she drops to 15 fps, asleep to 5, and nothing is drawn
+- **Light on your PC.** She is drawn at full speed (60 fps) only while she moves: walking, talking, a gesture,
+  being dragged, turning to the cursor. Standing still she drops to 30 fps, asleep to 20, and nothing is drawn
   while she's hidden from the tray or a fullscreen game/video is in front (unless she's talking). Settings →
   **Performance**: *Smooth* (always 30 fps, full resolution), *Balanced* (default), *Battery saver* (24/10/4 fps,
   no anti-aliasing). On a laptop running on battery, Balanced switches to Battery saver by itself.

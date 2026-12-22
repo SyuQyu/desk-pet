@@ -76,7 +76,7 @@ export function think(t) {
   if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep' && !(video && cursor.idle < VIDEO_AWAKE)) {
     if (perch) { if (!roamBusy) roamDown(); return; } // doze on the taskbar, not on a window's edge
     if (!roamBusy && sleepInBed()) return; // in her bed (always at night)
-    setMode('sleep'); S.facing = 0; if (!QUIET) say('Zzz...', { ms: 0, typewriter: false });
+    setMode('sleep'); if (!QUIET) say('Zzz...', { ms: 0, typewriter: false });
   }
   if (S.mode === 'sleep') {
     if (cursor.idle < 2) {
@@ -141,7 +141,7 @@ function decide(t) {
   lastDone[pickd] = t;
   if (cfg.perfLog) console.log('[decide]', pickd);
   nextDecision = t + 6 + Math.random() * 8;
-  if (pickd === 'walk') { walkDir = Math.random() < 0.5 ? -1 : 1; setMode('walk', 3 + Math.random() * 4); return; }
+  if (pickd === 'walk') { walkDir = Math.random() < 0.5 ? -1 : 1; setMode('walk', 2.5 + Math.random() * 4); return; }
   if (pickd === 'wave') { setMode('wave', 2); return; }
   if (pickd === 'fidget') {
     const fidget = cursor.idle > 40 && Math.random() < 0.6 ? 'yawn' : pick(IDLE_FIDGETS);
@@ -181,7 +181,7 @@ export async function roamUp(t, known = null, stay = 0) {
     // Only real, floating windows with room above them (not maximized/fullscreen, not ourselves).
     if (!f || f.own || f.maximized || f.fullscreen || f.w < 360 || f.y < 380) return false;
     const fx = f.x + 80 + Math.random() * (f.w - 160);
-    S.facing = 0; setEmotion('happy', 3);
+    setEmotion('happy', 3);
     if (S.mode === 'walk') setMode('idle');
     await hop();
     // With a sitting clip she sits on the bar with her legs over the edge: the window goes lower so they fit.
@@ -197,7 +197,7 @@ export async function roamUp(t, known = null, stay = 0) {
 /** Hops along the taskbar so she lands at screen x = fx (DIP). */
 export async function hopGround(fx) {
   roamBusy = true;
-  try { S.facing = 0; await hop(); await window.pet.hopGround(fx); } finally { roamBusy = false; }
+  try { await hop(); await window.pet.hopGround(fx); } finally { roamBusy = false; }
 }
 export async function roamDown() {
   roamBusy = true; perch = null;
@@ -252,17 +252,27 @@ async function mischief(t) {
 export function walkIn(dir) {
   walkDir = dir; walkCarry = 0;
   if (cfg.perfLog) console.log('[walk-in] from the', dir > 0 ? 'left' : 'right', 'edge at x', screenX);
-  setMode('walk', (110 + Math.random() * 160) / WALK_SPEED + 70 / WALK_SPEED);
+  setMode('walk', 0.5 + (180 + Math.random() * 160) / WALK_SPEED);
 }
-// The window can only move in whole pixels, so the sub-pixel remainder is carried over to the next frame
-// (and frames that pass while a move is still in flight are not lost). Without this the walk stutters.
+// She turns round a little before the edge of the screen, so she slows down in front of it, not against it.
+const BRAKE = 45;
+/**
+ * Moves the window dx px (the loop's walking speed for this frame). It can only move in whole pixels, so the rest
+ * is carried over to the next frame (and frames that pass while a move is still in flight are not lost).
+ */
 let walkCarry = 0;
-export async function walkStep(dt) {
-  walkCarry += walkDir * WALK_SPEED * dt;
+export async function walkStep(dx0) {
+  if (!dx0) { walkCarry = 0; return; }
+  walkCarry += dx0;
+  if (S.mode === 'walk' && S.walkV * walkDir > 0) {
+    const left = screen.availLeft - innerWidth * 0.25, right = screen.availLeft + screen.availWidth - innerWidth * 0.75;
+    if (walkDir > 0 ? screenX > right - BRAKE : screenX < left + BRAKE) walkDir = -walkDir;
+  }
   const dx = Math.trunc(walkCarry);
   if (walkPending || !dx) return;
   walkPending = true; walkCarry -= dx;
-  const edge = await window.pet.walk(dx);
-  if (edge && edge === Math.sign(walkDir)) { walkDir = -edge; walkCarry = 0; } // turn around at screen edges
-  walkPending = false;
+  try {
+    const edge = await window.pet.walk(dx);
+    if (edge && S.mode === 'walk' && edge === Math.sign(walkDir)) { walkDir = -edge; walkCarry = 0; } // the end of the ledge
+  } finally { walkPending = false; }
 }

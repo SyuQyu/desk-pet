@@ -1,6 +1,7 @@
 /**
- * VRM rig: plays the retargeted Mixamo clips (crossfaded by state), with corrections on top:
- * head follows the cursor, hands kept off the face, sitting on a ledge, dozing nod, expressions and lip-sync.
+ * VRM rig: plays the retargeted Mixamo clips and the hand-made key poses (poses.js), eased into each other
+ * (motion.js), with corrections on top: feet planted while she sits down, head follows the cursor, breathing,
+ * hands kept off the face, sitting on a ledge, dozing nod, expressions and lip-sync.
  * Without clips it poses the bones procedurally.
  *
  * Every rig (see also rig-glb.js, rig-placeholder.js) exposes the interface the behavior engine drives:
@@ -15,6 +16,8 @@ import { cfg } from './config.js';
 import { lerp } from './util.js';
 import { body, lookTarget, PX, LEDGE_PX } from './stage.js';
 import { rotateWorld } from './bones.js';
+import { Inertia, Spring, plantLeg } from './motion.js';
+import { POSES } from './poses.js';
 
 const WAVE_FIX = Number(cfg.waveFix ?? 0.6);
 const EMOTION_CLIPS = new Set(['happy', 'annoyed', 'sad', 'shy', 'thinking', 'surprised']);
@@ -32,34 +35,24 @@ const CLIP_FIX = {
   land: { neck: [-0.1, 0, 0], head: [-0.15, 0, 0] },
 };
 
-// Sitting on the pouf (s.seatLift): the ledge-sitting clip leans back on its hands with the legs out over
-// the edge; on a pouf she sits up straight with her feet down instead.
-const POUF_FIX = [
-  ['spine', 0.32, 0, 0], ['chest', 0.1, 0, 0], ['leftUpperLeg', 0.55, 0, -0.1], ['rightUpperLeg', 0.55, 0, 0.1],
-  ['leftLowerLeg', 0.75, 0, 0], ['rightLowerLeg', 0.75, 0, 0],
-  ['leftUpperArm', 0, 0, -0.7], ['rightUpperArm', 0, 0, 0.7],
-];
-
 // Peeking past an edge (s.peekDir, s.peekK): her upper body bends sideways out from behind it and her head
 // tilts, while her legs stay hidden. Euler z in each bone's space, for a bend toward +x (her left / screen right).
 const PEEK_SIGN = -1; // these bones' z bends the other way in the retargeted rig
 const PEEK_BEND = [['spine', 0.3], ['chest', 0.28], ['upperChest', 0.18], ['neck', 0.12], ['head', 0.32]];
 
-// Lying on the bed (s.lie, activities.js): where her feet go and how high her side rests (world units, before
-// root's scale), and the bend on top of the idle clip: knees drawn up, head resting toward the pillow.
-const LIE_X = 0.62, LIE_Y = 0.49;
-const LIE_BEND = [
-  ['leftUpperLeg', -0.85, 0, -0.3], ['rightUpperLeg', -0.6, 0, 0],
-  ['leftLowerLeg', 1.0, 0, 0], ['rightLowerLeg', 0.9, 0, 0],
-  ['spine', 0.1, 0, 0],
-];
+// How slowly she eases from one thing into the next: half of the difference is gone after this many seconds.
+const HALF = { sleep: 0.3, perch: 0.12, drag: 0.06, land: 0.045, hop: 0.05, wave: 0.11, talk: 0.13, walk: 0.13, idle: 0.13,
+  stretch: 0.17, lookaround: 0.17, yawn: 0.17, thinking: 0.16 };
 
-// Walking: the Mixamo walk-in-place clip's planted foot travels ~1.1 body heights per second at normal speed,
-// and she is 340 px tall on screen, so at timeScale 1 her feet move ~375 px/s.
-// Configs saved before this change hold the old 45 px/s, which made her feet slide; treat that as unset.
-/** px/s the window moves while she walks. */
-export const WALK_SPEED = cfg.walkSpeed >= 80 ? cfg.walkSpeed : 140;
-const WALK_CLIP_SPEED = Math.min(1, Math.max(0.4, WALK_SPEED / (1.1 * 340)));
+// Walking. The clip's legs run on a treadmill; the window does the travelling. For her feet to stay put on the
+// ground while they carry her, both have to agree: the rig measures how fast the clip's planted foot really moves
+// and sets the clip's rate from the speed of the window. Slower than the clip's own pace she takes shorter steps
+// at a natural tempo (the clip mixed with standing) rather than long steps in slow motion.
+/** px/s the window moves while she walks. (140 was the old default, 45 the one before: treated as unset.) */
+export const WALK_SPEED = cfg.walkSpeed >= 80 && cfg.walkSpeed !== 140 ? cfg.walkSpeed : 185;
+/** Which way she faces while walking (S.facing units): nearly side on, so her steps go where she goes. */
+export const WALK_FACING = 1.24;
+const TEMPO = 0.94; // of the clip's own step rate, at full walking speed
 
 // Which clip to play: walking/waving/sleeping win; otherwise talk while speaking,
 // then the current emotion's body language, then idle.
@@ -68,7 +61,7 @@ const WALK_CLIP_SPEED = Math.min(1, Math.max(0.4, WALK_SPEED / (1.1 * 340)));
 function chooseClip(s, actions, spent) {
   if (s.forceClip && actions[s.forceClip]) return s.forceClip;
   if ((s.dragging || s.hanging) && actions.drag) return 'drag';
-  if (s.pose && actions[s.pose]) return s.pose; // an activity's pose: sitting, lying, hanging upside down
+  if (s.pose && (POSES[s.pose] || actions[s.pose])) return s.pose; // an activity's pose: sitting, lying, hanging upside down
   if (s.oneShot && actions[s.oneShot]) return s.oneShot;
   if (s.perched && actions.perch) return 'perch';
   if (actions[s.mode] && s.mode !== 'listen' && s.mode !== 'idle') return s.mode;
@@ -104,13 +97,10 @@ export function makeVrmRig(vrm, clips = []) {
   const EXP = { happy: 'happy', annoyed: 'angry', shy: 'relaxed', sad: 'sad', surprised: 'surprised' };
   const weights = {};
   let mixer = null, current = null; const actions = {};
+  const spent = new Set(); let lastEmotion = 'neutral';
   if (clips.length) {
     mixer = new THREE.AnimationMixer(vrm.scene);
     for (const c of clips) actions[c.name] = mixer.clipAction(c);
-    // Match the stride to how fast the window really moves, so her feet don't slide (moonwalk).
-    if (actions.walk) actions.walk.timeScale = WALK_CLIP_SPEED;
-    current = actions.idle ? 'idle' : clips[0].name;
-    actions[current].play();
     for (const n of Object.keys(actions)) {
       // Thinking keeps looping while she waits for the AI; other emotions play twice and settle.
       if (EMOTION_CLIPS.has(n) && n !== 'thinking') { actions[n].setLoop(THREE.LoopRepeat, 2); actions[n].clampWhenFinished = true; }
@@ -118,40 +108,71 @@ export function makeVrmRig(vrm, clips = []) {
     }
     mixer.addEventListener('finished', (e) => { if (EMOTION_CLIPS.has(e.action.getClip().name)) spent.add(e.action.getClip().name); });
   }
-  const spent = new Set(); let lastEmotion = 'neutral';
-  // Bones some clip moves. A bone no clip moves keeps whatever it was given last frame, so before a bend is
-  // added on top it goes back to rest; otherwise the bend would pile up frame after frame.
-  const animated = new Set(clips.flatMap((c) => c.tracks.map((tr) => tr.name.split('.')[0])));
-  const BENT = [...new Set([...POUF_FIX, ...LIE_BEND].map(([b]) => b))].map(B).filter((b) => b && !animated.has(b.name));
-  function bend(list, k) {
-    if (k <= 0.01) return;
-    for (const [bone, x, y, z] of list) B(bone)?.quaternion.multiply(fixQ.setFromEuler(fixE.set(x * k, y * k, z * k)));
-  }
-  // Crossfades: every clip eases toward its target weight, and the weights are normalized so they always add up
-  // to 1 (anything less lets the VRM's T-pose leak in mid-transition, which lifts the arms).
-  const blend = {};
-  const FADE = { sleep: 0.45, walk: 0.14, talk: 0.22, wave: 0.2, perch: 0.2, drag: 0.08, land: 0.06, hop: 0.07,
-    stretch: 0.3, lookaround: 0.3, yawn: 0.3, thinking: 0.3 }; // time constant in seconds (~3x = settled)
-  if (current) blend[current] = 1;
-  function blendWeights(dt) {
-    const k = 1 - Math.exp(-dt / (FADE[current] ?? (EMOTION_CLIPS.has(current) ? 0.25 : 0.18)));
-    let sum = 0;
-    for (const n of Object.keys(actions)) {
-      let w = blend[n] || 0;
-      w += ((n === current ? 1 : 0) - w) * k;
-      if (n !== current && w < 0.003) w = 0;
-      blend[n] = w; sum += w;
+  const all = {};
+  for (const n of Object.keys(h.normalizedHumanBones)) { const b = B(n); if (b && !/Eye|jaw/i.test(n)) all[n] = b; }
+  const list = Object.values(all);
+  const hips = B('hips'), hipsRest = hips?.position.clone();
+  // The clips' own pose of last frame. The mixer only writes a bone when its clip moves it, so each frame starts
+  // from this and not from the finished pose; otherwise what is added on top would pile up.
+  const raw = list.map((b) => b.quaternion.clone()), rawHips = hipsRest?.clone();
+  const inertia = hips ? new Inertia(all) : null;
+  // A VRM 0 model is built facing the other way and turned round: mirror x and z for it.
+  const flip = vrm.meta?.metaVersion === '0' ? -1 : 1, turned = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), flip < 0 ? Math.PI : 0);
+  const sc = vrm.scene.scale.y, sp = vrm.scene.position;
+  const hipY = (y) => (y - sp.y) / sc; // height in her own space -> the hips bone's own units
+  const fixQ = new THREE.Quaternion(), fixE = new THREE.Euler();
+  const lookQ = new THREE.Quaternion(), e = new THREE.Euler();
+  const euler = (x, y, z) => fixQ.setFromEuler(fixE.set(x * flip, y, z * flip));
+
+  // One clip plays at a time (standing and walking are mixed): what eases her from one into the next is `inertia`.
+  const isPose = (n) => !!POSES[n];
+  let walkK = 0; // how much of the walk is in it, 0 standing .. full steps
+  function playing(dt, s) {
+    const loco = current === 'idle' || current === 'walk' || isPose(current);
+    walkK = 0;
+    if (actions.walk && gait && !isPose(current)) {
+      const v = Math.min(1.2, Math.abs(s.walkV || 0) / WALK_SPEED);
+      walkK = v < 0.02 ? 0 : gait.stride * Math.sqrt(Math.min(1, v));
+      actions.walk.timeScale = walkK ? (Math.abs(s.walkV) / (gait.speed(walkK))) : 0;
     }
     for (const [n, a] of Object.entries(actions)) {
-      const w = blend[n] / (sum || 1);
-      if (w > 0) { if (!a.isScheduled()) a.play(); a.setEffectiveWeight(w); }
+      const w = loco ? (n === 'idle' ? 1 - walkK : n === 'walk' ? walkK : 0) : n === current ? 1 : 0;
+      if (w > 0 || n === 'idle' || (n === 'walk' && loco)) { if (!a.isScheduled()) a.play(); a.setEffectiveWeight(w); }
       else if (a.isScheduled()) a.stop();
     }
   }
-  const hips = B('hips'), hipsRest = hips?.position.clone();
-  const fixQ = new THREE.Quaternion(), fixE = new THREE.Euler();
-  const lookQ = new THREE.Quaternion(), e = new THREE.Euler();
-  const hv = new THREE.Vector3(), bv = new THREE.Vector3();
+  // How fast the planted foot travels under her in the walk clip (px/s at normal rate), at a given mix with standing.
+  let gait = null;
+  if (actions.walk && actions.idle && hips) {
+    const clip = actions.walk.getClip(), N = 60, foot = ['leftFoot', 'rightFoot'].map(B), p = new THREE.Vector3();
+    const measure = (k) => {
+      actions.idle.reset().play(); actions.walk.reset().play();
+      actions.idle.setEffectiveWeight(1 - k); actions.walk.setEffectiveWeight(k);
+      const at = [];
+      for (let i = 0; i <= N; i++) {
+        actions.walk.time = (clip.duration * (i % N)) / N; mixer.update(0);
+        hips.position.x = hipsRest.x; hips.position.z = hipsRest.z;
+        vrm.scene.updateMatrixWorld(true);
+        at.push(foot.map((f) => { body.worldToLocal(f.getWorldPosition(p)); return [p.y, p.z]; }));
+      }
+      const speeds = [];
+      for (let i = 1; i <= N; i++) {
+        const f = at[i][0][0] < at[i][1][0] ? 0 : 1; // the lower foot carries her
+        speeds.push((at[i - 1][f][1] - at[i][f][1]) / (clip.duration / N) / PX);
+      }
+      speeds.sort((x, y) => x - y);
+      return speeds[N >> 1]; // median: the moments where the feet swap don't count
+    };
+    const full = measure(1), half = measure(0.5), sin = Math.sin(WALK_FACING * 1.1);
+    // Between the two measured mixes, and down to standing still, in a straight line.
+    const speed = (k) => Math.max(20, (k >= 0.5 ? half + (full - half) * (k - 0.5) * 2 : half * k * 2) * sin);
+    let stride = 1;
+    while (stride > 0.35 && speed(stride) * TEMPO > WALK_SPEED) stride -= 0.01;
+    gait = { speed, stride };
+    mixer.stopAllAction();
+    console.log(`[vrm] walk: planted foot ${Math.round(full)} px/s, steps at ${Math.round(stride * 100)}%, tempo ${(WALK_SPEED / speed(stride)).toFixed(2)}`);
+  }
+  const hv = new THREE.Vector3();
   // Hop timing: when the clip's hips rise above standing height (take-off) and come back (touch-down).
   // The window's own arc carries her through the air, so the clip is time-scaled to match it.
   let hop = null;
@@ -162,22 +183,62 @@ export function makeVrmRig(vrm, clips = []) {
     for (let i = 0; i < T.length; i++) if (V[i * 3 + 1] > up) { if (t1 < 0) t1 = T[i]; t2 = T[i]; }
     if (t1 > 0 && t2 > t1) hop = { takeoff: t1, air: t2 - t1, dur: actions.hop.getClip().duration };
   }
-  let lift = 0, seat = 0, poufK = 0;
+  const lift = new Spring(), feetK = new Spring(), sleepK = new Spring(), lead = new Spring();
+  let breath = 0;
+  // Lying down her hair falls onto the bed: its springs are tuned for standing and would hold it out in the air.
+  const flat = new Spring(), hair = [...(vrm.springBoneManager?.joints || [])].map((j) => ({ j, g: j.settings.gravityPower, stiff: j.settings.stiffness, dir: j.settings.gravityDir.clone() }));
+  const DOWN_BED = new THREE.Vector3(0.75, -0.22, -0.62).normalize(); // back over the pillow and along her, not through the mattress
+  let flatWas = 0;
+  function hairDown(k) {
+    if (Math.abs(k - flatWas) < 0.01) return;
+    flatWas = k;
+    for (const { j, g, stiff, dir } of hair) { j.settings.gravityDir.copy(dir).lerp(DOWN_BED, k).normalize(); j.settings.gravityPower = lerp(g, Math.max(g, stiff * 0.8 + 0.4), k); j.settings.stiffness = lerp(stiff, stiff * 0.25, k); }
+  }
+  // Where her ankles are when she stands straight, in her own space.
+  vrm.scene.updateMatrixWorld(true);
+  const LEGS = ['left', 'right'].map((side) => {
+    const leg = { upper: B(`${side}UpperLeg`), lower: B(`${side}LowerLeg`), foot: B(`${side}Foot`) };
+    return { ...leg, rest: leg.foot ? body.worldToLocal(leg.foot.getWorldPosition(new THREE.Vector3())) : null };
+  }).filter((l) => l.upper && l.lower && l.foot);
+  const ankle = new THREE.Vector3(), ahead = new THREE.Vector3(), frame = new THREE.Quaternion();
+  function plantFeet(k) {
+    if (k < 0.002) return;
+    vrm.scene.updateMatrixWorld(true);
+    body.getWorldQuaternion(frame);
+    ahead.set(0, 0, 1).applyQuaternion(frame);
+    frame.multiply(turned);
+    for (const l of LEGS) {
+      ankle.copy(l.rest); ankle.x *= 0.95; ankle.y -= body.position.y; ankle.z += 0.03;
+      plantLeg(l, body.localToWorld(ankle), ahead, frame, k);
+    }
+  }
+  // A key pose replaces the clip's body; fingers and small sways stay the idle clip's.
+  function strike(name, s) {
+    const P = POSES[name], [x, y, z] = P.hips;
+    hips.position.set((x * flip) / sc - (sp.x * flip) / sc, hipY(y === 'seat' ? (s.seatLift || 0) + 0.105 : y), ((z - sp.z) * flip) / sc);
+    hips.quaternion.copy(euler(...P.rot));
+    for (const [n, b] of Object.entries(all)) {
+      if (n === 'hips' || /Thumb|Index|Middle|Ring|Little/.test(n)) continue;
+      const r = P.bones[n];
+      if (r) b.quaternion.copy(euler(...r)); else if (!/UpperArm|LowerArm|Hand$/.test(n)) b.quaternion.identity();
+    }
+  }
   const ARMS = ['left', 'right'].map((side) => ({
     upper: B(`${side}UpperArm`), lower: B(`${side}LowerArm`), hand: B(`${side}Hand`), tip: B(`${side}MiddleProximal`) || B(`${side}Hand`),
   }));
   const hc = new THREE.Vector3(), pt = new THREE.Vector3(), sh = new THREE.Vector3(), aq = new THREE.Quaternion(),
     pq = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), lo = new THREE.Vector3();
   const HEAD_R = 0.14; // head radius + a hand's thickness, in world units (the character is 1.6 tall)
-  // Weight of a clip that is playing. An action that never played reports weight 1, so only running ones count.
-  const w = (n) => (actions[n]?.isRunning() ? actions[n].getEffectiveWeight() : 0);
-  // Calm clips (standing, sleeping, sitting) look fine at a lower frame rate; anything else, or a crossfade
-  // still in progress, needs the full rate.
-  const CALM = new Set(['idle', 'sleep', 'perch']);
+  const CALM = new Set(['idle', 'sleep', 'perch', 'sit', 'lie']);
   return {
-    moving: () => !mixer ? false : !CALM.has(current) || Object.entries(blend).some(([n, b]) => n !== current && b > 0),
+    // Calm poses look fine at a lower frame rate; anything else, or easing from one into another, needs the full one.
+    moving: () => (!mixer ? false : !CALM.has(current) || walkK > 0 || inertia?.busy || feetK.busy(isPose(current) && POSES[current].feet ? 1 : 0)),
     hasClip: (m) => !!actions[m],
-    clipDuration: (m) => (actions[m] ? actions[m].getClip().duration / actions[m].timeScale : 0),
+    /** Has the hand-made poses (sitting, lying in bed)? */
+    hasPoses: !!(mixer && hips && actions.idle),
+    clipDuration: (m) => (actions[m] ? actions[m].getClip().duration / (actions[m].timeScale || 1) : 0),
+    /** World position of a humanoid bone (the blanket is laid over her with these). */
+    point: (name, out) => B(name)?.getWorldPosition(out) || null,
     // Start the hop clip so it leaves the ground `lead` seconds from now and spends `air` seconds airborne.
     hopTiming(air) {
       if (!hop) return null;
@@ -189,69 +250,61 @@ export function makeVrmRig(vrm, clips = []) {
       if (mixer) {
         if (s.emotion !== lastEmotion) { spent.delete(s.emotion); lastEmotion = s.emotion; }
         const want = chooseClip(s, actions, spent);
-        if (want !== current && actions[want]) {
-          // A clip that is still fading out keeps its place in time instead of snapping back to frame 0.
-          const a = actions[want];
-          if (!a.isScheduled() || a.paused || !a.enabled) { a.reset(); a.play(); }
+        if (want !== current && (actions[want] || isPose(want))) {
+          const loco = (n) => n === 'idle' || n === 'walk';
+          if (actions[want] && !loco(want)) actions[want].reset();
+          // Standing <-> walking is a matter of speed (playing), not a change of pose.
+          if (current && !(loco(want) && loco(current))) inertia?.change(POSES[want]?.half ?? HALF[want] ?? 0.14);
           current = want;
         }
-        blendWeights(dt);
-        if (s.forceTime != null && actions[current]) { actions[current].time = s.forceTime; actions[current].weight = 1; }
+        playing(dt, s);
+        list.forEach((b, i) => b.quaternion.copy(raw[i])); if (hips) hips.position.copy(rawHips);
+        if (s.forceTime != null && actions[current]) actions[current].time = s.forceTime;
         mixer.update(s.forceTime != null ? 0 : dt);
-        // Keep her standing on the same spot: cancel the clip's sideways hip drift.
-        if (hips && hipsRest) { hips.position.x = hipsRest.x; hips.position.z = hipsRest.z; }
-        // The window's arc does the jumping: keep the crouch and landing squash, drop the clip's own rise.
-        // Same while dangling from the cursor: the hanging clip hoists her up, which would push her hands out the top.
-        for (const n of ['hop', 'drag']) {
-          if (hips && hipsRest && w(n) > 0.01) hips.position.y = Math.min(hips.position.y, lerp(hips.position.y, hipsRest.y, w(n)));
+        list.forEach((b, i) => raw[i].copy(b.quaternion)); if (hips) rawHips.copy(hips.position);
+
+        if (hips) {
+          // Keep her standing on the same spot: cancel the clip's sideways hip drift.
+          hips.position.x = hipsRest.x; hips.position.z = hipsRest.z;
+          // The window's arc does the jumping: keep the crouch and landing squash, drop the clip's own rise.
+          // Same while dangling from the cursor: the hanging clip hoists her up, which would push her hands out the top.
+          if (current === 'hop' || current === 'drag') hips.position.y = Math.min(hips.position.y, hipsRest.y);
+          // On a ledge the clip's chair height goes: her hips rest on the edge itself (hip joint ~0.1 above it).
+          if (current === 'perch') hips.position.y = hipY(0.1);
+          if (isPose(current)) strike(current, s);
         }
-        // On a ledge: lift her so the title bar is her floor, and drop the sitting clip's chair height onto it.
-        lift = lerp(lift, s.perched ? LEDGE_PX * PX : s.seatLift || 0, Math.min(1, dt * 6));
-        // Her hips in her own frame (above her feet, whichever way she is turned).
-        let hl = null;
-        if (hips && (w('perch') > 0.01 || s.lie > 0.001)) { vrm.scene.updateMatrixWorld(true); hl = body.worldToLocal(hips.getWorldPosition(hv)); }
-        if (hl && w('perch') > 0.01) seat = lerp(seat, (0.1 - hl.y) * w('perch'), Math.min(1, dt * 10)); // hip joint ~0.1 above the seat
-        else seat = lerp(seat, 0, Math.min(1, dt * 10));
-        body.position.y = lift + seat;
-        // Sitting up straight on a seat fades in and out with it, so standing up doesn't snap.
-        poufK = lerp(poufK, s.seatLift && !s.perched ? 1 : 0, Math.min(1, dt * 5));
-        const pw = poufK * w('perch');
-        for (const b of BENT) b.quaternion.identity();
-        bend(POUF_FIX, pw);
-        // On the bed: tipped over onto her right side, facing the camera, knees drawn up a little.
-        // Turning about her feet, so she is moved over to lie centred on the mattress.
-        if (s.lie > 0.001) {
-          const L = s.lie, e2 = L * L * (3 - 2 * L);
-          const th = e2 * Math.PI / 2, c = Math.cos(th), sn = Math.sin(th);
-          // She turns about her hips, not her feet: the hips go in a straight line from where they are sitting
-          // (or standing) to where they lie, and the rest of her turns around them. Hips in her own frame:
-          if (!hl) hl = bv.set(0, 0.9, 0);
-          const base = body.position.y;
-          const tx = lerp(hl.x, LIE_X - hl.y, e2), ty = lerp(base + hl.y, LIE_Y + hl.x, e2);
-          body.rotation.z = th;
-          body.position.x = tx - (hl.x * c - hl.y * sn);
-          body.position.y = ty - (hl.x * sn + hl.y * c);
-          bend(LIE_BEND, e2);
-        } else body.position.x = 0;
-        for (const [clip, fix] of Object.entries(CLIP_FIX)) {
-          const cw = w(clip);
-          if (cw < 0.01) continue;
-          for (const [bone, [x, y, z]] of Object.entries(fix)) {
-            B(bone)?.quaternion.premultiply(fixQ.setFromEuler(fixE.set(x * cw, y * cw, z * cw)));
-          }
-        }
+        for (const [bone, r] of Object.entries(CLIP_FIX[current] || {})) B(bone)?.quaternion.premultiply(euler(...r));
+        inertia?.apply(dt);
+
+        // On a title bar: lifted so the bar is her floor.
+        body.position.y = lift.to(s.perched ? LEDGE_PX * PX : 0, 0.1, dt);
+        plantFeet(feetK.to(isPose(current) && POSES[current].feet ? 1 : 0, 0.09, dt));
+
+        hairDown(flat.to(current === 'lie' ? 1 : 0, 0.2, dt));
+        // Breathing: chest and shoulders, slower and deeper asleep. Not her whole body: her feet stay on the ground.
+        const asleep = sleepK.to(s.mode === 'sleep' ? 1 : 0, 0.5, dt);
+        breath += dt * lerp(2.1, 1.25, asleep);
+        const br = Math.sin(breath) * lerp(0.014, 0.034, asleep);
+        B('chest')?.quaternion.multiply(euler(-br, 0, 0));
+        bones.neck?.quaternion.multiply(euler(br * 0.8, 0, 0));
+        for (const [n, d] of [['leftShoulder', 1], ['rightShoulder', -1]]) B(n)?.quaternion.multiply(euler(0, 0, br * 0.7 * d));
+
+        // Turning round she looks where she is going first, and her body follows.
+        const ld = lead.to(s.headLead || 0, 0.07, dt);
+        if (Math.abs(ld) > 0.001) { bones.neck?.quaternion.multiply(euler(0, ld * 0.4, 0)); bones.head?.quaternion.multiply(euler(0, ld * 0.6, 0)); }
         // Turn the head toward the cursor on top of the clip.
-        if (bones.head && s.mode !== 'sleep') {
-          const g = s.lookGain ?? 1;
-          bones.head.quaternion.multiply(lookQ.setFromEuler(e.set(s.lookPitch * 0.4 * g, s.lookYaw * 0.6 * g, 0)));
+        if (bones.head) {
+          const g = (s.lookGain ?? 1) * (1 - asleep);
+          bones.neck?.quaternion.multiply(euler(s.lookPitch * 0.12 * g, s.lookYaw * 0.2 * g, 0));
+          bones.head.quaternion.multiply(lookQ.setFromEuler(e.set(s.lookPitch * 0.3 * g, s.lookYaw * 0.45 * g, 0)));
         }
         if (s.peekK > 0.01 && s.peekDir) {
           const k = s.peekK * s.peekDir * PEEK_SIGN * (1 + Math.sin(t * 1.3) * 0.07); // a little curious sway
           for (const [bone, z] of PEEK_BEND) B(bone)?.quaternion.multiply(fixQ.setFromEuler(fixE.set(0, 0, z * k)));
         }
         keepHandsOffFace();
-        // Dozing: head drops forward and slowly nods.
-        const sw = w('sleep');
+        // Dozing on her feet: head drops forward and slowly nods.
+        const sw = current === 'sleep' ? asleep : 0;
         if (sw > 0.01) {
           const nod = sw * (0.42 + Math.sin(t * 0.9) * 0.06 + Math.max(0, Math.sin(t * 0.23)) ** 8 * 0.18);
           bones.neck?.quaternion.multiply(lookQ.setFromEuler(e.set(nod * 0.45, 0, sw * 0.08)));
