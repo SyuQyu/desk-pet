@@ -115,6 +115,8 @@ export function makeVrmRig(vrm, clips = []) {
   };
   if (vrm.lookAt) vrm.lookAt.target = lookTarget;
   const EXP = { happy: 'happy', annoyed: 'angry', shy: 'relaxed', sad: 'sad', surprised: 'surprised' };
+  // VRM 0 has no preset for surprise; models name their own, usually "Surprised".
+  for (const k in EXP) { const own = Object.keys(vrm.expressionManager?.expressionMap || {}).find((n) => n.toLowerCase() === EXP[k]); if (own) EXP[k] = own; }
   const weights = {};
   let mixer = null, current = null; const actions = {};
   const spent = new Set(); let lastEmotion = 'neutral';
@@ -235,7 +237,7 @@ export function makeVrmRig(vrm, clips = []) {
   // Where her ankles are when she stands straight, in her own space.
   vrm.scene.updateMatrixWorld(true);
   const LEGS = ['left', 'right'].map((side) => {
-    const leg = { upper: B(`${side}UpperLeg`), lower: B(`${side}LowerLeg`), foot: B(`${side}Foot`) };
+    const leg = { upper: B(`${side}UpperLeg`), lower: B(`${side}LowerLeg`), foot: B(`${side}Foot`), turned: flip < 0 ? turned : null };
     return { ...leg, rest: leg.foot ? body.worldToLocal(leg.foot.getWorldPosition(new THREE.Vector3())) : null };
   }).filter((l) => l.upper && l.lower && l.foot);
   const ankle = new THREE.Vector3(), ahead = new THREE.Vector3(), frame = new THREE.Quaternion();

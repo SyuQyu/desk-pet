@@ -540,7 +540,7 @@ that the way the `pet_activity` tool does and logs her answer; several with comm
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
-- Ren: `Seed-san` by VirtualCast, Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
+- Ren: `AvatarSample_C`, a VRoid sample model by pixiv Inc., from [madjin/vrm-samples](https://github.com/madjin/vrm-samples); its own terms allow everyone to use it, also commercially
 - Font: Zen Maru Gothic (SIL Open Font License)
 - Wake word model: [sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) by the k2-fsa project, Apache 2.0
 - Code: MIT, see `LICENSE`

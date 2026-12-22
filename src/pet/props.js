@@ -138,6 +138,7 @@ const cloth = new THREE.BufferGeometry();
 const blanket = new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
 blanket.frustumCulled = false;
 const cover = new Spring(); let coverTo = 0;
+const LOOSE = cfg.characterKey === 'male' ? 0.03 : 0; // Ren's wide trousers: the blanket lies that much higher over him
 export function coverBed(k) { coverTo = k; }
 // The parts of her that hold the blanket up: [from, to, radius at each].
 const PARTS = [['hips', 'chest', 0.135, 0.12], ['hips', 'leftLowerLeg', 0.13, 0.065], ['leftLowerLeg', 'leftFoot', 0.065, 0.05],
@@ -158,7 +159,7 @@ function drape(rig) {
     let y = BED_TOP + THICK * (1 + 1.6 * (1 - cover.x)); // folded up it is a thicker pile
     for (const [ax, ay, az, dx, dy, dz, ra, rb] of parts) {
       const u = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      const r = ra + (rb - ra) * u + THICK, d = Math.hypot(x - ax - dx * u, z - az - dz * u), cy = ay + dy * u;
+      const r = ra + (rb - ra) * u + THICK + LOOSE, d = Math.hypot(x - ax - dx * u, z - az - dz * u), cy = ay + dy * u;
       if (cy > BED_TOP + 0.32) continue; // she is sitting up: not under it
       if (d < r) y = Math.max(y, cy + Math.sqrt(r * r - d * d));
       else if (d < r + 0.14) { const f = 1 - (d - r) / 0.14; y = Math.max(y, BED_TOP + THICK + (cy - BED_TOP) * f * f); }

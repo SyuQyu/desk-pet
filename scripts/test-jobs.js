@@ -25,6 +25,8 @@ test('one Yes covers the fixes of a script, but not after private things were re
 });
 
 const call = (name, args, id = 'c') => ({ content: '', tool_calls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
+const made = (head) => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-file-')), 'hasil.docx'); fs.writeFileSync(f, head); return f; };
+const DOCX = made('PK\x03\x04 a zip');
 function setup(steps, over = {}) {
   jobs._reset();
   jobs.init(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-jobs-')));
@@ -33,7 +35,7 @@ function setup(steps, over = {}) {
   const host = {
     retryMs: 1, allowed: () => true,
     model: async (m) => { seen.model.push(m); const s = steps[Math.min(n++, steps.length - 1)]; if (s instanceof Error) throw s; return s; },
-    box: { available: () => true, file: (p) => (/hasil\.docx$/.test(p) ? { name: 'hasil.docx', size: 10, full: p } : null), run: async (l, c) => { seen.ran.push([l, c]); return { code: 0, stdout: 'ok', stderr: '' }; } },
+    box: { available: () => true, file: (p) => (/hasil\.docx$/.test(p) ? { name: 'hasil.docx', size: 10, full: DOCX } : null), run: async (l, c) => { seen.ran.push([l, c]); return { code: 0, stdout: 'ok', stderr: '' }; } },
     browse: { search: async () => [{ title: 'T', url: 'https://x', snippet: 's' }], read: async (u) => ({ title: 'P', url: u, text: 'isi' }) },
     deliver: async (j, f) => { seen.sent.push([j.status, j.summary, f.map((x) => x.name)]); }, ...over,
   };
@@ -54,6 +56,23 @@ test('a job runs scripts in its own folder, may not claim files it didn\'t make,
   assert.match(await jobs.tools.long_task.run({ action: 'again', task: 'pakai bahasa inggris' }), /Going on/);
   assert.match(jobs._state()[1].task, /riset kopi[\s\S]*pakai bahasa inggris/);
   await finished();
+});
+test('text in a .docx is not a Word file: not written, not sent', async () => {
+  const fake = made('# just text');
+  const { host, seen } = setup([call('write_file', { path: 'hasil.docx', content: '# x' }), call('finish', { summary: 'ini', files: ['hasil.docx'] }), call('finish', { summary: 'gagal', files: [], ok: false })],
+    { box: { available: () => true, file: () => ({ name: 'hasil.docx', size: 11, full: fake }), run: async () => ({ code: 0, stdout: 'ok', stderr: '' }) } });
+  jobs.start(host); jobs.add('buat dokumen'); await finished();
+  const said = seen.model.at(-1).filter((m) => m.role === 'tool').map((m) => m.content);
+  assert.match(said[0], /can't be opened/); assert.match(said[1], /not a real file/);
+  assert.deepEqual(seen.sent.map((x) => x[2]), [[]]);
+});
+test('search: DuckDuckGo results are read, ads and results about something else are dropped', () => {
+  const { parseDuck, fits } = require('../browse');
+  const one = (href, t) => `<div class="result"><h2 class="result__title"><a rel="nofollow" class="result__a" href="${href}">${t}</a></h2><a class="result__snippet" href="x">Free <b>plan</b> &amp; limits</a></div>`;
+  const r = parseDuck(one('//duckduckgo.com/y.js?ad=1', 'Ad') + one('//duckduckgo.com/l/?uddg=https%3A%2F%2Fnotion.com%2Fpricing&amp;rut=1', 'Notion &#x27;Pricing&#x27;'));
+  assert.deepEqual(r, [{ title: "Notion 'Pricing'", url: 'https://notion.com/pricing', snippet: 'Free plan & limits' }]);
+  assert.ok(fits('Notion pricing free plan 2026', r[0]));
+  assert.ok(!fits('Notion pricing free plan 2026', { title: 'Samsung Smart TV', snippet: 'usb ports', url: 'https://samsung.com' }));
 });
 test('a job stops at the budget, on "batalin", and never goes on for ever', async () => {
   const a = setup([call('search', { query: 'x' })], { allowed: () => false });

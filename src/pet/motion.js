@@ -119,6 +119,7 @@ export function plantLeg(leg, ankle, forward, frame, k) {
   const put = (bone, down, f) => {
     bone.parent.getWorldQuaternion(pw).invert();
     want.copy(pw).multiply(aim(down, f, q1));
+    if (leg.turned) want.multiply(leg.turned); // VRM 0: the front of its bones is their -z
     bone.quaternion.slerp(want, k);
     bone.updateMatrixWorld(true);
   };

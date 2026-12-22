@@ -81,9 +81,9 @@ function read(url, max = 8000) {
 }
 
 // Three sources side by side: Google News (its public RSS feed: dated headlines, for anything recent), Wikipedia
-// (its search API, for facts), and Bing's result page, which on its own often misses the point of a question.
+// (its search API, for facts), and DuckDuckGo's (or Bing's) result page, which on its own often misses the point of a question.
 const FILLER = /\b(kapan|siapa|apa|apakah|berapa|dimana|di mana|gimana|bagaimana|kenapa|yang|itu|ini|sih|dong|ya|when|what|who|where|how|is|the|does|did|will)\b/gi;
-const plain = (s) => String(s || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const plain = (s) => String(s || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 async function news(query, n = 6) {
   const res = await fetch(`https://news.google.com/rss/search?${new URLSearchParams({ q: query, hl: 'id', gl: 'ID', ceid: 'ID:id' })}`, { signal: AbortSignal.timeout(12000) });
   if (!res.ok) throw new Error(`news ${res.status}`);
@@ -105,13 +105,43 @@ async function wiki(query, lang = 'en', n = 2) {
 }
 async function search(query) {
   const topic = String(query).replace(FILLER, ' ').replace(/[?!]/g, ' ').replace(/\s+/g, ' ').trim() || query;
-  const got = await Promise.allSettled([wiki(topic), news(topic), bing(query, 5)]);
+  const got = await Promise.allSettled([wiki(topic), news(topic), web(query, 6)]);
   got.forEach((r) => { if (r.status === 'rejected') console.error('[browse]', r.reason?.message); });
   if (got.every((r) => r.status === 'rejected')) throw new Error('the search sites could not be reached');
-  return got.flatMap((r) => r.value || []);
+  return got.flatMap((r) => r.value || []).filter((r) => fits(query, r));
+}
+// Search pages sometimes answer a program with results about something else entirely: those are dropped.
+// Fits = the words of the question are in it, at least two of them (one when it has only one).
+function fits(query, r) {
+  const words = [...new Set(String(query).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])].filter((w) => !/^(20\d\d|yang|dan|untuk|dari|the|and|for|with|site|apa|vs)$/.test(w));
+  const text = `${r.title} ${r.snippet || ''} ${r.url}`.toLowerCase();
+  return !words.length || words.filter((w) => text.includes(w)).length >= Math.min(2, words.length);
+}
+async function web(query, n) {
+  const found = await duck(query, n).catch((e) => { console.log('[browse] duckduckgo', e.message); return []; });
+  return found.length ? found : bing(query, n);
+}
+async function duck(query, n = 8) {
+  const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', 'Accept-Language': 'id,en;q=0.8' }, signal: AbortSignal.timeout(9000) });
+  if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+  return parseDuck(await r.text(), n);
+}
+// Its links are //duckduckgo.com/l/?uddg=<the real URL>; ads go through y.js and are skipped.
+function parseDuck(html, n = 8) {
+  const out = [];
+  for (const block of String(html).split(/(?=<h2 class="result__title")/).slice(1)) {
+    const a = /<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(block);
+    if (!a) continue;
+    let url = plain(a[1]);
+    try { const u = new URL(url, 'https://duckduckgo.com'); url = u.searchParams.get('uddg') || u.href; } catch { continue; }
+    if (!/^https?:\/\//.test(url) || /duckduckgo\.com\/y\.js/.test(url)) continue;
+    out.push({ title: plain(a[2]), url, snippet: plain((/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/.exec(block) || [])[1]) });
+    if (out.length >= n) break;
+  }
+  return out;
 }
 
-// Bing: DuckDuckGo is blocked by Indonesian DNS. Its links go through bing.com/ck/a?u=a1<base64url of the real URL>.
+// Bing, for when DuckDuckGo can't be reached (some Indonesian networks block it). Its links go through bing.com/ck/a?u=a1<base64url of the real URL>.
 function bing(query, n = 8) {
   return serial(async () => {
     const { page, done } = await open();
@@ -144,4 +174,4 @@ function screenshot(url) {
   });
 }
 
-module.exports = { read, search, parseRss, screenshot, hostAllowed, isPrivate };
+module.exports = { read, search, parseRss, parseDuck, fits, screenshot, hostAllowed, isPrivate };
