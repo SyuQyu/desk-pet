@@ -105,11 +105,9 @@ function pools(sc, kind, d = new Date()) {
   out.push(['counts', 2]);
   return out;
 }
-function choose(sc, { kind = null, who = 'female', langs = ['id'], c = {}, d } = {}) {
+function choose(sc, { kind = null, who = 'female', c = {}, d } = {}) {
   const sex = who === 'male' ? 'm' : 'f';
-  // Indonesian and English take turns like she does when talking, Indonesian more often.
-  const lang = langs.includes('id') ? (langs.includes('en') && Math.random() < 0.3 ? 'en' : 'id') : 'en';
-  const usable = pools(sc, kind, d).map(([name, w]) => ({ name, w, lines: (LINES[name]?.[lang] || []).filter((l) => !l[3] || l[3] === sex).map((l) => ({ l, f: fill(l, c) })).filter((x) => x.f) })).filter((p) => p.lines.length);
+  const usable = pools(sc, kind, d).map(([name, w]) => ({ name, w, lines: (LINES[name] || []).filter((l) => !l[3] || l[3] === sex).map((l) => ({ l, f: fill(l, c) })).filter((x) => x.f) })).filter((p) => p.lines.length);
   // Not one of the last 14 lines; where there aren't that many, at least not the last few.
   let from = usable;
   for (const n of [14, 6, 2]) {
@@ -129,10 +127,10 @@ const fit = (s) => { const t = clean(s).slice(0, 120); return t.length < 2 ? `${
 
 let lastKind = null;
 function activity() {
-  const c = cfg(), a = active(), langs = config.languages || ['en'];
+  const c = cfg(), a = active();
   const own = c.text && c.until > Date.now();
-  const l = own ? { from: scene, verb: 'play', details: c.text, state: pick(REMARKS[langs.includes('id') ? 'id' : 'en']) }
-    : choose(scene, { kind: c.about ? lastKind : null, who: config.character, langs, c: today() });
+  const l = own ? { from: scene, verb: 'play', details: c.text, state: pick(REMARKS) }
+    : choose(scene, { kind: c.about ? lastKind : null, who: config.character, c: today() });
   const pic = PIC[l.from] || 'idle';
   const f = focus.publicState();
   return {

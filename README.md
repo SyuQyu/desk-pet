@@ -205,7 +205,8 @@ How it behaves:
 Turn on **Show her on my Discord profile** (tray, or Settings → Connections) and she becomes your Discord activity while the
 Discord app is open on the PC: "Watching TV on a very tiny TV", "Competing in a staring contest with the Recycle Bin". It
 follows what she is really doing (dancing, napping, being carried, guarding your focus session), counts how often she was
-poked today, and changes by itself every minute or so, with a moving picture of her. It uses Discord's normal Rich Presence
+poked today, and changes by itself every minute or so, with a moving picture of her. Her lines there are always
+in English, whatever she speaks with you. It uses Discord's normal Rich Presence
 on this PC (like games do), with your bot's application; your account is not logged in anywhere.
 
 - "Pasang status discord: lagi mager" shows your own words for 6 hours (or as long as you say) with her comment under them;

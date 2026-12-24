@@ -1,170 +1,156 @@
-// What her Discord status says (main/presence.js picks from here). Everybody on Discord can read these, so
-// they never hold a name, a title, a message or anything else from the PC: only her own jokes and counts.
+// What her Discord status says (main/presence.js picks from here), always in English: people from everywhere
+// read it. They can all read it, so it never holds a name, a title, a message or anything else from the PC:
+// only her own jokes and counts.
 // scene -> [verb, details, state]. verb: play | listen | watch | compete ("Playing ...", "Watching ...").
 // {pokes} {dances} {naps} {shows} {carries} {hours} are today's counts; a line with one waits until it is 2 or more.
 // A 4th entry 'f' or 'm' keeps a line for Hana or Ren.
 const LINES = {
-  idle: {
-    id: [
-      ['watch', 'dia kerja dari pojok layar', 'bukan karena peduli ya'],
-      ['play', 'patung di atas taskbar', 'udah pro, gak kedip'],
-      ['compete', 'lomba diem-dieman', 'lawannya kursor mouse'],
-      ['listen', 'suara kipas laptop', 'genre: ambient putus asa'],
-      ['play', 'jaga taskbar', 'gaji: nol rupiah'],
-      ['watch', 'kursor mondar-mandir', 'plot twist-nya banyak'],
-      ['watch', 'tab browser beranak-pinak', 'episode 47'],
-      ['play', 'jadi satpam desktop', 'tamu harap lapor'],
-      ['compete', 'tatap-tatapan sama Recycle Bin', 'dia kedip duluan'],
-      ['play', 'pura-pura sibuk', 'jangan bilang-bilang'],
-      ['listen', 'suara keyboard diketik penuh emosi', 'dia lagi kenapa sih'],
-      ['play', 'nunggu diajak ngobrol', 'e-eh, gak nunggu kok!', 'f'],
-      ['play', 'nunggu disuruh', 'bukan berarti aku mau', 'm'],
-    ],
-    en: [
-      ['watch', 'you scroll past this', 'yes, you. hi.'],
-      ['play', 'desktop security guard', 'salary: zero'],
-      ['compete', 'a staring contest with the Recycle Bin', 'I am winning'],
-      ['watch', 'my human pretend to work', 'very convincing'],
-      ['listen', 'the laptop fan suffer', 'lo-fi beats to overheat to'],
-      ['play', 'statue on a taskbar', 'it\'s not like I\'m waiting for anyone'],
-    ],
-  },
-  dance: {
-    id: [
-      ['listen', 'lagu yang cuma aku yang denger', 'jangan direkam!'],
-      ['play', 'joget di atas taskbar', 'panggung kecil, bakat besar'],
-      ['compete', 'lomba joget tingkat RT', 'peserta: 1, juara: aku'],
-      ['play', 'joget ke-{dances} hari ini', 'ini olahraga, bukan gabut'],
-    ],
-    en: [['play', 'dancing like nobody\'s watching', 'wait, who\'s watching?!'], ['compete', 'a dance battle vs the cursor', 'it has no legs']],
-  },
-  tv: {
-    id: [
-      ['watch', 'TV mini dari atas pouf', 'ssst, lagi seru'],
-      ['watch', 'nobar gratisan', 'popcorn-nya virtual'],
-      ['watch', 'tontonan ke-{shows} hari ini', 'riset. ini namanya riset.'],
-      ['watch', 'TV, jangan spoiler', 'yang spoiler aku glitch-in'],
-    ],
-    en: [['watch', 'TV on a very tiny TV', 'no spoilers or I glitch'], ['watch', 'one more episode', 'said that three episodes ago']],
-  },
-  bed: {
-    id: [['play', 'rebahan profesional', 'bersertifikat'], ['compete', 'cabang olahraga rebahan', 'target: medali emas'], ['play', 'gegoleran di kasur mini', 'lima menit lagi']],
-    en: [['play', 'horizontal mode', 'do not rotate'], ['compete', 'the lying down olympics', 'gold medal pending']],
-  },
-  sleep: {
-    id: [
-      ['play', 'tidur (mode hemat daya)', 'zzz... jangan di-ping...'],
-      ['listen', 'dengkuran sendiri', 'a-aku gak ngorok!'],
-      ['play', 'bobo ke-{naps} hari ini', 'namanya juga lagi tumbuh'],
-      ['watch', 'mimpi 4K 60 fps', 'tanpa iklan'],
-      ['play', 'defrag otak', 'jangan dimatikan...'],
-    ],
-    en: [['play', 'sleep.exe', 'not responding'], ['watch', 'dreams in 4K', 'no ads'], ['play', 'low power mode', 'zzz... do not poke...']],
-  },
-  peek: {
-    id: [['play', 'petak umpet di pinggir layar', 'kamu gak liat aku'], ['watch', 'kamu dari balik jendela', 'santai, cuma ngintip']],
-    en: [['play', 'hide and seek', 'you see nothing'], ['watch', 'from behind a window', 'totally normal behavior']],
-  },
-  perched: {
-    id: [['play', 'nangkring di atas jendela', 'view-nya bagus dari sini'], ['play', 'duduk di atas kerjaan orang', 'literally']],
-    en: [['play', 'sitting on someone\'s window', 'literally on top of things']],
-  },
-  hanging: {
-    id: [['play', 'gelantungan di pinggir jendela', 'TOLONG'], ['compete', 'ninja warrior edisi desktop', 'tangan mulai pegel']],
-    en: [['compete', 'ninja warrior, desktop edition', 'arms getting tired']],
-  },
-  carried: {
-    id: [['play', 'diangkat-angkat tanpa izin', 'TURUNIN'], ['play', 'naik wahana kursor', 'udah {carries}x hari ini, mual']],
-    en: [['play', 'being carried against my will', 'put me DOWN']],
-  },
-  walk: {
-    id: [['play', 'jalan sore di taskbar', '10.000 langkah, layar 24 inci'], ['play', 'mondar-mandir', 'lagi mikir, jangan diganggu'], ['play', 'patroli taskbar', 'situasi aman terkendali']],
-    en: [['play', 'taskbar patrol', 'all clear, captain'], ['play', 'walking simulator', 'open world: one taskbar']],
-  },
-  talk: {
-    id: [['play', 'ngobrol sama majikan', 'rahasia dong'], ['listen', 'curhatan majikan', 'aku digaji buat ini? enggak.'], ['play', 'sok jadi asisten serius', 'padahal lagi mikir jajan']],
-    en: [['listen', 'my human talk', 'I\'m basically a therapist'], ['play', 'very serious assistant', 'very serious, very']],
-  },
-  think: {
-    id: [['play', 'mikir keras', 'otak 98%, RAM 100%'], ['play', 'loading jawaban pinter', 'mohon tunggu...']],
-    en: [['play', 'thinking very hard', 'smoke is normal']],
-  },
-  happy: {
-    id: [['play', 'lagi seneng', 'jangan tanya kenapa'], ['play', 'mode ceria', 'edisi terbatas']],
-    en: [['play', 'good mood (rare drop)', 'limited edition']],
-  },
-  annoyed: {
-    id: [['play', 'ngambek', 'dicolek mulu, emang aku bel?'], ['compete', 'kejuaraan ngambek nasional', 'unggulan pertama'], ['play', 'ngambek gara-gara dicolek {pokes}x', 'HMPH']],
-    en: [['play', 'being mad (professionally)', 'poked {pokes} times today'], ['compete', 'the national sulking finals', 'top seed']],
-  },
-  shy: {
-    id: [['play', 'salting', 'j-jangan liat ke sini!', 'f'], ['play', 'pura-pura gak salting', 'panas aja ruangannya', 'm']],
-    en: [['play', 'not blushing', 'it\'s the lighting'],],
-  },
-  focus: {
-    id: [
-      ['compete', 'lomba fokus', 'yang nge-chat duluan kalah'],
-      ['watch', 'dia fokus beneran, tumben', 'jangan di-ping dulu ya'],
-      ['play', 'jaga orang lagi fokus', 'mau ganggu? lewatin aku dulu'],
-      ['play', 'mode senyap', 'ngomongnya nanti pas istirahat'],
-    ],
-    en: [['play', 'guarding a focus session', 'pings go through me first'], ['compete', 'a no-distraction speedrun', 'first to chat loses']],
-  },
-  break: {
-    id: [['play', 'istirahat resmi', 'minum air, itu perintah'], ['compete', 'adu cepet ke kulkas', 'siap, mulai!']],
-    en: [['play', 'official break time', 'drink water, that\'s an order']],
-  },
-  away: {
-    id: [
-      ['play', 'jaga lapak, orangnya pergi', 'pesan diterima, dibaca nanti'],
-      ['play', 'tuan rumah sementara', 'desktop ini milikku sekarang'],
-      ['watch', 'layar kosong', 'dia ke mana sih. b-bukan kangen'],
-    ],
-    en: [['play', 'boss of this desktop', 'the human is gone'], ['watch', 'an empty chair', 'riveting']],
-  },
+  idle: [
+    ['watch', 'you scroll past this', 'yes, you. hi.'],
+    ['play', 'desktop security guard', 'salary: zero'],
+    ['compete', 'a staring contest with the Recycle Bin', 'I am winning'],
+    ['watch', 'my human pretend to work', 'very convincing'],
+    ['listen', 'the laptop fan suffer', 'lo-fi beats to overheat to'],
+    ['play', 'statue on a taskbar', 'pro level, zero blinking'],
+    ['compete', 'a silence contest', 'against a mouse cursor'],
+    ['watch', 'the cursor wander around', 'so many plot twists'],
+    ['watch', 'browser tabs multiply', 'episode 47'],
+    ['watch', 'my human from the corner', 'not because I care'],
+    ['play', 'pretending to be busy', 'don\'t tell anyone'],
+    ['listen', 'very angry typing', 'should I be worried?'],
+    ['play', 'waiting for someone to talk to me', 'I-I\'m not waiting!', 'f'],
+    ['play', 'waiting for orders', 'not that I want any', 'm'],
+  ],
+  dance: [
+    ['play', 'dancing like nobody\'s watching', 'wait, who\'s watching?!'],
+    ['compete', 'a dance battle vs the cursor', 'it has no legs'],
+    ['listen', 'a song only I can hear', 'no filming!'],
+    ['compete', 'the taskbar dance finals', 'contestants: 1, winner: me'],
+    ['play', 'dance number {dances} today', 'it\'s cardio, not boredom'],
+  ],
+  tv: [
+    ['watch', 'TV on a very tiny TV', 'no spoilers or I glitch'],
+    ['watch', 'one more episode', 'said that three episodes ago'],
+    ['watch', 'TV from my pouf', 'shhh, good part'],
+    ['watch', 'show number {shows} today', 'it\'s called research'],
+    ['watch', 'TV with virtual popcorn', 'zero calories, zero taste'],
+  ],
+  bed: [
+    ['play', 'horizontal mode', 'do not rotate'],
+    ['compete', 'the lying down olympics', 'gold medal pending'],
+    ['play', 'professional lounging', 'fully certified'],
+    ['play', 'five more minutes', 'started an hour ago'],
+  ],
+  sleep: [
+    ['play', 'sleep.exe', 'not responding'],
+    ['watch', 'dreams in 4K', 'no ads'],
+    ['play', 'low power mode', 'zzz... do not poke...'],
+    ['listen', 'my own snoring', 'I-I don\'t snore!'],
+    ['play', 'nap number {naps} today', 'I\'m still growing'],
+    ['play', 'brain defragmentation', 'do not turn me off...'],
+  ],
+  peek: [
+    ['play', 'hide and seek', 'you see nothing'],
+    ['watch', 'from behind a window', 'totally normal behavior'],
+    ['play', 'spy at the edge of the screen', 'cover: excellent'],
+  ],
+  perched: [
+    ['play', 'sitting on someone\'s window', 'literally on top of things'],
+    ['play', 'sitting on someone\'s work', 'nice view from up here'],
+  ],
+  hanging: [
+    ['compete', 'ninja warrior, desktop edition', 'arms getting tired'],
+    ['play', 'cliffhanger', 'HELP'],
+  ],
+  carried: [
+    ['play', 'being carried against my will', 'put me DOWN'],
+    ['play', 'the cursor rollercoaster', '{carries} rides today, feeling sick'],
+  ],
+  walk: [
+    ['play', 'taskbar patrol', 'all clear, captain'],
+    ['play', 'walking simulator', 'open world: one taskbar'],
+    ['play', 'pacing back and forth', 'I\'m thinking, shoo'],
+    ['compete', 'the 10,000 steps challenge', 'on a 24 inch screen'],
+  ],
+  talk: [
+    ['listen', 'my human talk', 'I\'m basically a therapist'],
+    ['play', 'very serious assistant', 'very serious, very'],
+    ['play', 'secret meeting with my human', 'classified'],
+    ['play', 'professional assistant', 'actually thinking about snacks'],
+  ],
+  think: [
+    ['play', 'thinking very hard', 'smoke is normal'],
+    ['play', 'loading a smart answer', 'please hold...'],
+    ['play', 'big brain time', 'brain 98%, RAM 100%'],
+  ],
+  happy: [
+    ['play', 'good mood (rare drop)', 'limited edition'],
+    ['play', 'smiling for no reason', 'don\'t ask'],
+  ],
+  annoyed: [
+    ['play', 'being mad (professionally)', 'poked {pokes} times today'],
+    ['compete', 'the national sulking finals', 'top seed'],
+    ['play', 'the silent treatment', 'HMPH'],
+  ],
+  shy: [
+    ['play', 'not blushing', 'it\'s the lighting'],
+    ['play', 'hiding my face', 'd-don\'t look at me!', 'f'],
+    ['play', 'acting cool', 'it\'s just hot in here', 'm'],
+  ],
+  focus: [
+    ['play', 'guarding a focus session', 'pings go through me first'],
+    ['compete', 'a no-distraction speedrun', 'first to chat loses'],
+    ['watch', 'someone actually focus', 'rare footage, do not ping'],
+    ['play', 'silent mode', 'talk to us at break time'],
+  ],
+  break: [
+    ['play', 'official break time', 'drink water, that\'s an order'],
+    ['compete', 'a race to the fridge', 'ready, set, go!'],
+  ],
+  away: [
+    ['play', 'boss of this desktop', 'the human is gone'],
+    ['watch', 'an empty chair', 'riveting'],
+    ['play', 'receptionist', 'your message will be read. later.'],
+    ['watch', 'the door', 'n-not that I miss anyone'],
+  ],
   // What the user is up to, only as a kind (main/presence.js KINDS), never which app, project or title.
-  code: {
-    id: [
-      ['watch', 'orang ngoding', 'bug-nya nambah, orangnya enggak'],
-      ['play', 'bebek karet', 'jelasin kodenya pelan-pelan'],
-      ['compete', 'manusia vs titik koma', 'titik koma unggul 3-0'],
-      ['watch', '"harusnya jalan sih"', 'gak jalan'],
-    ],
-    en: [['play', 'rubber duck', 'explain it to me slowly'], ['watch', 'a human fight a semicolon', 'the semicolon is winning'], ['watch', '"it works on my machine"', 'I live on that machine']],
-  },
-  game: {
-    id: [['watch', 'orang main game', 'katanya sih satu ronde lagi'], ['play', 'backseat gamer', 'KIRI! KIRI! ...yah'], ['compete', 'jadi suporter paling berisik', 'kalah gara-gara lag, bukan skill']],
-    en: [['play', 'backseat gaming', 'LEFT! LEFT! ...oh well'], ['watch', '"one more round"', 'it is never one more round']],
-  },
-  design: {
-    id: [['watch', 'orang geser objek 1 pixel', 'udah 20 menit'], ['play', 'kritikus seni', 'logonya gedein dikit'], ['play', 'model 3D profesional', 'aku kan emang 3D']],
-    en: [['watch', 'someone move a box 1 pixel', 'for 20 minutes'], ['play', 'professional 3D model', 'I am literally a 3D model']],
-  },
-  late: {
-    id: [['watch', 'orang yang harusnya udah tidur', 'aku laporin ya'], ['play', 'begadang bareng', 'mata tinggal 5 watt'], ['listen', 'suara jangkrik dan penyesalan', 'tidur woy']],
-    en: [['watch', 'someone who should be asleep', 'go to bed'], ['listen', 'crickets and bad decisions', 'it is very late']],
-  },
-  morning: {
-    id: [['play', 'loading pagi', 'nyawa baru kekumpul 12%'], ['play', 'alarm berjalan', 'bangun, bangun, bangun']],
-    en: [['play', 'morning.exe', 'soul at 12%, loading']],
-  },
-  weekend: {
-    id: [['play', 'mode libur', 'error 404: niat kerja'], ['compete', 'lomba gak ngapa-ngapain', 'persaingan ketat']],
-    en: [['play', 'weekend mode', 'error 404: motivation not found']],
-  },
-  counts: {
-    id: [
-      ['play', 'dicolek {pokes}x hari ini', 'aku bukan bel rumah'],
-      ['play', 'statistik: {pokes} colekan, {dances} joget', 'produktif banget kan'],
-      ['play', 'hidup {hours} jam nonstop hari ini', 'butuh kopi virtual'],
-      ['play', 'diangkat paksa {carries}x hari ini', 'aku laporin ke HRD'],
-    ],
-    en: [['play', 'poked {pokes} times today', 'I am not a doorbell'], ['play', 'awake for {hours} hours', 'send virtual coffee']],
-  },
+  code: [
+    ['play', 'rubber duck', 'explain it to me slowly'],
+    ['watch', 'a human fight a semicolon', 'the semicolon is winning'],
+    ['watch', '"it works on my machine"', 'I live on that machine'],
+    ['watch', 'one bug become three', 'nature is beautiful'],
+    ['watch', '"this should work"', 'it did not work'],
+  ],
+  game: [
+    ['play', 'backseat gaming', 'LEFT! LEFT! ...oh well'],
+    ['watch', '"one more round"', 'it is never one more round'],
+    ['compete', 'being the loudest fan', 'it was lag, not skill'],
+  ],
+  design: [
+    ['watch', 'someone move a box 1 pixel', 'for 20 minutes'],
+    ['play', 'professional 3D model', 'I am literally a 3D model'],
+    ['play', 'art critic', 'make the logo bigger'],
+  ],
+  late: [
+    ['watch', 'someone who should be asleep', 'go to bed'],
+    ['listen', 'crickets and bad decisions', 'it is very late'],
+    ['play', 'staying up together', 'eyes at 5% battery'],
+  ],
+  morning: [
+    ['play', 'morning.exe', 'soul at 12%, loading'],
+    ['play', 'human alarm clock', 'up. up. up. up.'],
+  ],
+  weekend: [
+    ['play', 'weekend mode', 'error 404: motivation not found'],
+    ['compete', 'a doing-nothing contest', 'the competition is fierce'],
+  ],
+  counts: [
+    ['play', 'poked {pokes} times today', 'I am not a doorbell'],
+    ['play', 'awake for {hours} hours', 'send virtual coffee'],
+    ['play', 'today: {pokes} pokes, {dances} dances', 'very productive'],
+    ['play', 'kidnapped {carries} times today', 'HR will hear about this'],
+  ],
 };
 // Under a status the user set themself ("pasang status discord: lagi mager"): her comment on it.
-const REMARKS = {
-  id: ['kata dia sih gitu', 'aku cuma nyampein ya', 'jangan digangguin dulu', 'percaya aja deh', 'sumber: dia sendiri', 'aku saksinya', 'no comment', 'hmph, terserah dia'],
-  en: ['their words, not mine', 'I just work here', 'be nice about it', 'source: trust me', 'no further questions', 'I am a witness'],
-};
+const REMARKS = ['their words, not mine', 'I just work here', 'be nice about it', 'source: trust me', 'no further questions', 'I am a witness', 'no comment', 'hmph, if they say so'];
 module.exports = { LINES, REMARKS };

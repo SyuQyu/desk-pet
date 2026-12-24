@@ -19,9 +19,9 @@ test('what she is doing decides the scene', () => {
 
 test('every line fits Discord, has a known verb and known counts, and every scene has a picture', () => {
   const dir = path.join(__dirname, '..', 'docs', 'presence');
-  for (const [scene, langs] of Object.entries(LINES)) {
-    assert.ok(langs.id?.length && langs.en?.length, scene);
-    for (const l of [...langs.id, ...langs.en]) {
+  for (const [scene, lines] of Object.entries(LINES)) {
+    assert.ok(lines.length > 1, scene);
+    for (const l of lines) {
       assert.ok(['play', 'listen', 'watch', 'compete'].includes(l[0]), l[1]);
       for (const t of [l[1], l[2]]) {
         assert.ok(t.length >= 2 && t.length <= 110, t);
@@ -31,7 +31,7 @@ test('every line fits Discord, has a known verb and known counts, and every scen
     }
     for (const who of ['hana', 'ren']) assert.ok(fs.existsSync(path.join(dir, `${who}-${PIC[scene] || 'idle'}.gif`)), `${who} ${scene}`);
   }
-  assert.ok(REMARKS.id.length > 3 && REMARKS.en.length > 3);
+  assert.ok(REMARKS.length > 3);
 });
 
 test('lines change, counts wait until there is something to count, his lines are not hers', () => {
@@ -39,13 +39,13 @@ test('lines change, counts wait until there is something to count, his lines are
   assert.deepEqual(fill(['play', 'poked {pokes} times', '{hours}h'], { pokes: 12, mins: 190 }), ['play', 'poked 12 times', '3h']);
   const seen = [];
   for (let i = 0; i < 400; i++) {
-    const l = choose('idle', { who: 'male', langs: ['id', 'en'], c: {}, d: new Date('2026-12-23T14:00') });
-    assert.ok(!/[{}]/.test(l.details + l.state)); assert.notEqual(l.state, 'e-eh, gak nunggu kok!');
+    const l = choose('idle', { who: 'male', c: {}, d: new Date('2026-12-23T14:00') });
+    assert.ok(!/[{}]/.test(l.details + l.state)); assert.notEqual(l.state, 'I-I\'m not waiting!');
     if (i) assert.notEqual(l.details, seen[i - 1]);
     seen.push(l.details);
   }
   assert.ok(new Set(seen).size > 12);
-  for (const sc of Object.keys(LINES)) assert.ok(choose(sc, { langs: ['en'] }).details, sc);
+  for (const sc of Object.keys(LINES)) assert.ok(choose(sc).details, sc);
 });
 
 test('while focusing or away only that; the user\'s work only as a kind', () => {
