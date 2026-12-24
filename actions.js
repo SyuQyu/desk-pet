@@ -15,6 +15,7 @@ const screenLook = require('./screen');
 const google = require('./google');
 const usage = require('./usage');
 const commands = require('./commands');
+const held = require('./held');
 
 // Apps launched by name: either a Windows "start" target (App Paths / URI) or an exe name for closing.
 const APPS = {
@@ -226,7 +227,7 @@ const TOOLS = {
     },
   },
   run_code: {
-    description: 'Run a script on your own sandbox computer: a throwaway Linux box (bash; python3 with requests, pandas, bs4, matplotlib; node; curl, git, jq) with internet, but no access to the user\'s files, accounts or keys, nor to your memory. Files saved in /work stay for next time. Use it to calculate, process data, call a public API, scrape a page, or make a file (then box_file sends it). You write the script yourself, whatever words the user used ("coba jalanin di server", "itungin pake python", "bikinin script buat ..."); if it fails, fix it and run it again. Print what you need. The user says Yes once per request. For a job with many steps or a finished product use long_task.',
+    description: 'Run a script on your own sandbox computer: a throwaway Linux box (bash; python3 with requests, pandas, bs4, matplotlib; node; curl, git, jq) with internet, but no access to the user\'s files, accounts or keys, nor to your memory. Files saved in /work stay for next time. Not for writing: a caption, message, idea or translation you simply write yourself in your answer. Use it to calculate, process data, call a public API, scrape a page, or make a file (then box_file sends it). You write the script yourself, whatever words the user used ("coba jalanin di server", "itungin pake python", "bikinin script buat ..."); if it fails, fix it and run it again. Print what you need. The user says Yes once per request. For a job with many steps or a finished product use long_task.',
     params: {
       language: { type: 'string', enum: ['bash', 'python', 'node'] },
       code: { type: 'string', description: 'The whole script' },
@@ -333,11 +334,22 @@ const TOOLS = {
       if (!wa.replyFor) return 'Failed: replies in the user\'s style are written on the server, which can\'t be reached right now.';
       const c = await wa.findChat(chat);
       if (!c) return `No WhatsApp chat named "${chat}".`;
-      const draft = await wa.replyFor(c, hint);
-      if (!draft) return `Failed: there is nothing to answer in the chat with ${c.name} right now.`;
-      if (!(await ctx.confirm(`Bales ${c.name}: "${draft.text}"?${draft.unsure ? ' (jawaban pastinya aku gak tau, jadi ini ngulur dulu)' : ''}`))) return 'The user said no, so nothing was sent.';
-      for (const part of draft.text.split(' / ')) await wa.send(c.chatId, part);
-      return `Sent to ${c.name}: ${draft.text}`;
+      let more = '';
+      for (let round = 0; round < 3; round++) { // written anew when they write something while the question is open
+        const draft = await wa.replyFor(c, hint);
+        if (!draft) return `Failed: there is nothing to answer in the chat with ${c.name} right now.`;
+        const q = `${more}Bales ${c.name}: "${draft.text}"?${draft.unsure ? ' (jawaban pastinya aku gak tau, jadi ini ngulur dulu)' : ''}`;
+        const item = ctx.hold?.({ tool: held.DRAFT, args: { chatId: c.chatId, name: c.name, draft: draft.text, said: '', seen: draft.seen }, q, via: ctx.via, userText: ctx.userText }) || null;
+        const yes = await ctx.confirm(q, undefined, item);
+        if (item && yes === null) return `Not sent yet: the user hasn't answered. The question stays open with its buttons in Discord until ${held.at(item.until)}. Don't ask again.`;
+        if (item && !held.take(item.id)) return `Not sent: the chat with ${c.name} went on meanwhile.`;
+        if (!yes) return 'The user said no, so nothing was sent.';
+        const later = draft.seen ? (await wa.recent(c.chatId, 12)).filter((m) => !m.fromMe && m.at > draft.seen) : [];
+        if (later.length) { more = `${c.name} barusan nulis lagi: "${later.map((m) => m.text).join(' / ').slice(0, 300)}". Aku tulis ulang ya. `; continue; }
+        for (const part of draft.text.split(' / ')) await wa.send(c.chatId, part);
+        return `Sent to ${c.name}: ${draft.text}`;
+      }
+      return `Not sent: ${c.name} keeps writing. Try again in a moment.`;
     },
   },
   whatsapp_contact_rule: {
@@ -530,6 +542,7 @@ Object.assign(TOOLS, require('./gwrite').tools); // calendar changes, mail draft
 Object.assign(TOOLS, require('./money').tools, require('./reports').tools, require('./work').tools); // spending, reports, GitHub + Slack
 Object.assign(TOOLS, require('./jobs').tools); // long jobs on her own server computer
 Object.assign(TOOLS, require('./files').tools, require('./lookup').tools, require('./rules').tools); // files the user sent her, search everywhere, lasting rules
+Object.assign(TOOLS, held.tools, require('./triggers').tools, require('./ways').tools, require('./practice').tools); // questions that wait, "if X then Y", saved ways of working, practice
 Object.assign(TOOLS, require('./watches').tools, require('./meetings').tools); // prices and pages she keeps an eye on, meeting notes
 // The action log, undo, standing permissions, routines and scheduled tasks (commands.js).
 Object.assign(TOOLS, commands.tools(execute, TOOLS));
@@ -551,9 +564,20 @@ async function execute(name, args, ctx) {
     if (ctx && /^(gmail|email|whatsapp|calendar|work_watch|look_at|clip|search_everywhere|sent_file|meeting)/.test(name)) ctx.sawPrivate = true; // from here every script is shown first (run_code)
     const blocked = ctx?.blockTool?.(name); // e.g. PC control turned off for Discord (discord.js)
     if (blocked) return blocked;
-    const q = await t.confirm?.(args || {}, ctx);
+    if (ctx?.only && !ctx.only.has(name)) return `Failed: ${name} can't be used here.`; // something from outside set this off (triggers.js)
+    args = args || {};
+    const q = await t.confirm?.(args, ctx), mark = q ? t.mark?.(args) ?? null : null;
+    // Said Yes to this very question earlier (held.js); used up at once, a different question is asked anew.
+    const early = q && ctx?.approved?.tool === name && ctx.approved.q === q && (ctx.approved.mark ?? null) === mark;
+    if (ctx?.approved) ctx.approved = null;
     // A Yes is skipped only when the user said so for this kind of action ("gak usah nanya lagi").
-    if (q && !commands.trusted(name) && !(await ctx.confirm(q))) { commands.record(name, args, 'The user said no.', ctx?.via); return 'The user said no, so nothing was done.'; }
+    if (q && !early && !commands.trusted(name)) {
+      const item = ctx.hold?.({ tool: name, args, q, mark, via: ctx.via, userText: ctx.userText }) || null;
+      const yes = await ctx.confirm(q, undefined, item);
+      if (item && yes === null) return `Not done yet: the user hasn't answered. The question stays open with its buttons in Discord until ${held.at(item.until)}, and it is done by itself when they press Yes. Don't ask again and don't call it a no.`;
+      if (item && !held.take(item.id)) return 'Already settled another way, so nothing was done here.';
+      if (!yes) { commands.record(name, args, 'The user said no.', ctx?.via); return 'The user said no, so nothing was done.'; }
+    }
     // Server mode: PC things run on the user's PC through the relay (server/relay.js), after the yes above.
     if (ctx?.delegate?.has(name)) {
       const out = await ctx.delegate.run(name, args || {}, ctx);

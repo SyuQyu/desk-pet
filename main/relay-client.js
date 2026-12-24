@@ -97,8 +97,8 @@ async function handle(sock, data) {
   }
   // The server asks the user something before an action: the pet's Yes/No bubble.
   if (m.type === 'confirm' && m.id) {
-    const yes = await actionCtx.confirm(String(m.text || ''), 60000);
-    sock.send(JSON.stringify({ id: m.id, yes: !!yes }));
+    const t0 = Date.now(), yes = await actionCtx.confirm(String(m.text || ''), 60000);
+    sock.send(JSON.stringify({ id: m.id, yes: !!yes, silent: !yes && Date.now() - t0 > 59000 })); // silent: nobody pressed No, nobody was there
     return;
   }
   // The clipboard helper for a pet turn: the clipboard is here.

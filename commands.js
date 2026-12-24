@@ -43,7 +43,7 @@ function record(name, args, out, via) {
   log = log.filter((e) => at - e.at < LOG_DAYS * 86400000).slice(-400);
   saveLog();
 }
-const NOT_LOGGED = new Set(['action_log', 'memory_recall', 'get_ai_cost', 'habits_summary', 'user_profile']);
+const NOT_LOGGED = new Set(['action_log', 'memory_recall', 'get_ai_cost', 'habits_summary', 'user_profile', 'held_actions']);
 function shortArgs(a) {
   const o = {};
   for (const [k, v] of Object.entries(a || {})) o[k] = typeof v === 'string' ? v.slice(0, 120) : v;
@@ -95,6 +95,14 @@ function undoFor(name, a, out) {
       const id = /\[id (\w+)\]/.exec(out);
       return a.action === 'add' && id ? { name: 'expense', args: { action: 'remove', what: id[1] } } : null;
     }
+    case 'my_rules': { // back to the list as it was before this change
+      const v = /\[v (\w+)\]/.exec(out);
+      return v ? { name: 'my_rules', args: { action: 'restore', rule: v[1] } } : null;
+    }
+    case 'when_then': {
+      const id = /\[id (\w+)\]/.exec(out);
+      return a.action === 'add' && id ? { name: 'when_then', args: { action: 'remove', which: id[1] } } : null;
+    }
     case 'memory_save': return null; // "lupain itu" does this better
     default: return null;
   }
@@ -102,7 +110,7 @@ function undoFor(name, a, out) {
 
 // ---------- standing permissions ----------
 // Never skipped, whatever the user said: these send, delete, spend, run code or turn the PC off.
-const NEVER_TRUST = /send|delete|power|run_code|long_task|email_|calendar_change|box_file|lock_pc|forget|gmail|reply|discord|meeting_record/;
+const NEVER_TRUST = /send|delete|power|run_code|long_task|email_|calendar_change|box_file|lock_pc|forget|gmail|reply|discord|meeting_record|held_|when_then|my_ways|my_rules/;
 const trusted = (name) => trust.includes(name) && !NEVER_TRUST.test(name);
 
 // ---------- tools ----------
@@ -130,7 +138,8 @@ function tools(execute, allTools) {
       async run(_, ctx) {
         // The newest thing she did that isn't undone yet (each "batalin" steps one further back).
         const now = Date.now();
-        const e = [...log].reverse().find((x) => x.tool !== 'undo_last' && !x.byUndo && !x.undone && !x.failed && now - x.at < UNDO_MS);
+        // Only looking something up isn't something to undo.
+        const e = [...log].reverse().find((x) => x.tool !== 'undo_last' && !/^(list|status|read|history)$/.test(x.args?.action) && !x.byUndo && !x.undone && !x.failed && now - x.at < UNDO_MS);
         if (!e) return 'Failed: nothing recent to undo.';
         if (!e.undo) return `Failed: the last action (${e.tool}: ${e.out.slice(0, 80)}) can't be undone.`;
         undoing = true;

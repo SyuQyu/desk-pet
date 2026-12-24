@@ -28,6 +28,11 @@ const voice = require('./voice');
 const files = require('./files');
 const watches = require('./watches');
 const meetings = require('./meetings');
+const held = require('./held');
+const triggers = require('./triggers');
+const practice = require('./practice');
+const selfcheck = require('./selfcheck');
+const { secondLook } = require('./waflow');
 
 const DIR = process.env.DESKPET_DIR || __dirname;
 const CONFIG_FILE = path.join(DIR, 'config.json');
@@ -81,6 +86,38 @@ relay.on('memory', (m) => sync.handle(m));
 relay.on('turns', (m) => sync.handle(m));
 relay.on('wawatch', (m) => sync.handle(m));
 relay.on('rules', (m) => sync.handle(m));
+relay.on('ways', (m) => sync.handle(m));
+
+// ---------- questions that wait for the user (held.js) ----------
+held.start();
+const hold = (x) => held.make(x);
+// Carried out after a late Yes. The question is put again when it is a different one by now, or when the person a
+// WhatsApp message goes to has written since.
+async function runHeld(it) {
+  if (it.tool === held.DRAFT) return { sent: `Sent to ${it.args.name}: ${it.args.draft}`, 'asked again': `Not sent yet: ${it.args.name} wrote again meanwhile, so the user was asked once more in Discord.` }[await flow.late(it)] || 'Failed: it could not be sent.';
+  let why = 'Ini udah beda dari yang tadi, jadi aku tanya lagi. ';
+  const ctx = { ...agentCtx('tadi'), via: it.via || 'discord', userText: it.userText, approved: { tool: it.tool, q: it.q, mark: it.mark } };
+  ctx.confirm = (text, _ms, item) => discord.askOwner(`${why}${text}`, 10 * 60000, item);
+  if (it.tool === 'whatsapp_send') {
+    const c = await wa.findChat(it.args.to).catch(() => null), more = c ? await flow.newer(c.chatId, it.at) : [];
+    if (more?.length) { ctx.approved = null; why = `${c.name} nulis lagi sejak itu: "${more.join(' / ').slice(0, 300)}". Masih jadi? `; }
+  }
+  return brain.runAs(ctx.via, () => require('./actions').execute(it.tool, it.args, ctx));
+}
+async function late(id, answer) {
+  const it = held.take(id); // before anything else: a second press finds nothing
+  if (!it) return;
+  log('[held]', it.tool, answer === false ? 'no' : 'yes', `after ${Math.round((Date.now() - it.at) / 60000)} min`);
+  if (answer === false) { require('./commands').record(it.tool, it.args, 'The user said no.', it.via); return; }
+  if (it.tool === held.DRAFT) { await flow.late(it, typeof answer === 'string' ? answer : null); return; }
+  const out = await runHeld(it);
+  await discord.dm(await brain.tell(it.q, out, agentCtx('tadi')).catch(() => out));
+}
+// Something she proposes herself: only put there, answered whenever.
+async function propose({ tool, args, q }) {
+  const it = held.make({ tool, args, q, via: 'usul' });
+  if (it) await discord.askOwner(q, 0, it);
+}
 // ---------- the pet's conversation (the PC sends every chat turn here; one mind for both places) ----------
 let lastChat = 0; // when the user last talked to her, anywhere
 const pcChats = new Map(); // id -> AbortController
@@ -94,7 +131,14 @@ relay.on('chat', async (m) => {
     via: 'pc', server: true, delegate, remind: remindUser, statusLines: statusLines(),
     ...(images.length ? { images } : {}),
     // Yes/No goes to the pet's bubble; no answer (or no PC) is a No.
-    confirm: async (text, ms = 60000) => !!(await relay.request({ type: 'confirm', text: String(text) }, ms + 5000))?.yes,
+    // Nobody there to press it: what can wait moves to Discord (held.js).
+    confirm: async (text, ms = 60000, item = null) => {
+      const r = await relay.request({ type: 'confirm', text: String(text) }, ms + 5000);
+      if (!item || r?.yes || (r && !r.silent)) return !!r?.yes;
+      await discord.askOwner(`(tadi aku tanya di PC) ${text}`, 0, item).catch((e) => log('[held]', e.message));
+      return null;
+    },
+    hold, runHeld,
     ack: (text) => relay.send({ type: 'chat-ack', id, text: String(text) }),
     status: (text) => relay.send({ type: 'chat-status', id, text: String(text) }),
     sendFile: (buffer, name) => discord.dmFile('', buffer, name), // files and pictures she made: to Discord
@@ -184,7 +228,7 @@ discord.start({
     if (briefing.isRequest(text)) { const r = await briefing.run(); return { emotion: r.emotion, text: r.text }; }
     return brain.chat(text, { ...ctx, server: true, delegate, remind: remindUser, statusLines: statusLines() });
   },
-  blockTool,
+  blockTool, hold, runHeld, late, lateItem: (id) => held.get(id), asked: (id, msg) => held.set(id, { msg }),
   hear: (buf, mime) => voice.hear(buf, mime), takeFile: (name, buf) => files.take(name, buf),
   petNote() {}, petRemind() {},
   idleSeconds: () => 1e9, // the user is never "at the server": reminders always go to Discord
@@ -194,12 +238,7 @@ discord.start({
 // ---------- scheduled tasks ("tiap pagi jam 8 rangkum email"): run as a Discord turn, the result DMed ----------
 require('./commands').startScheduler(async (s) => {
   log('[schedule] running', s.id, JSON.stringify(s.task));
-  const ctx = {
-    remote: 'discord', via: 'jadwal', server: true, delegate, blockTool, remind: remindUser, statusLines: statusLines(),
-    confirm: (text) => discord.askOwner(`🗓️ (jadwal) ${text}`, 10 * 60000),
-    sendImage: (buffer, name) => discord.dmFile('', buffer, name),
-    status() {}, focus: null, images: [],
-  };
+  const ctx = agentCtx('jadwal');
   const r = await brain.runAs('jadwal', () => brain.chat(`[Scheduled task the user set earlier (${s.days} ${s.time}); do it now and report the result] ${s.task}`, ctx));
   await discord.dm(`🗓️ ${s.task}\n${String(r.text || '').slice(0, 1800)}`);
 });
@@ -230,7 +269,7 @@ async function signals() {
 }
 const agentCtx = (label) => ({
   remote: 'discord', via: label, server: true, delegate, blockTool, remind: remindUser, statusLines: statusLines(),
-  confirm: (text) => discord.askOwner(`🗓️ (${label}) ${text}`, 10 * 60000),
+  confirm: (text, _ms, item) => discord.askOwner(`🗓️ (${label}) ${text}`, 10 * 60000, item), hold, runHeld,
   sendImage: (buffer, name) => discord.dmFile('', buffer, name), status() {}, focus: null, images: [],
 });
 agent.start({
@@ -285,6 +324,20 @@ reports.start({
   },
   dm: (text) => (discord.getState().status === 'ready' ? discord.dm(text) : false),
 });
+// ---------- "kalau ada X, lakuin Y", practice on old chats, and the look at her own work ----------
+triggers.start({
+  log, cheap: (m) => brain.cheap(m), allowed: () => usage.allows('jobs'), groups: () => !waCfg().ignoreGroups,
+  act: (x) => brain.runAs('otomatis', () => brain.onEvent(x, agentCtx('otomatis'))),
+  mails: async (since, o) => { if (!google.isConnected()) throw new Error('Google is not connected'); return google.mailsSince(since, o); }, mailText: (id, o) => google.mailText(id, o),
+  events: async (from, to) => { if (!google.isConnected()) throw new Error('Google is not connected'); return google.events(from, to); },
+  dm: (text) => discord.dm(text),
+});
+practice.start({
+  log, recent: (id, n) => wa.recent(id, n), nameOf: (id) => wa.nameOf(id), allowed: () => usage.allows('whatsapp'),
+  draft: (x) => brain.draftReply(x), judge: (m) => brain.think(m, { feature: 'whatsapp', max_tokens: 250, temperature: 0 }),
+  models: () => [config.ai.draftModel || config.ai.toolModel, config.ai.chatModel], dm: (text) => discord.dm(text),
+});
+selfcheck.start({ log, think: brain.think, dm: (text) => discord.dm(text), propose, ready: () => discord.getState().status === 'ready' });
 promises.start({ log, think: brain.think, recent: (id, n) => wa.recent(id, n), dm: (text) => discord.dm(text) });
 // A connection that needs the user (WhatsApp QR, Google login) is said once a day until it's fixed.
 const nagged = {};
@@ -369,12 +422,14 @@ function waRun() {
 }
 function waIncoming(m) {
   const c = waCfg();
-  if (!c.notify || (c.ignoreGroups && m.isGroup)) return;
+  if (c.ignoreGroups && m.isGroup) return;
+  flow.arrived(m.chatId); // an open draft for this chat is about an older message now
   const p = waPending.get(m.chatId) || { name: m.isGroup ? `${m.name} (${m.groupName})` : m.name, texts: [], wait: [], saved: m.isGroup || m.saved };
   const i = p.texts.push(m.text) - 1;
   if (m.voice) { p.voice = true; p.wait.push(m.voice.hear().then((t) => { p.texts[i] = t; }, () => {})); }
   clearTimeout(p.timer);
   p.timer = setTimeout(() => { waPending.delete(m.chatId); waQueue = waQueue.then(() => waHandle(m.chatId, p)).catch((e) => log('[wa]', e.message)); }, 6000);
+  p.v = flow.version(m.chatId);
   waPending.set(m.chatId, p);
 }
 // ---------- how the user writes on WhatsApp (wapersona.js), so drafts read like them ----------
@@ -409,7 +464,8 @@ async function makeDraft(chatId, name, said, { hint = '', auto = false } = {}) {
   if (!conversation.length) return null;
   const heard = said || conversation.filter((m) => !m.fromMe).slice(-3).map((m) => m.text).join(' / ');
   // Without the user reading it first, nothing from their calendar goes out.
-  return brain.draftReply({ name, conversation, hint, who: persona.forChat(chatId, heard), known: auto ? '' : await busyTimes(heard) });
+  const d = await brain.draftReply({ name, conversation, hint, who: persona.forChat(chatId, heard), known: auto ? '' : await busyTimes(heard) });
+  return d && { ...d, seen: conversation[conversation.length - 1].at }; // the chat up to here is what it answers
 }
 wa.replyFor = (c, hint) => makeDraft(c.chatId, c.name, '', { hint }); // the whatsapp_reply tool (actions.js)
 // A draft may be several bubbles ("a / b"): sent as separate messages with a typing pause, like the user does.
@@ -419,22 +475,6 @@ async function waSendDraft(chatId, draft, name) {
     if (i) await new Promise((r) => setTimeout(r, Math.min(4000, 700 + part.length * 45)));
     await wa.send(chatId, part);
   }
-}
-
-// The user answered themselves: the open question about that chat is taken back, and what they wrote instead of
-// the draft is kept as a lesson.
-const waAsking = new Map(); // chatId -> { ask, draft, said, wrote: [], timer }
-function waMine({ chatId, name, text }) {
-  promises.heard({ chatId, name, text });
-  const a = waAsking.get(chatId);
-  if (!a) return;
-  a.wrote.push(text);
-  a.ask?.cancel?.();
-  clearTimeout(a.timer);
-  a.timer = setTimeout(() => {
-    waAsking.delete(chatId);
-    if (persona.learn({ chatId, them: a.said, draft: a.draft, wrote: a.wrote.join(' / ') })) log('[wa] learned from the user\'s own answer');
-  }, 45000);
 }
 
 // How a voice note is shown: its words, and for a long one the point of it first.
@@ -450,44 +490,23 @@ async function voiceNote(said) {
   } catch (e) { log('[wa] voice note', e.message); }
   return `${point ? `**Intinya:** ${point}\n` : ''}> ${text.replace(/\s*\n\s*/g, ' ').slice(0, 600)}${text.length > 600 ? '…' : ''}`;
 }
+// The way from a message to a sent reply, with every "did they write again?" on it, is in waflow.js.
+const flow = require('./waflow').create({
+  log, recent: (id, n) => wa.recent(id, n), makeDraft, sendDraft: waSendDraft, dm: (t) => discord.dm(t),
+  askDraft: (text, draft, item) => discord.askDraft(text, draft, 30 * 60000, item), settle: (item, why) => discord.settle(item, why),
+  check: async ({ name, chatId, draft }) => secondLook({ name, draft, conversation: await wa.recent(chatId, 20) }, (m) => brain.think(m, { feature: 'whatsapp', max_tokens: 150, temperature: 0, timeout: 30000 })),
+  learn: persona.learn, sensitive: persona.sensitive, budget: () => usage.allows('whatsapp'),
+  isAuto: (name) => waCfg().autoReply.some((n) => n && name.toLowerCase().includes(String(n).toLowerCase())),
+  show: (p, said) => (p.voice ? voiceNote(said) : `"${said}"`),
+});
 async function waHandle(chatId, p) {
-  const c = waCfg();
   await Promise.all(p.wait);
-  const said = p.texts.join(' / ').slice(0, p.voice ? 4000 : 500);
-  const shown = p.voice ? await voiceNote(said) : `"${said}"`;
-  if (!p.saved) { await discord.dm(`💬 WA dari ${p.name} (gak ada di kontak): ${shown}`); return; }
-  const careful = persona.sensitive(said);
-  const listed = !careful && c.autoReply.some((n) => n && p.name.toLowerCase().includes(String(n).toLowerCase()));
-  const d = await makeDraft(chatId, p.name, said, { auto: listed });
-  const draft = d?.text;
-  if (!draft) {
-    const paused = !usage.allows('whatsapp') ? ' (draft balasan dijeda, budget AI hari ini habis)' : '';
-    await discord.dm(`💬 WA dari ${p.name}: ${shown}${paused}`);
-    return;
-  }
-  const auto = listed && !d.unsure; // what only the user knows is asked, even for people on the auto-reply list
-  // Answered while the draft was being written: nothing left to do.
-  const last = (await wa.recent(chatId, 1).catch(() => []))[0];
-  if (last?.fromMe) return;
-  if (auto) {
-    try { await waSendDraft(chatId, draft, p.name); }
-    catch (e) { log('[wa] send', e.message); await discord.dm(`Gagal bales ${p.name}: ${e.message}`); return; }
-    await discord.dm(`💬 WA dari ${p.name}: ${shown}\nAku udah bales: "${draft}"`);
-    return;
-  }
-  // Not waited for here: other chats go on while this one waits for the user.
-  const ask = discord.askDraft(`💬 WA dari ${p.name}: ${shown}${careful ? '\n-# ⚠️ Ini soal penting/uang, cek dulu ya.' : d.unsure ? `\n-# 🤔 Yang ini cuma kamu yang tau jawabannya${d.wants ? ` (${d.wants})` : ''}, jadi aku ngulur dulu. Tekan Ubah kalau mau jawab langsung.` : ''}\nBales gini?`, draft, 30 * 60000);
-  const old = waAsking.get(chatId);
-  if (old) { old.ask?.cancel?.(); clearTimeout(old.timer); }
-  const mine = { ask, draft, said, wrote: [] };
-  waAsking.set(chatId, mine);
-  ask.then(async (r) => {
-    if (!mine.wrote.length && waAsking.get(chatId) === mine) waAsking.delete(chatId);
-    if (!r) return;
-    if (r.edited && persona.learn({ chatId, them: said, draft, wrote: r.text })) log('[wa] learned from an edited draft');
-    try { await waSendDraft(chatId, r.text, p.name); }
-    catch (e) { await discord.dm(`Gagal kirim ke ${p.name}: ${e.message}`); }
-  }).catch((e) => log('[wa] ask', e.message));
+  triggers.whatsapp({ name: p.name, text: p.texts.join('\n').slice(0, 4000) }); // "kalau Andi nge-WA soal ..., ..."; goes on beside this
+  if (waCfg().notify) log('[wa]', await flow.handle(chatId, p));
+}
+function waMine({ chatId, name, text }) {
+  promises.heard({ chatId, name, text });
+  flow.mine({ chatId, text });
 }
 if (waCfg().enabled) waRun();
 // (A connection that hangs is started again by whatsapp.js itself.)

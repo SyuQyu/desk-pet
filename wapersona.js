@@ -81,20 +81,23 @@ function likeness(a, b) {
   return n / Math.sqrt(A.size * B.size);
 }
 // The real answers closest to what was just said: same person first, then alike messages from others.
-function examples(chatId, said, max = 14) {
-  return data.pairs
-    .map((p, i) => ({ p, s: likeness(p.them, said) + (p.chatId === chatId ? 0.6 : 0) + (i / data.pairs.length) * 0.05 }))
+function examples(chatId, said, max = 14, pairs = data.pairs) {
+  return pairs
+    .map((p, i) => ({ p, s: likeness(p.them, said) + (p.chatId === chatId ? 0.6 : 0) + (i / pairs.length) * 0.05 }))
     .sort((a, b) => b.s - a.s).slice(0, max).map((x) => x.p).reverse(); // the best one last, nearest the question
 }
 
-// Everything draftReply needs for this chat.
-function forChat(chatId, said) {
-  const same = data.samples.filter((m) => m.chatId === chatId).map((m) => m.text);
-  const other = data.samples.filter((m) => m.chatId !== chatId).map((m) => m.text);
+// Everything draftReply needs for this chat. before = only what was known at that time (practice.js: an old message
+// is answered again, so neither its real answer nor anything later may be seen).
+function forChat(chatId, said, { before = 0 } = {}) {
+  const then = (l) => (before ? l.filter((x) => x.at && x.at < before) : l);
+  const samples = then(data.samples);
+  const same = samples.filter((m) => m.chatId === chatId).map((m) => m.text);
+  const other = samples.filter((m) => m.chatId !== chatId).map((m) => m.text);
   const c = card(same.length >= 12 ? same : [...other.slice(-150), ...same]);
   return {
-    same, other, card: c, cardText: cardText(c), person: people[chatId] || null, pairs: examples(chatId, said),
-    fixes: [...fixes].sort((a, b) => (b.chatId === chatId) - (a.chatId === chatId) || b.at - a.at).slice(0, 6),
+    same, other, card: c, cardText: cardText(c), person: people[chatId] ? { ...people[chatId], ...(before ? { now: '' } : {}) } : null, pairs: examples(chatId, said, 14, then(data.pairs)),
+    fixes: then([...fixes]).sort((a, b) => (b.chatId === chatId) - (a.chatId === chatId) || b.at - a.at).slice(0, 6),
   };
 }
 
@@ -125,11 +128,14 @@ const personText = (p) => [
 ].filter(Boolean).join('\n');
 
 // ---------- learning from what the user wrote instead ----------
-function learn({ chatId, them, draft, wrote }) {
+// practice: from practice.js, not from the user; only a few of those are kept, so they never push out the real ones.
+function learn({ chatId, them, draft, wrote, practice = false }) {
   const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
   if (!wrote || norm(wrote) === norm(draft)) return false;
-  fixes.push({ chatId, them: String(them).slice(0, 300), draft: String(draft).slice(0, 300), wrote: String(wrote).slice(0, 300), at: Date.now() });
-  fixes = fixes.slice(-60);
+  fixes.push({ chatId, them: String(them).slice(0, 300), draft: String(draft).slice(0, 300), wrote: String(wrote).slice(0, 300), at: Date.now(), ...(practice ? { practice: true } : {}) });
+  const room = Math.max(0, Math.min(12, 60 - fixes.filter((f) => !f.practice).length));
+  const drills = room ? fixes.filter((f) => f.practice).slice(-room) : [];
+  fixes = fixes.filter((f) => !f.practice || drills.includes(f)).slice(-60);
   store.write(file('wa-fixes.json'), fixes);
   return true;
 }

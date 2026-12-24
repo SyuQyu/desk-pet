@@ -2,18 +2,27 @@
 // Said once, followed from then on: the rules are in her system prompt, in long jobs, in what she brings up by
 // herself and, when they are about that, in WhatsApp drafts. The user sees and deletes them by asking ("aturanku apa
 // aja", "hapus aturan soal emoji") or in Settings → Privacy & memory. Same list on the PC and the server (sync.js).
+// Every change keeps the list as it was before ("balikin aturan kemarin"); selfcheck.js looks for rules that clash.
 // A rule changes how she works; it never replaces the Yes that sending, deleting or buying asks for.
 const path = require('path');
 const store = require('./store');
 
 const MAX = 40, PLACES = ['everywhere', 'chat', 'whatsapp', 'jobs'];
-let dir = null, rules = [], updated = 0, onChange = null;
+const KEEP = 25; // versions
+let dir = null, rules = [], updated = 0, onChange = null, versions = []; // [{ id, at, rules, why }]: the list before a change
 const file = () => path.join(dir, 'data', 'rules.json');
 function init(userDir) {
   if (dir === userDir) return;
   dir = userDir;
   const j = store.read(file()) || {};
   rules = j.rules || []; updated = j.updated || 0;
+  versions = store.read(vfile()) || [];
+}
+const vfile = () => path.join(dir, 'data', 'rules-versions.json');
+function keep(why) {
+  const v = { id: Math.random().toString(36).slice(2, 7), at: Date.now(), why, rules: rules.slice() };
+  versions = [...versions, v].slice(-KEEP); store.write(vfile(), versions);
+  return v;
 }
 function save(silent) { store.write(file(), { updated, rules }); if (!silent) onChange?.(exportState()); }
 
@@ -27,18 +36,41 @@ function add(text, where = 'everywhere') {
   const t = String(text || '').trim().replace(/\s+/g, ' ').slice(0, 240);
   if (t.length < 4) return null;
   if (!PLACES.includes(where)) where = 'everywhere';
-  rules = rules.filter((r) => !(r.where === where && alike(r.text, t))); // said again, or put differently: the new one counts
+  const left = rules.filter((r) => !(r.where === where && alike(r.text, t))); // said again, or put differently: the new one counts
+  if (left.length >= MAX) return null; // full: nothing the user taught her disappears without a word
+  keep(`"${t.slice(0, 80)}" ditambah`);
+  rules = left;
   const r = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), text: t, where, at: Date.now() };
-  rules = [...rules, r].slice(-MAX); updated = Date.now(); save();
+  rules = [...rules, r]; updated = Date.now(); save();
   return r;
 }
-function remove(id) {
-  const n = rules.length;
-  rules = rules.filter((r) => r.id !== id);
-  if (rules.length === n) return false;
+function remove(id, why) {
+  const r = rules.find((x) => x.id === id);
+  if (!r) return false;
+  keep(why || `"${r.text.slice(0, 80)}" dihapus`);
+  rules = rules.filter((x) => x !== r);
   updated = Date.now(); save();
   return true;
 }
+// Several at once, as one step (selfcheck.js).
+function drop(ids, why) {
+  if (!rules.some((r) => ids.includes(r.id))) return false;
+  keep(why);
+  rules = rules.filter((r) => !ids.includes(r.id)); updated = Date.now(); save();
+  return true;
+}
+// "last" = before the newest change, "yesterday" = as the day began, or a version id. Can itself be taken back.
+const today0 = (now) => Date.parse(`${new Date(now).toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' })}T00:00:00+07:00`);
+function restore(what = 'last', now = Date.now()) {
+  const w = String(what || 'last').toLowerCase().trim();
+  const v = versions.find((x) => x.id === w) || (/yesterday|kemarin|kemaren|today|hari ini/.test(w) ? versions.find((x) => x.at >= today0(now)) : /^(last|terakhir|tadi|barusan|undo)?$/.test(w) ? versions[versions.length - 1] : null);
+  if (!v) return null;
+  const was = rules.slice();
+  keep('dibalikin');
+  rules = v.rules.slice(); updated = Date.now(); save();
+  return { back: rules.filter((r) => !was.some((x) => x.id === r.id)), gone: was.filter((r) => !rules.some((x) => x.id === r.id)), at: v.at };
+}
+const lastVersion = () => versions[versions.length - 1]?.id || '';
 const list = () => rules.slice();
 // By number in the list, by id, or by words from it (the one that fits best; none when two fit equally well).
 function find(what) {
@@ -70,23 +102,31 @@ const HINT = 'The user may be correcting how you do things, or saying how they w
 
 const tools = {
   my_rules: {
-    description: 'Your lasting rules: how the user wants you to work, learned from their corrections ("jangan gitu lagi", "mulai sekarang ...", "lain kali tanya dulu"). add: save one. list: "aturanku apa aja", "kamu udah aku ajarin apa". remove: "hapus aturan nomor 2", "aturan soal emoji gak usah lagi".',
+    description: 'Your lasting rules: how the user wants you to work, learned from their corrections ("jangan gitu lagi", "mulai sekarang ...", "lain kali tanya dulu"). add: save one. list: "aturanku apa aja", "kamu udah aku ajarin apa". remove: "hapus aturan nomor 2", "aturan soal emoji gak usah lagi". history: how the list changed. restore: "balikin aturan kemarin", "aturan yang tadi balikin".',
     params: {
-      action: { type: 'string', enum: ['add', 'list', 'remove'] },
-      rule: { type: 'string', description: 'add: the rule, one sentence that stands on its own, e.g. "Jawab maksimal dua kalimat kalau aku lagi di PC". remove: its number, or words from it' },
+      action: { type: 'string', enum: ['add', 'list', 'remove', 'history', 'restore'] },
+      rule: { type: 'string', description: 'add: the rule, one sentence that stands on its own, e.g. "Jawab maksimal dua kalimat kalau aku lagi di PC". remove: its number, or words from it. restore: "last" (before the newest change), "yesterday" (as it was when today began) or an id from history' },
       where: { type: 'string', enum: PLACES, description: 'add: whatsapp = only for messages written in the user\'s name; jobs = only documents and long jobs; chat = only how you talk to the user; everywhere = anything else' },
     },
     optional: ['rule', 'where'],
     async run({ action, rule, where }) {
       if (action === 'list') return rules.length ? rules.map((r, i) => `${i + 1}. ${r.text}${r.where === 'everywhere' ? '' : ` (${r.where})`}`).join('\n') : 'No rules yet. The user makes one by correcting you ("jangan gitu lagi").';
+      if (action === 'history') return versions.length ? versions.slice(-10).reverse().map((v) => `[${v.id}] ${new Date(v.at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: ${v.why} (before it: ${v.rules.length} rules)`).join('\n') : 'The rules never changed yet.';
+      if (action === 'restore') {
+        const r = restore(rule);
+        if (!r) return `Failed: ${versions.length ? /yesterday|kemarin/i.test(rule || '') ? 'nothing changed since yesterday, so there is nothing to bring back' : 'no such version; look at action history' : 'the rules never changed, so there is nothing to bring back'}.`;
+        const l = (x) => x.map((y) => `"${y.text}"`).join(', ');
+        return `The rules are back to how they were. ${r.back.length ? `Back again: ${l(r.back)}. ` : ''}${r.gone.length ? `Gone: ${l(r.gone)}. ` : ''}${!r.back.length && !r.gone.length ? 'That was the same list. ' : ''}[v ${lastVersion()}]`;
+      }
       if (action === 'remove') {
         const r = find(rule);
         if (!r) return `Failed: not clear which rule. ${rules.length ? `There are:\n${rules.map((x, i) => `${i + 1}. ${x.text}`).join('\n')}` : 'There are none.'}`;
         remove(r.id);
-        return `Rule removed: "${r.text}".`;
+        return `Rule removed: "${r.text}". [v ${lastVersion()}]`;
       }
       const r = add(rule, where);
-      return r ? `Saved as a lasting rule: "${r.text}"${r.where === 'everywhere' ? '' : ` (${r.where})`}. They can see or delete it by asking, or in Settings.` : 'Failed: what is the rule?';
+      if (!r && rules.length >= MAX) return `Failed: there are ${MAX} rules already. Ask which one can go.`;
+      return r ? `Saved as a lasting rule: "${r.text}"${r.where === 'everywhere' ? '' : ` (${r.where})`}. They can see or delete it by asking, or in Settings. [v ${lastVersion()}]` : 'Failed: what is the rule?';
     },
   },
 };
@@ -95,8 +135,9 @@ const tools = {
 const exportState = () => ({ updated, rules });
 function merge(state) {
   if (!state || !Array.isArray(state.rules) || !(state.updated > updated)) return false;
+  keep('disamain sama yang di PC atau server');
   rules = state.rules.slice(-MAX); updated = state.updated; save(true);
   console.log('[rules] synced:', rules.length);
   return true;
 }
-module.exports = { init, add, remove, list, find, promptBlock, sounds, HINT, tools, exportState, merge, setOnChange: (fn) => { onChange = fn; }, _reset: () => { dir = null; rules = []; updated = 0; onChange = null; } };
+module.exports = { init, PLACES, add, remove, drop, restore, updatedAt: () => updated, versions: () => versions.slice(), list, find, promptBlock, sounds, HINT, tools, exportState, merge, setOnChange: (fn) => { onChange = fn; }, _reset: () => { dir = null; rules = []; versions = []; updated = 0; onChange = null; } };

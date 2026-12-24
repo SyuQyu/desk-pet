@@ -185,9 +185,10 @@ const tools = {
       if (refuse('mail')) return null;
       const d = await draftFor(a.id);
       if (!d || !d.to) return null;
-      plans.set(a, d);
+      plans.set(a, d); a.id = d.id; // a later Yes is about this draft, whatever was drafted since
       return `Kirim email ini?\nKe: ${d.to}\nSubjek: ${d.subject || '(kosong)'}\n\n${d.body.slice(0, 1300) || '(kosong)'}${d.body.length > 1300 ? '\n… (masih ada lanjutannya, lengkapnya di Draft Gmail)' : ''}${d.extra ? `\n(${d.extra} lampiran)` : ''}`;
     },
+    mark: (a) => plans.get(a)?.version,
     async run(a) {
       const no = refuse('mail');
       if (no) return no;

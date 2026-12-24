@@ -510,6 +510,31 @@ only after a Yes that shows the address, subject and text, and not if the draft 
   GitHub: a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with Pull requests, Issues and
   Actions set to read-only. Slack: a user token (`xoxp-`) with `search:read`. Both go in Settings → Connections.
 
+### Standing orders, open questions, saved ways, practice (server mode)
+
+- **"If X comes in, do Y"** (`triggers.js`): "kalau ada email invoice, catat jumlahnya terus ingetin aku", "kalo Andi nge-WA
+  soal jadwal, cek kalenderku terus siapin balesannya", "setengah jam sebelum meeting sama client rangkumin email
+  terakhirnya". Mail, WhatsApp and the calendar. A cheap model first decides whether something fits, and only then does the
+  main model wake up. Your sentence is the only instruction: what came in is data, and from there she has a short list of
+  tools (no web pages, no code, no rules or permissions). Anything that is sent still needs your Yes. Bills and bank mail
+  are normally kept from the AI; an order about bills asks you first whether she may read those. Codes and passwords stay
+  hidden either way. Ten runs a day per order.
+- **Questions that wait for you** (`held.js`): a question you didn't answer in time is no longer lost. The button in Discord
+  works for a day, also after a restart, and "apa aja yang nunggu aku" lists what is open. When things changed meanwhile
+  (the draft was edited, the person wrote again) she asks again instead of sending.
+- **A second look at WhatsApp replies** (`waflow.js`): when they write again, the open draft is taken back and written anew
+  for all of it. For people on the auto-reply list a second reader checks every reply; anything that promises, confirms a
+  time or says something about you comes to you first.
+- **Saved ways** (`ways.js`): "simpen cara ini" after something went the way you like it. You see the whole text before it is
+  saved, and it is used the next time such a task comes up. "Cara apa aja yang kamu simpen" lists them.
+- **Tidy rules** (`rules.js`, `selfcheck.js`): when your rules changed she looks for two that clash. What a newer word plainly
+  replaced goes, with before and after shown; when it isn't plain she asks. "Balikin aturan yang tadi" or "balikin aturan
+  kemarin" undoes it.
+- **Practice** (`practice.js`): "latihan bales WA" lets her answer old messages you already answered, without seeing yours,
+  and shows both side by side in your Discord. Only the scores are kept. The messages go to the AI provider, like any draft.
+- **Weekly look back** (`selfcheck.js`): Sunday evening, which mistakes came back? At most three proposals, each with a
+  Yes/No. A week without a pattern is a week without a message.
+
 ## Your own character
 Put a `.vrm` in `models/female/` or `models/male/` ([VRoid Studio](https://vroid.com/en/studio) makes them for free).
 A `.vrm` wins over `.glb`. Name, personality, poke lines and voices per character are in `config.json`.

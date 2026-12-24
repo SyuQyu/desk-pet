@@ -227,8 +227,10 @@ const tools = {
       who: { type: 'string', enum: ['user', 'me'], description: 'user (default) = theirs; me = you do it then' },
     },
     optional: ['text', 'due', 'who'],
-    async run({ action, text, due, who }) {
+    async run({ action, text, due, who }, ctx) {
       if (!host) return NEEDS;
+      // Set off by somebody's mail or message: a task for herself would carry their words into a turn with every tool.
+      if (ctx?.fromEvent && who === 'me') return 'Failed: from here you can only add to-dos for the user (who="user").';
       if (action === 'list') { const l = open(); return l.length ? `To-dos:\n${l.map(taskLine).join('\n')}` : 'The to-do list is empty.'; }
       if (action === 'add') {
         const at = parseDue(due);

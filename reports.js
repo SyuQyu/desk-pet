@@ -7,6 +7,7 @@ const store = require('./store');
 const agent = require('./agent');
 const money = require('./money');
 const jobs = require('./jobs');
+const held = require('./held');
 
 const TZ = 'Asia/Jakarta';
 const DEFAULTS = { morning: '07:00', evening: '18:00', prep: 20 }; // prep: minutes before a meeting; '' or 0 = off
@@ -28,6 +29,8 @@ const todoLine = (t, now) => `${cut(t.text, 110)}${t.due ? ` (${t.due < now ? 't
 // null = could not be read; said as such, never as "nothing".
 const dayEvents = (t) => host.events(startOf(t), new Date(+startOf(t) + 86400000)).catch((e) => { host.log('[reports] calendar', e.message); return null; });
 const answers = () => host.waiting().catch(() => null);
+// What she asked and nobody answered yet (held.js): the buttons are further up in the chat.
+const unanswered = () => { const l = held.open(); return l.length ? [`**Nunggu jawaban kamu**\n${list(l.map((x) => `${cut(x.q, 120)} (sampai ${held.at(x.until)})`), 5)}\nTombolnya masih bisa dipencet, atau bilang "yang nunggu aku apa aja".`] : []; };
 
 async function morning(now = Date.now()) {
   const [ev, wait, work] = await Promise.all([dayEvents(now), answers(), host.work().catch(() => [])]);
@@ -36,6 +39,7 @@ async function morning(now = Date.now()) {
   const out = [`☀️ **Pagi! ${dayName(now)}**`, `**Jadwal hari ini**\n${ev === null ? '- Kalendernya lagi gak bisa aku baca.' : ev.length ? list(ev.map(eventLine), 12) : '- Kosong.'}`];
   if (due.length || rest.length) out.push(`**To-do**\n${list([...due, ...rest].map((t) => todoLine(t, now)))}`);
   if (wait?.length) out.push(`**Nunggu balesan kamu di WA**\n${list(wait.map((c) => `${c.name}: "${cut(c.text, 80)}"`), 6)}\nBilang "balesin ${wait[0].name}" kalau mau aku bikinin drafnya.`);
+  out.push(...unanswered());
   if (work.length) out.push(`**Kerjaan**\n${list(work.map((w) => cut(w.text, 160)), 6)}`);
   if (dayKey(now).endsWith('-01')) { const r = money.recap(money.before(dayKey(now).slice(0, 7))); if (r) out.push(`**Rekap bulan lalu**\n${r}`); }
   return out.join('\n\n');
@@ -51,6 +55,7 @@ async function evening(now = Date.now()) {
   if (left.length) out.push(`**Belum kelar**\n${list(left)}`);
   if (later.length) out.push(`**Masih ada malam ini**\n${list(later)}`);
   if (wait?.length) out.push(`**Masih nunggu balesan kamu**\n${list(wait.map((c) => c.name), 6)}`);
+  out.push(...unanswered());
   const first = (next || []).filter((e) => !e.allDay);
   if (first.length) out.push(`**Besok**\n${first.length} acara, mulai ${eventLine(first[0])}`);
   const spent = money.today();

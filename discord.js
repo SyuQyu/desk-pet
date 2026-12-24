@@ -23,6 +23,9 @@ const pending = new Map(); // confirm id -> finish(yes, by)
 let h = {
   getConfig: () => ({}), saveConfig() {}, onState() {}, getToken: () => process.env.DISCORD_BOT_TOKEN,
   hear: null, takeFile: null, // (buffer, mime) -> { text }; (name, buffer) -> file (files.js)
+  // Questions that wait (held.js, server mode): lateItem(id) -> the question or null; late(id, answer) -> carries it out,
+  // answer = true, false or the text the user wrote instead; hold(...) and runHeld(item) go into the ctx.
+  lateItem: () => null, late: async () => null, hold: null, runHeld: null,
   chat: async () => ({ text: '' }), petNote() {}, petRemind() {}, idleSeconds: () => 0, focus: null,
 };
 
@@ -106,7 +109,7 @@ function connect() {
 async function stop() {
   stopped = true;
   clearTimeout(retryTimer);
-  for (const finish of pending.values()) finish(false);
+  for (const finish of pending.values()) finish('stop');
   const c = client; client = null;
   try { await c?.destroy(); } catch {}
   setState({ status: 'off', error: null });
@@ -220,7 +223,8 @@ async function answer(msg, c) {
 function remoteCtx(ch, c, images = []) {
   return {
     remote: 'discord',
-    confirm: (text, ms) => ask(ch, text, Math.min(ms || CONFIRM_MS, CONFIRM_MS)),
+    confirm: (text, ms, item) => ask(ch, text, Math.min(ms || CONFIRM_MS, CONFIRM_MS), item),
+    ...(h.hold ? { hold: h.hold, runHeld: h.runHeld } : {}),
     // A timer set from the phone rings on the PC and in Discord.
     remind: (text) => { h.petRemind(text); dm(`⏰ ${text}`).catch((err) => console.error('[discord] remind', err.message)); },
     status() {},
@@ -275,20 +279,27 @@ async function imagesOf(msg) {
   return out;
 }
 
-// Yes/No buttons in the DM. No answer within the time = no. Resolves true/false.
-async function ask(ch, text, ms = CONFIRM_MS) {
+// Yes/No buttons in the DM. No answer within the time = no. Resolves true/false; with a waiting question (item from
+// held.js) no answer is null, "not yet", and the buttons stay (lateAnswer).
+const waitsUntil = (item) => new Date(item.until).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', hour: '2-digit', minute: '2-digit' });
+const asked = (item, m) => { if (item) h.asked?.(item.id, m.id); };
+async function ask(ch, text, ms = CONFIRM_MS, item = null) {
   const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-  const id = crypto.randomBytes(6).toString('hex');
+  const id = item?.id || crypto.randomBytes(6).toString('hex');
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`pet:${id}:yes`).setLabel('Yes').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`pet:${id}:no`).setLabel('No').setStyle(ButtonStyle.Secondary),
   );
   const question = `❓ ${String(text).slice(0, 1850)}`; // Discord takes 2000 characters
-  const m = await ch.send({ content: `${question}\n-# ${Math.round(ms / 1000)} s to answer, then it's a no.`, components: [row] });
+  const m = await ch.send({ content: item ? `${question}\n-# Gak harus sekarang: tombolnya bisa dipencet sampai ${waitsUntil(item)}.` : `${question}\n-# ${Math.round(ms / 1000)} s to answer, then it's a no.`, components: [row] });
+  asked(item, m);
+  if (!ms) return null; // only put there, nobody waits for it
   return new Promise((resolve) => {
     const finish = async (yes, interaction) => {
       if (!pending.delete(id)) return;
       clearTimeout(timer);
+      if (item && !interaction) { resolve(null); return; }
+      if (yes === 'stop') yes = false;
       resolve(yes);
       const edit = { content: `${question}\n→ ${yes ? '**Yes**' : interaction ? '**No**' : 'No answer, so no.'}`, components: [] };
       try { if (interaction) await interaction.update(edit); else await m.edit(edit); } catch {}
@@ -301,34 +312,42 @@ async function ask(ch, text, ms = CONFIRM_MS) {
 // A reply drafted for the user: send it, change it first (a text box with the draft in it), or don't.
 // Resolves { text } to send (edited: true when they changed it), or null. cancel() on the returned
 // promise takes the question back, e.g. when the user already answered on their phone.
-function askDraft(text, draft, ms) {
+// editing() on it: since when the user has the text box open. With an item (held.js) the question waits as long as that does.
+function askDraft(text, draft, ms, item = null) {
   const c = cfg();
-  let cancel = () => {};
+  let cancel = () => {}, gone = null, editing = 0;
   const job = (async () => {
     if (!client || state.status !== 'ready' || !c.ownerId) return null;
     const ch = await (await client.users.fetch(c.ownerId)).createDM();
     const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-    const id = crypto.randomBytes(6).toString('hex');
+    const id = item?.id || crypto.randomBytes(6).toString('hex');
     const button = (what, label, style) => new ButtonBuilder().setCustomId(`pet:${id}:${what}`).setLabel(label).setStyle(style);
     const row = new ActionRowBuilder().addComponents(button('yes', 'Kirim', ButtonStyle.Success), button('edit', 'Ubah', ButtonStyle.Primary), button('no', 'Nggak', ButtonStyle.Secondary));
+    if (gone) return null; // taken back before it was even sent
     const m = await ch.send({ content: `${text}\n> ${draft.split(' / ').join('\n> ')}`, components: [row] });
+    asked(item, m);
     return new Promise((resolve) => {
       const finish = async (answer, interaction) => {
         if (!pending.delete(id)) return;
         clearTimeout(timer);
+        if (answer === 'stop') { if (item) { resolve(null); return; } answer = false; }
         const edited = typeof answer === 'string' && answer !== 'cancel';
         resolve(edited ? { text: answer, edited: answer !== draft } : answer === true ? { text: draft, edited: false } : null);
-        const end = edited ? `→ **Dikirim:** ${answer}` : answer === true ? '→ **Dikirim**' : answer === 'cancel' ? '→ Kamu udah bales sendiri.' : interaction ? '→ Nggak dikirim' : '→ Gak dijawab, jadi gak dikirim.';
+        const end = edited ? `→ **Dikirim:** ${answer}` : answer === true ? '→ **Dikirim**' : answer === 'cancel' ? `→ ${gone}` : interaction ? '→ Nggak dikirim' : '→ Gak dijawab, jadi gak dikirim.';
         const edit = { content: `${text}\n> ${draft.split(' / ').join('\n> ')}\n${end}`, components: [] };
         try { if (interaction) await interaction.update(edit); else await m.edit(edit); } catch {}
       };
       finish.draft = draft;
+      finish.opened = () => { editing = Date.now(); };
       cancel = () => finish('cancel');
-      const timer = setTimeout(() => finish(false), ms);
+      const timer = setTimeout(() => finish(false), item ? Math.max(1000, item.until - Date.now()) : ms);
+      timer.unref?.();
       pending.set(id, finish);
+      if (gone) cancel();
     });
   })();
-  job.cancel = () => cancel();
+  job.cancel = (why) => { gone = why || 'Kamu udah bales sendiri.'; cancel(); };
+  job.editing = () => editing;
   return job;
 }
 
@@ -364,18 +383,37 @@ function askText(text, { options = [], ms = 30 * 60000 } = {}) {
   return job;
 }
 
+// A button of a question that waited, or was asked before a restart. The first press takes it (h.late does), then it
+// is carried out; what came of it is told by whoever does it.
+const BOX = (value) => ({ title: 'Ubah balasan', label: 'Pesannya (baris baru = bubble baru)', value: value.split(' / ').join('\n') });
+async function lateAnswer(i, id, answer) {
+  const text = String(i.message?.content || '').split('\n-# Gak harus sekarang')[0].slice(0, 1800);
+  const it = h.lateItem(id);
+  const end = !it ? 'Udah gak berlaku (udah dijawab, atau lewat waktunya).' : answer === false ? '**No**' : typeof answer === 'string' ? `**Dikirim:** ${answer.slice(0, 300)}` : it.args?.draft ? '**Dikirim**' : '**Yes**';
+  const job = it ? h.late(id, answer) : null; // taken before anything is awaited, so a second press finds nothing
+  await i.update({ content: `${text}\n→ ${end}`.trim(), components: [] }).catch(() => {});
+  await job;
+}
+// The question was settled elsewhere: its buttons go.
+async function settle(item, why) {
+  const c = cfg();
+  if (!item?.msg || !client || state.status !== 'ready' || !c.ownerId) return;
+  try {
+    const m = await (await (await client.users.fetch(c.ownerId)).createDM()).messages.fetch(item.msg);
+    await m.edit({ content: `${m.content.split('\n-# Gak harus sekarang')[0]}\n→ ${why}`.slice(0, 2000), components: [] });
+  } catch (err) { console.error('[discord] settle', err.message); }
+}
+
 async function handleInteraction(i) {
   const e = /^pet:([0-9a-f]+):(edit|text)$/.exec(i.customId || '');
   if (e && i.user?.id === cfg().ownerId) {
-    const finish = pending.get(e[1]);
-    if (!finish) { await i.reply?.({ content: 'Udah lewat waktunya.', ephemeral: true }).catch(() => {}); return; }
-    if (e[2] === 'text') { // the text box was sent
-      const t = String(i.fields.getTextInputValue('t') || '').trim().replace(/\s*\n+\s*/g, ' / ');
-      await finish(t || false, i);
-      return;
-    }
+    const finish = pending.get(e[1]), waits = finish ? null : h.lateItem(e[1]);
+    const t = e[2] === 'text' ? String(i.fields.getTextInputValue('t') || '').trim().replace(/\s*\n+\s*/g, ' / ') : ''; // the text box was sent
+    if (!finish && !waits) { await i.reply?.({ content: `Udah lewat waktunya.${t ? ` Ini tulisan kamu tadi, belum kekirim:\n> ${t.split(' / ').join('\n> ')}` : ''}`, ephemeral: true }).catch(() => {}); return; }
+    if (e[2] === 'text') { if (finish) await finish(t || false, i); else await lateAnswer(i, e[1], t || false); return; }
     const { ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
-    const box = finish.box || { title: 'Ubah balasan', label: 'Pesannya (baris baru = bubble baru)', value: finish.draft.split(' / ').join('\n') };
+    const box = finish?.box || BOX(finish?.draft || waits?.args?.draft || '');
+    finish?.opened?.();
     const input = new TextInputBuilder().setCustomId('t').setLabel(box.label).setStyle(TextInputStyle.Paragraph).setMaxLength(1500).setValue(box.value);
     await i.showModal(new ModalBuilder().setCustomId(`pet:${e[1]}:text`).setTitle(box.title).addComponents(new ActionRowBuilder().addComponents(input)));
     return;
@@ -385,7 +423,8 @@ async function handleInteraction(i) {
   if (!m || i.user?.id !== cfg().ownerId) return; // not ours, or not the owner: ignore
   const finish = pending.get(m[1]);
   if (finish) await finish(/^opt/.test(m[2]) ? m[2] : m[2] === 'yes', i);
-  else await i.update({ components: [] }).catch(() => {}); // already timed out
+  else if (/^opt/.test(m[2])) await i.update({ components: [] }).catch(() => {}); // already timed out
+  else await lateAnswer(i, m[1], m[2] === 'yes');
 }
 
 // ---------- outgoing ----------
@@ -398,11 +437,12 @@ async function dm(text) {
 }
 
 // Yes/No in the owner's DM without a message to answer (server mode: WhatsApp reply drafts). False if not paired.
-async function askOwner(text, ms) {
+// ms = 0 with an item: only puts the question there; the answer comes through lateAnswer.
+async function askOwner(text, ms, item) {
   const c = cfg();
   if (!client || state.status !== 'ready' || !c.ownerId) return false;
   const user = await client.users.fetch(c.ownerId);
-  return ask(await user.createDM(), text, ms);
+  return ask(await user.createDM(), text, ms, item);
 }
 // A file (the WhatsApp QR in server mode) to the owner.
 async function dmFile(text, buffer, name) {
@@ -436,6 +476,6 @@ function split(text, max = 1900) {
 }
 
 module.exports = {
-  start, stop, restart, unpair, dm, askOwner, askDraft, askText, dmFile, notifyAway, getState: publicState, blockReason, PC_TOOLS, DEFAULTS,
+  start, stop, restart, unpair, dm, settle, askOwner, askDraft, askText, dmFile, notifyAway, getState: publicState, blockReason, PC_TOOLS, DEFAULTS,
   _test: { deleteRequest, handleMessage, handleInteraction, ask, split, setHooks: (x) => { h = { ...h, ...x }; }, setReady: (c) => { client = c; state.status = 'ready'; }, pairing: () => pairing },
 };

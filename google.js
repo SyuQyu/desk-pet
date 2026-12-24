@@ -281,14 +281,17 @@ let privacy = { enabled: true, hide: [] };
 function configure(opts = {}) {
   privacy = { enabled: opts.mailPrivacy !== false, hide: (opts.mailHide || []).map((w) => String(w).toLowerCase().trim()).filter(Boolean) };
 }
-const PRIVATE_WORDS = new RegExp([
+// Bills and bank mail: hidden like the rest, unless the user allowed it for one purpose (triggers.js, "kalau ada email invoice").
+const MONEY_WORDS = ['rekening', 'saldo', 'mutasi', 'transfer', 'transaksi', 'transaction', 'e-?statement', 'tagihan', 'billing statement', 'credit card', 'kartu kredit', 'virtual account'];
+const SECRET_WORDS = [
   '\\botp\\b', 'one[- ]time', 'verification code', 'security code', 'kode (?:verifikasi|keamanan|otp|akses)', 'kode \\d', 'passcode',
   'password', 'kata sandi', 'sandi', '\\breset', '\\b2fa\\b', 'two[- ]factor', 'sign[- ]in attempt', 'new sign[- ]in', 'login (?:attempt|alert|baru)',
-  'security alert', 'peringatan keamanan', '\\bpin\\b', '\\bcvv\\b', 'rekening', 'saldo', 'mutasi', 'transfer', 'transaksi', 'transaction',
-  'e-?statement', 'tagihan', 'billing statement', 'credit card', 'kartu kredit', 'virtual account', 'pinjaman', '\\bloans?\\b', 'paylater',
+  'security alert', 'peringatan keamanan', '\\bpin\\b', '\\bcvv\\b', 'pinjaman', '\\bloans?\\b', 'paylater',
   'hasil (?:lab|tes|pemeriksaan)', 'lab result', 'medical', 'rekam medis', 'diagnos', 'resep dokter', 'bpjs',
   '\\bktp\\b', '\\bnik\\b', 'npwp', 'paspor', 'passport', 'slip gaji', 'payslip', 'salary',
-].join('|'), 'i');
+];
+const PRIVATE_WORDS = new RegExp([...SECRET_WORDS, ...MONEY_WORDS].join('|'), 'i'), SECRET = new RegExp(SECRET_WORDS.join('|'), 'i');
+const SECRET_SENDERS = /\b(accounts\.google|no-?reply@accounts|security|verify|verification|bpjs|halodoc|alodokter)\b/i;
 const PRIVATE_SENDERS = /\b(bca|klikbca|mandiri|livin|bni|bri|brimo|cimb|danamon|permata|jenius|btpn|seabank|bank|blu|jago|ocbc|uob|hsbc|citibank|dbs|maybank|ovo|gopay|dana|shopeepay|linkaja|flip|paypal|wise|stripe|xendit|midtrans|kredivo|akulaku|bibit|ajaib|pluang|stockbit|indodax|tokocrypto|binance|bpjs|halodoc|alodokter|accounts\.google|no-?reply@accounts|security|verify|verification)\b/i;
 // `extra` = To and List-Id headers, so a whole mailing list or work address can be hidden (e.g. eesel.app).
 function isPrivate(from, subject, snippet, extra = '') {
@@ -336,6 +339,40 @@ async function mailSearch(q, max = 8) {
   const all = msgs.map((m) => ({ from: header(m, 'from'), subject: header(m, 'subject'), snippet: m.snippet || '', at: Number(m.internalDate) || 0, extra: `${header(m, 'to')} ${header(m, 'list-id')}` }));
   const open = all.filter((m) => !isPrivate(m.from, m.subject, m.snippet, m.extra));
   return { hidden: all.length - open.length, items: open.slice(0, max).map((m) => ({ from: senderName(m.from), subject: mask(m.subject), snippet: mask(m.snippet).slice(0, 220), at: m.at })) };
+}
+
+// ---------- new mail, for triggers.js ----------
+// With money: bills and payments are let through and keep their amounts; codes, passwords, health, identity papers and
+// everything on the user's own hide list stay out. Items say which ones only came through because of that (money: true).
+const AMOUNT = /(?<![a-z])(?:rp|idr|usd|sgd|myr|eur|us\$|s\$|\$|€|£|rm)\s?\.?\s?\d[\d.,]*/i;
+const maskFor = (t, money) => (money ? String(t).split(new RegExp(`(${AMOUNT.source})`, 'i')).map((x) => (AMOUNT.test(x) ? x : mask(x))).join('') : mask(String(t)));
+// In the body of a bill that passed by its subject, words like NPWP or "reset password" in the footer are normal.
+const CODE = /\botp\b|one[- ]time (?:pass|code)|verification code|kode (?:verifikasi|otp)|rekam medis|diagnos|slip gaji|payslip/i;
+function hiddenFrom(from, subject, text, extra, money) {
+  if (!isPrivate(from, subject, text, extra)) return false;
+  if (!money || privacy.hide.some((w) => `${from} ${extra} ${subject} ${text}`.toLowerCase().includes(w))) return true;
+  return SECRET_SENDERS.test(from) || SECRET.test(`${subject} ${text}`);
+}
+async function mailsSince(since, { money = false, max = 25 } = {}) {
+  const ids = (await api(`${GMAIL}/messages?${new URLSearchParams({ q: `in:inbox after:${Math.floor(since / 1000)}`, maxResults: String(max) })}`)).messages || [];
+  const out = [];
+  for (const m of await Promise.all(ids.map((x) => api(`${GMAIL}/messages/${x.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To&metadataHeaders=List-Id`)))) {
+    const from = header(m, 'from'), subject = header(m, 'subject') || '(no subject)', extra = `${header(m, 'to')} ${header(m, 'list-id')}`, snippet = m.snippet || '';
+    if (hiddenFrom(from, subject, snippet, extra, money)) continue;
+    const bill = isPrivate(from, subject, snippet, extra);
+    out.push({ id: m.id, at: Number(m.internalDate) || 0, from: senderName(from), subject: maskFor(subject, bill), snippet: maskFor(snippet, bill).slice(0, 220), ...(bill ? { money: true } : {}) });
+  }
+  return out;
+}
+const part = (p, type) => { if (!p) return ''; if ((p.mimeType || '').startsWith(type) && p.body?.data) return Buffer.from(p.body.data, 'base64url').toString('utf8'); for (const x of p.parts || []) { const t = part(x, type); if (t) return t; } return ''; };
+const fromHtml = (h) => h.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<(br|\/p|\/tr|\/div|\/li|\/h\d)[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+// The words of one mail, masked the same way; empty when the whole text turns out to be private after all.
+async function mailText(id, { money = false } = {}) {
+  const m = await api(`${GMAIL}/messages/${id}?format=full`);
+  const text = (part(m.payload, 'text/plain') || fromHtml(part(m.payload, 'text/html'))).replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 6000);
+  const about = [header(m, 'from'), header(m, 'subject')], extra = `${header(m, 'to')} ${header(m, 'list-id')}`;
+  if (money ? hiddenFrom(...about, m.snippet || '', extra, true) || CODE.test(text) : hiddenFrom(...about, text, extra, false)) return '';
+  return maskFor(text, money);
 }
 
 async function gmailUnreadSummary() {
@@ -398,6 +435,6 @@ async function briefingSection() {
 
 module.exports = {
   init, configure, isPrivate, setFilter, mine, getState, isConnected, connect, disconnect, exportToken, adopt,
-  api, granted, mailAbout, mailSearch, calendarUpcoming, gmailUnreadSummary, gmailUnread, events, range,
+  api, granted, mailAbout, mailSearch, mailsSince, mailText, calendarUpcoming, gmailUnreadSummary, gmailUnread, events, range,
   startReminders, stopReminders, briefingSection,
 };

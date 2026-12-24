@@ -225,6 +225,7 @@ async function recent(chatId, limit = 8, { hear = 0 } = {}) {
   return msgs.map((m) => ({ fromMe: m.fromMe, at: (m.timestamp || 0) * 1000, author: m.author || null, text: textOf(m) }));
 }
 
+const nameOf = async (chatId) => (state.status === 'ready' ? (await client.getChatById(chatId)).name : '') || 'seseorang';
 // Messages with any of the words, in every chat (or one), newest first: WhatsApp's own search, plus the voice notes
 // that were turned into text. [{ chat, from, fromMe, at, text }]
 async function search(words, { chatId = null, since = 0, max = 15 } = {}) {
@@ -326,4 +327,4 @@ async function deleteChat(chatId, { clear = false } = {}) {
   return true;
 }
 
-module.exports = { start, stop, logout, send, findChat, unread, recent, search, waiting, answers, myStyle, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };
+module.exports = { start, stop, logout, send, findChat, nameOf, unread, recent, search, waiting, answers, myStyle, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };
