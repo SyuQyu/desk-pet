@@ -296,6 +296,21 @@ const FAIL_LINES = {
 // results: one string per tool that ran. When every one of them failed she must say so: the reply is
 // checked, and one that still claims it worked is replaced by a plain "it failed" line.
 // stream (the pet's bubble): the words appear while they are written, when there is nothing that has to be checked first.
+// "panggil ren": what she says while the other one comes in or goes (main/friend.js tells which it was).
+const FRIEND_LINES = {
+  come: { en: ['{n}! Get over here!', 'Fine, fine. {n}, you\'re wanted!', '{n}, come out! ...Not that I was lonely.'], id: ['{n}! Sini, dipanggil tuh!', 'Iya, iya. {n}, ke sini bentar!', '{n}, keluar dong! ...Bukan berarti aku kesepian ya.'] },
+  here: { en: ['{n}\'s already here. Look right next to me.'], id: ['{n} udah di sini, kok. Lihat tuh di sebelahku.'] },
+  go: { en: ['Okay. {n}, time to go home!'], id: ['Oke. {n}, pulang dulu sana!'] },
+  none: { en: ['{n} isn\'t even here.'], id: ['{n}-nya aja nggak ada di sini.'] },
+};
+function friendSaid(quick, result, userText) {
+  if (!/^friend_/.test(quick.args?.activity || '')) return null;
+  const m = String(result).match(/^(\S+)(?: \([^)]*\))? (is coming in|is already here|isn't here|says goodbye)/);
+  if (!m) return null; // failed: the usual way, with the reason
+  const kind = { 'is coming in': 'come', 'is already here': 'here', "isn't here": 'none', 'says goodbye': 'go' }[m[2]];
+  const lang = isIndonesian(userText) || /\b(panggil\w*|ajak\w*|undang|suruh|bilangin|pulang|pergi|balik|sini|dateng|datang)\b/i.test(userText) ? 'id' : 'en';
+  return { emotion: kind === 'none' ? 'annoyed' : 'happy', text: pick(FRIEND_LINES[kind][lang]).replace('{n}', m[1]), action: quick.name, result };
+}
 async function narrate(userText, results, key, ctx, stream) {
   const list = Array.isArray(results) ? results : [String(results)];
   const result = list.join(' ');
@@ -518,6 +533,8 @@ async function chatTurn(userText, ctx, stream) {
   const quick = actions.quickCommand(userText) || (usage.isCostQuestion(userText) ? { name: 'get_ai_cost', args: { period: usage.periodFor(userText) } } : null);
   if (quick) {
     const result = await actions.execute(quick.name, quick.args, ctx);
+    const said = friendSaid(quick, result, userText); // ready-made: with the AI's own words the other one is there before she says so
+    if (said) { remember(userText, said); return said; }
     const reply = { ...(await narrate(userText, result, key, ctx, stream)), action: quick.name, result };
     remember(userText, reply);
     return reply;

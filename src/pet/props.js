@@ -359,4 +359,7 @@ async function useOwnProp(name, url) {
   if (name === 'bed') g.add(blanket);
   console.log('[props] using your', name, 'model');
 }
-for (const [name, url] of Object.entries(cfg.props || {})) useOwnProp(name, url).catch((e) => console.error('[props]', name, e.message));
+// The one who comes over is there sooner when these wait until after.
+setTimeout(() => {
+  for (const [name, url] of Object.entries(cfg.props || {})) useOwnProp(name, url).catch((e) => console.error('[props]', name, e.message));
+}, cfg.friend ? 5000 : 0);

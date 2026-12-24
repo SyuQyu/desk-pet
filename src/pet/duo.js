@@ -7,7 +7,7 @@ import { cfg } from './config.js';
 import { now, pick, wait } from './util.js';
 import { S, setMode, setEmotion, gesture } from './state.js';
 import { say, hideBubble } from './bubble.js';
-import { glitch } from './glitch.js';
+import { hide, show, glitchIn, glitchOut } from './glitch.js';
 import { TALKS, POKED } from './duo-lines.js';
 import { joinIn, endActivity, chatty } from './activities.js';
 import { goTo } from './behavior.js';
@@ -16,15 +16,26 @@ const lang = () => pick(cfg.languages || ['en']);
 const HEAD_Y = () => innerHeight - 50 - 300; // about where a face is
 
 // ---------- the friend's page ----------
+/** Walks in from the side of the screen (the window waits just past it), or appears out of a glitch right there. */
+async function arrive(c) {
+  if (c.how === 'walk') {
+    show();
+    await wait(150); // the window has moved past the edge
+    goTo(c.x);
+    for (let i = 0; i < 100 && S.mode === 'walk'; i++) await wait(100);
+    await wait(250);
+  } else { glitchIn(950); await wait(1150); }
+  setEmotion('happy', 5); gesture('greet');
+}
 function obey(c) {
-  if (c.do === 'arrive') { glitch(700, 1.1); setEmotion('happy', 5); setTimeout(() => gesture('greet'), 900); }
+  if (c.do === 'arrive') arrive(c);
   else if (c.do === 'say') { setEmotion(c.emotion || 'neutral', 5); say(c.text, { ms: c.ms }); }
   else if (c.do === 'hush') hideBubble();
   else if (c.do === 'face') { if (S.activity) return; S.actFacing = c.to; S.lookAt = c.to === null ? null : { x: innerWidth / 2 + Math.sign(c.to) * 172, y: HEAD_Y() }; }
   else if (c.do === 'walk') { if (!S.dragging && !S.activity) goTo(c.x); }
   else if (c.do === 'act') joinIn(c.kind, c);
   else if (c.do === 'stop') endActivity('stop');
-  else if (c.do === 'leave') { hideBubble(); glitch(1000, 1.4); }
+  else if (c.do === 'leave') { hideBubble(); glitchOut(850); }
 }
 
 // ---------- the pet's page ----------
@@ -78,16 +89,31 @@ export function tickDuo(t) {
 export const friendHere = () => friend.here;
 
 if (cfg.friend) {
+  hide(); // seen only once it arrives
   S.quiet = true; // never a word of its own: the pet's page speaks for both
   window.pet.onCmd(obey);
   setTimeout(() => window.pet.ready(), 300); // the first frames are drawn
 } else {
   window.pet.onFriend((f) => {
     if (f.poked) { if (friend.here && !talking && chatty() && Math.random() < 0.35) { setEmotion('annoyed', 4); say(pick(POKED[lang()] || POKED.en)); } return; }
+    if (f.calling) { // calls out while the other one gets ready, and stays where she is
+      if (chatty()) { gesture('callout'); S.duo = true; setTimeout(() => { if (!friend.here && !talking) S.duo = false; }, 12000); }
+      return;
+    }
     if (f.bye) { (S.mode === 'sleep' ? Promise.resolve() : talk('leave')).finally(() => tell({ do: 'leave' })); return; }
     const came = f.here && !friend.here;
+    if (came && S.mode === 'walk') setMode('idle'); // stops to greet them
     friend = f; S.friend = f.here ? f.side : 0;
-    if (came) { with_ = null; talking = false; nextTalk = Infinity; setTimeout(async () => { if (S.activity || !(await talk('arrive'))) nextTalk = now() + 12; }, 1600); }
+    if (came) { with_ = null; talking = false; nextTalk = Infinity;
+      const watch = f.wait > 1500 && !S.activity && S.mode !== 'sleep'; // sees them come walking
+      if (!S.activity) S.duo = true;
+      if (watch) { S.actFacing = f.side * 0.45; S.lookAt = { x: innerWidth / 2 + f.side * 400, y: HEAD_Y() }; }
+      setTimeout(async () => {
+        S.duo = false;
+        if (watch && !S.activity) { S.actFacing = null; S.lookAt = null; }
+        if (S.activity || !(await talk('arrive'))) nextTalk = now() + 12;
+      }, 1600 + (f.wait || 0));
+    }
     if (!f.here) { talking = false; S.duo = false; with_ = null; if (!S.activity) { S.actFacing = null; S.lookAt = null; } }
   });
 }

@@ -4,10 +4,10 @@
  */
 import { cfg } from './config.js';
 import { now, pick } from './util.js';
-import { renderer } from './stage.js';
+import { renderer, scene, camera } from './stage.js';
 import { S, setMode, setEmotion, playOnce } from './state.js';
 import { say, hideBubble } from './bubble.js';
-import { kick, hopInPlace, frameNo } from './loop.js';
+import { kick, hopInPlace, frameAt } from './loop.js';
 import { openChat, overMore, asking, picking } from './chat.js';
 import { forgetPerch, climbOnto } from './behavior.js';
 import { activity, endActivity, pokeActivity, hiddenAt } from './activities.js';
@@ -21,6 +21,7 @@ export let lineIdx = 0;
 let overPet = false, ignoring = true;
 const px = new Uint8Array(4);
 
+// Only right after drawing: the picture is gone once the browser has shown it.
 function alphaAt(x, y) {
   if (hiddenAt(x, y)) return 0; // clipped away while peeking: clicks there belong to what's underneath
   const gl = renderer.getContext();
@@ -33,25 +34,33 @@ function alphaAt(x, y) {
 /** Lets clicks through the window (true) or catches them (false). */
 export function setIgnore(v) { if (v !== ignoring) { ignoring = v; window.pet.setIgnoreMouse(v); } }
 
-// Reading a pixel back makes the CPU wait for the GPU, so it is only done when the cursor moved or a new
-// frame was drawn since the last read (main.js sends the cursor 20 times a second, moving or not).
-let alphaKey = '', alphaHit = false;
+// Reading a pixel back makes the CPU wait for the GPU, so it is only done with the cursor over her window, and at
+// most 20 times a second: after a frame (she moves under a cursor that stands still), or when none is being drawn.
+let alphaAtMs = 0, alphaHit = false, known = false; // known: main.js has said where the cursor is
+const inside = () => known && cursor.x >= 0 && cursor.y >= 0 && cursor.x < innerWidth && cursor.y < innerHeight;
+const taken = () => dragging || S.chatOpen || asking || picking;
+function overHer() { overPet = alphaHit || overMore(cursor.x, cursor.y); setIgnore(!overPet); }
+/** Called by the loop right after it drew a frame. */
+export function frameDrawn() {
+  if (taken() || !inside() || performance.now() - alphaAtMs < 45) return;
+  alphaAtMs = performance.now();
+  alphaHit = alphaAt(cursor.x, cursor.y) > 10;
+  overHer();
+}
 window.pet.onCursor((c) => {
   const moved = c.x !== cursor.x || c.y !== cursor.y;
   if (moved) cursor.movedAt = now();
-  cursor.x = c.x; cursor.y = c.y; cursor.idle = c.idle;
-  if (dragging || S.chatOpen || asking || picking) return;
-  const key = `${c.x},${c.y},${frameNo}`;
-  if (key !== alphaKey) { alphaKey = key; alphaHit = alphaAt(c.x, c.y) > 10; }
-  overPet = alphaHit || overMore(c.x, c.y);
-  setIgnore(!overPet);
+  cursor.x = c.x; cursor.y = c.y; cursor.idle = c.idle; known = true;
+  if (taken()) return;
+  if (!inside()) { alphaHit = false; overHer(); return; }
+  if (moved && performance.now() - frameAt() > 150) { renderer.render(scene, camera); frameDrawn(); } // nothing is being drawn now
 });
 
 // ---------- drag / poke / double-click to chat ----------
 let downAt = null, last = null, lastClick = 0;
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (!overPet && !S.chatOpen) return;
-  if (S.chatOpen && alphaAt(e.clientX, e.clientY) <= 10) return;
+  if (S.chatOpen) { renderer.render(scene, camera); if (alphaAt(e.clientX, e.clientY) <= 10) return; }
   dragging = true; downAt = { x: e.screenX, y: e.screenY }; last = { ...downAt }; kick();
   renderer.domElement.setPointerCapture(e.pointerId);
 });

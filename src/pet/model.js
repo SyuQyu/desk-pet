@@ -8,9 +8,10 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { loadMixamoClip } from '../mixamo-vrm.js';
 import { loadJsonClip, relaxFingers } from '../clip-json.js';
 import { cfg } from './config.js';
-import { body, frameModel } from './stage.js';
+import { body, frameModel, perf } from './stage.js';
 import { makeVrmRig, faceForward } from './rig-vrm.js';
 import { readClothes, wear, outfitFor } from './outfits.js';
+import { joinPieces, shrinkTextures } from './lighter.js';
 import { makeGlbRig } from './rig-glb.js';
 import { makePlaceholderRig } from './rig-placeholder.js';
 
@@ -29,6 +30,7 @@ async function loadModel(url) {
     const vrm = gltf.userData.vrm;
     VRMUtils.removeUnnecessaryVertices(gltf.scene);
     VRMUtils.combineSkeletons?.(gltf.scene);
+    try { joinPieces(vrm); await shrinkTextures(gltf.scene, perf().dpr > 1.5 ? 2048 : 1024); } catch (e) { console.error('[lighter]', e); }
     // three.js decides what is in view by where a part was when she stood still: sitting, lying or peeking, her hair could be left out.
     gltf.scene.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
     VRMUtils.rotateVRM0(vrm);

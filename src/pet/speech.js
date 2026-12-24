@@ -13,6 +13,7 @@ export let utter = null;
 export function setUtter(u) { utter = u; }
 /** performance.now() until which the wake word ignores the mic (her own voice fading out). */
 export let mutedUntil = 0;
+let resting = false, restTimer = 0;
 
 /** The shared AudioContext (created on first use), with an analyser on the voice output. */
 export function ensureAudio() {
@@ -21,7 +22,14 @@ export function ensureAudio() {
     analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
     analyser.connect(audioCtx.destination);
   }
+  clearTimeout(restTimer);
+  if (resting) { resting = false; audioCtx.resume(); } // also used to hear when you stop talking
   return audioCtx;
+}
+// Silent for a while: the sound output is let go, so it doesn't keep running for nothing.
+function restSoon() {
+  clearTimeout(restTimer);
+  restTimer = setTimeout(() => { if (audioCtx.state !== 'running' || voiceActive()) return; if (utter) return restSoon(); resting = true; audioCtx.suspend(); }, 10000);
 }
 window.pet.onSetSpeak((on) => { S.speak = on; if (!on) utter?.mute(); });
 /** True while voice audio is playing. */
@@ -140,7 +148,7 @@ export class Utterance {
       return;
     }
     const ctx = ensureAudio();
-    if (ctx.state === 'suspended') await ctx.resume();
+    if (ctx.state !== 'running') await ctx.resume();
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.connect(analyser);
@@ -149,7 +157,7 @@ export class Utterance {
     src.start(when);
     this.nextAt = when + buf.duration;
     this.sources.add(src);
-    src.onended = () => this.sources.delete(src);
+    src.onended = () => { this.sources.delete(src); if (!this.sources.size) restSoon(); };
     await this.until(when);
     if (this.cancelled) return;
     if (this.silent) { await (this.typing = sayMore(item.text, { first })); return; } // muted while waiting

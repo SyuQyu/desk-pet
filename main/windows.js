@@ -33,14 +33,14 @@ function createWindow() {
   win.setIgnoreMouseEvents(true, { forward: true });
 
   // Stream the global cursor position (look-at) and system idle time (sleep).
+  let sent = '', n = 0;
   cursorTimer = setInterval(() => {
     if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return; // nobody to look at
     const p = screen.getCursorScreenPoint();
     const b = win.getBounds();
-    win.webContents.send('cursor', {
-      x: p.x - b.x, y: p.y - b.y, w: b.width, h: b.height,
-      idle: powerMonitor.getSystemIdleTime(),
-    });
+    const c = { x: p.x - b.x, y: p.y - b.y, w: b.width, h: b.height, idle: powerMonitor.getSystemIdleTime() };
+    const key = `${c.x},${c.y},${c.idle}`;
+    if (key !== sent || ++n % 20 === 0) { sent = key; win.webContents.send('cursor', c); } // nothing changed: once a second will do
   }, 50);
   watchView();
 }

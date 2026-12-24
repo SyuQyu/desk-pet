@@ -16,7 +16,7 @@ const jsIn = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.endsW
 const mainFiles = [...fs.readdirSync(root).filter((f) => f.endsWith('.js') && f !== 'electron-builder.personal.js'), ...jsIn('main')];
 const scriptFiles = jsIn('scripts');
 const classic = [...mainFiles, ...scriptFiles, 'src/settings.js', 'src/settings-tabs.js'];
-const modules = ['src/pet.js', 'src/mixamo-vrm.js', 'src/clip-json.js', 'src/wake.js', ...jsIn('src/pet')];
+const modules = ['src/pet.js', 'src/mixamo-vrm.js', 'src/clip-json.js', 'src/clip-cache.js', 'src/wake.js', ...jsIn('src/pet')];
 
 const syntax = (file, abs) => {
   const r = spawnSync(process.execPath, ['--check', abs], { encoding: 'utf8' });

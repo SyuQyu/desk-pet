@@ -81,7 +81,7 @@ function preload(cfg) {
       }
       return got;
     },
-    shot: () => document.querySelector('canvas').toDataURL(),
+    shot: () => { M.stage.renderer.render(M.stage.scene, M.stage.camera); return document.querySelector('canvas').toDataURL(); }, // the picture only lasts until it is shown
     async sheet(list) {
       const z = devicePixelRatio, w = 320 * z, h = 420 * z, cols = Math.min(Math.round(6 / z), list.length), c = document.createElement('canvas');
       c.width = cols * w; c.height = Math.ceil(list.length / cols) * h;

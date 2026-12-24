@@ -19,8 +19,9 @@ export const view = { visible: true, covered: false, battery: false };
 /** The active profile. Balanced turns into Battery saver while the laptop runs on battery. */
 export const perf = () => PERF[perfSetting === 'balanced' && view.battery ? 'battery' : perfSetting];
 
-// preserveDrawingBuffer: the click-through test reads the pixel under the cursor between frames.
-export const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: PERF[perfSetting].aa, preserveDrawingBuffer: true });
+// No preserveDrawingBuffer: keeping the picture costs a copy of it every frame. Whoever reads it (the click-through
+// test, the glitch) does so right after drawing, in the same task.
+export const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: PERF[perfSetting].aa });
 renderer.setPixelRatio(Math.min(devicePixelRatio, perf().dpr));
 renderer.setSize(innerWidth, innerHeight);
 renderer.setClearColor(0x000000, 0);

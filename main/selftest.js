@@ -114,8 +114,11 @@ function petSnapshot() {
     // PET_SELFTEST_FRIEND=tv : the other character comes over, then she does that; <out>-friend.png shows them.
     if (process.env.PET_SELFTEST_FRIEND) {
       const f = require('./friend'), kind = process.env.PET_SELFTEST_FRIEND;
-      setTimeout(() => console.log('[selftest] friend', f.visit()), 500);
-      if (kind === 'bye') { setTimeout(() => console.log('[selftest]', f.leave()), 11000); setTimeout(() => console.log('[selftest] friend still here:', f.here()), 22000); }
+      if (process.env.PET_SELFTEST_ARRIVE === 'walk') win.setPosition(1250, win.getBounds().y); // near enough to the right edge
+      setTimeout(() => console.log('[selftest] friend', f.visit()), kind === 'arrive' ? 5000 : 500); // arriving: when the pet herself is done loading
+      if (kind === 'arrive') { // PET_SELFTEST_ARRIVE=walk|glitch : pictures of the coming in, <out>-arrive-NN.png, with where the window is
+        (async () => { while (!f.here() || f.at() === null || !f.shown()) await sleep(10); const t0 = Date.now(); for (let i = 0; i < Number(process.env.PET_SELFTEST_SHOTS || 24); i++) { const p = await f.picture(); console.log('[selftest] shot', i, Date.now() - t0, 'ms at x', f.at(), 'pet at', win.getBounds().x); fs.writeFileSync(process.env.PET_SELFTEST.replace(/\.png$/i, `-arrive-${String(i).padStart(2, '0')}.png`), p); await sleep(Number(process.env.PET_SELFTEST_SHOT_MS || 20)); } })().catch((e) => console.log('[selftest] arrive', e.message));
+      } else if (kind === 'bye') { setTimeout(() => console.log('[selftest]', f.leave()), 11000); setTimeout(() => console.log('[selftest] friend still here:', f.here()), 22000); }
       else if (kind === 'move') setTimeout(() => { const b = win.getBounds(); win.setPosition(b.x - 330, b.y); setTimeout(() => console.log('[selftest] friend followed: pet at', win.getBounds().x, 'friend at', f.at()), 5500); }, 9000);
       else if (kind !== '1') setTimeout(() => require('./activities').petActivity({ tv: 'watch_tv' }[kind] || kind, {}).then((r) => console.log('[selftest] activity', kind, '->', r)), Number(process.env.PET_SELFTEST_FRIEND_MS || 9000));
     }

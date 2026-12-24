@@ -2,6 +2,7 @@
 // Rotations are converted relative to each bone's rest pose, so clips downloaded for any Mixamo character work.
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { cached } from './clip-cache.js';
 
 const MAP = {
   mixamorigHips: 'hips', mixamorigSpine: 'spine', mixamorigSpine1: 'chest', mixamorigSpine2: 'upperChest',
@@ -25,17 +26,22 @@ const MAP = {
 const loader = new FBXLoader();
 
 export async function loadMixamoClip(url, vrm, name) {
-  const asset = await loader.loadAsync(url);
+  const v = new THREE.Vector3(), hips = vrm.humanoid.getNormalizedBoneNode('hips');
+  // Scale hip translation from the Mixamo character's height to the VRM's.
+  const vrmHipsY = hips.getWorldPosition(v).y - vrm.scene.getWorldPosition(new THREE.Vector3()).y;
+  const vrm0 = vrm.meta?.metaVersion === '0';
+  const bones = Object.values(MAP).map((b) => vrm.humanoid.getNormalizedBoneNode(b)?.name || '-').join();
+  const bytes = await (await fetch(url)).arrayBuffer();
+  const { duration, tracks } = await cached(bytes, `${vrmHipsY.toFixed(5)}|${vrm0}|${bones}`, () => retarget(loader.parse(bytes, ''), url, vrm, vrmHipsY, vrm0));
+  return new THREE.AnimationClip(name, duration, tracks.map((t) => new (t.turn ? THREE.QuaternionKeyframeTrack : THREE.VectorKeyframeTrack)(t.name, t.times, t.values)));
+}
+function retarget(asset, url, vrm, vrmHipsY, vrm0) {
   const src = THREE.AnimationClip.findByName(asset.animations, 'mixamo.com') || asset.animations[0];
   if (!src) throw new Error(`no animation in ${url}`);
 
   const restInv = new THREE.Quaternion(), parentRest = new THREE.Quaternion(), q = new THREE.Quaternion();
-  const v = new THREE.Vector3();
-  // Scale hip translation from the Mixamo character's height to the VRM's.
   const motionHipsY = asset.getObjectByName('mixamorigHips').position.y;
-  const vrmHipsY = vrm.humanoid.getNormalizedBoneNode('hips').getWorldPosition(v).y - vrm.scene.getWorldPosition(new THREE.Vector3()).y;
   const hipScale = Math.abs(vrmHipsY) / motionHipsY;
-  const vrm0 = vrm.meta?.metaVersion === '0';
 
   const tracks = [];
   for (const track of src.tracks) {
@@ -50,12 +56,10 @@ export async function loadMixamoClip(url, vrm, name) {
       for (let i = 0; i < vals.length; i += 4) {
         q.fromArray(vals, i).premultiply(parentRest).multiply(restInv).toArray(vals, i);
       }
-      tracks.push(new THREE.QuaternionKeyframeTrack(`${node.name}.${prop}`, track.times,
-        vals.map((x, i) => (vrm0 && i % 2 === 0 ? -x : x))));
+      tracks.push({ turn: true, name: `${node.name}.${prop}`, times: track.times, values: vals.map((x, i) => (vrm0 && i % 2 === 0 ? -x : x)) });
     } else if (track instanceof THREE.VectorKeyframeTrack && MAP[rigName] === 'hips') {
-      tracks.push(new THREE.VectorKeyframeTrack(`${node.name}.${prop}`, track.times,
-        track.values.map((x, i) => (vrm0 && i % 3 !== 1 ? -x : x) * hipScale)));
+      tracks.push({ turn: false, name: `${node.name}.${prop}`, times: track.times, values: track.values.map((x, i) => (vrm0 && i % 3 !== 1 ? -x : x) * hipScale) });
     }
   }
-  return new THREE.AnimationClip(name, src.duration, tracks);
+  return { duration: src.duration, tracks };
 }

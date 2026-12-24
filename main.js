@@ -14,6 +14,8 @@
 //   settings-ipc.js what the Settings window asks for
 //   selftest.js     PET_SELFTEST* and PET_METRICS
 const { app, ipcMain, globalShortcut, shell, session } = require('electron');
+// Room for the built shaders of both characters: with Chromium's default size they were often built again (seconds).
+for (const k of ['gpu-program-cache-size-kb', 'gpu-disk-cache-size-kb']) app.commandLine.appendSwitch(k, '49152');
 const fs = require('fs');
 const brain = require('./brain');
 const win32 = require('./win32');

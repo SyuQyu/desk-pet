@@ -675,10 +675,10 @@ const PET_CMDS = [
   [/^(?:udahan|stop|berhenti|selesai) (?:nonton|nontonnya|tidur|tidurnya|tiduran|tiduranya|tiduranny|rebahan|ngintip|ngintipnya|baca|bacanya|ngopi|ngopinya|ngemil|ngemilnya|gitaran|main gitar|dengerin musik|joget|jogetnya|nari|narinya)(?:nya)?PLEASE$/, { activity: 'stop' }],
 ].map(([re, args]) => [new RegExp(re.source.replace('PLEASE', PLEASE)), args]);
 // "panggil ren", "ajak hana ke sini", "suruh ren pulang": the other character comes over or goes home (main/friend.js).
-const WHO = '(?:ren|hana|hanna|temen mu|temenmu|temen kamu|your friend)';
+const WHO = '(?:ren|renn|rem|wren|hana|hanna|temen mu|temenmu|temen kamu|your friend)'; // rem, wren: how speech recognition hears Ren
 const FRIEND = [
-  [new RegExp(`^(?:(?:ayo|yuk|coba|tolong|hana|ren) )*(?:panggil|panggilin|ajak|ajakin|undang|suruh|call|invite|bring|get) ${WHO}(?: (?:ke sini|kesini|sini|dateng|datang|main|main ke sini|main kesini|muncul|over|here|over here|to come over))?${PLEASE}$`), 'friend_visit'],
-  [new RegExp(`^(?:(?:coba|tolong) )?(?:suruh|bilangin|send|tell) ${WHO}(?: (?:buat|to))? (?:pulang|pergi|balik|home|go home|to go home|leave)${PLEASE}$`), 'friend_leave'],
+  [new RegExp(`^(?:(?:ayo|yuk|coba|tolong|hana|ren|hey|hei|please|can you|could you|can u|bisa|bisa ga|boleh|kamu) )*(?:panggil|panggilin|ajak|ajakin|undang|suruh|call|call over|invite|bring|get) ${WHO}(?: (?:ke sini|kesini|sini|dateng|datang|main|main ke sini|main kesini|muncul|over|here|over here|to come over))?${PLEASE}$`), 'friend_visit'],
+  [new RegExp(`^(?:(?:coba|tolong|please|can you|could you|bisa) )*(?:suruh|bilangin|send|tell) ${WHO}(?: (?:buat|to))? (?:pulang|pergi|balik|home|go home|to go home|leave)${PLEASE}$`), 'friend_leave'],
   [new RegExp(`^${WHO} (?:pulang|pulang sana|go home|udah pulang aja)${PLEASE}$`), 'friend_leave'],
 ];
 function petCommand(text) {

@@ -13,7 +13,7 @@ import { lerp, clamp, now } from './util.js';
 import { renderer, scene, camera, root, body, view, perf } from './stage.js';
 import { S, rig } from './state.js';
 import { voiceActive, voiceAmplitude } from './speech.js';
-import { cursor, dragging } from './pointer.js';
+import { cursor, dragging, frameDrawn } from './pointer.js';
 import { think, walkStep, walkDir, roamBusy } from './behavior.js';
 import { WALK_FACING, WALK_SPEED } from './rig-vrm.js';
 import { Spring } from './motion.js';
@@ -24,8 +24,9 @@ import { placeBubble } from './bubble.js';
 // Everything that moves her as a whole goes through a spring: no abrupt starts, stops or turns.
 const sp = { facing: new Spring(), walk: new Spring(), baseX: new Spring(), slide: new Spring(), scale: new Spring(1), peek: new Spring(), yaw: new Spring(), pitch: new Spring(), lean: new Spring(), sway: new Spring() };
 let loopTimer = 0, loopRaf = 0, loopStarted = false, nextFrameAt = 0, lastFrameAt = 0;
-/** Frames drawn so far (the click-through test re-reads a pixel only after a new frame). */
+/** Frames drawn so far, and when the last one was (performance.now). */
 export let frameNo = 0;
+export const frameAt = () => lastFrameAt;
 const timer = new THREE.Timer();
 let blinkIn = 2 + Math.random() * 3, blinkT = 0;
 // Little in-place hop (poke, happy, called): 1 → 0.
@@ -156,6 +157,7 @@ function tick() {
   if (rig.headTop?.(crown)) { crown.project(camera); placeBubble(((crown.x + 1) / 2) * innerWidth, ((crown.y + 1) / 2) * innerHeight, dt); }
   renderer.render(scene, camera);
   drawGlitch();
+  frameDrawn();
   frameNo++;
   const next = frameRate();
   scheduleFrame(next ? Math.max(0, 1000 / next - (performance.now() - start) - 4) : 250);
