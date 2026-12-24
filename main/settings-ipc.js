@@ -7,6 +7,7 @@ const voice = require('../voice');
 const updater = require('../updater');
 const memory = require('../memory');
 const rules = require('../rules');
+const bond = require('../bond');
 const usage = require('../usage');
 const { USER_DIR, CONFIG_FILE, ANIM_DIR, config, active, applyAutoStart, keyFlags, writeEnvKeys, ui } = require('./context');
 const { findAnimations } = require('./models');
@@ -64,6 +65,10 @@ ipcMain.handle('settings-test-voice', async (_e, character, voiceCfg) => {
 ipcMain.handle('memory-list', () => memory.list());
 ipcMain.handle('memory-delete', (_e, id) => { memory.remove(String(id)); return memory.list(); });
 ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
+// How close they are (bond.js).
+ipcMain.handle('bond-view', () => bond.view());
+ipcMain.handle('bond-remove', (_e, id) => { bond.remove(String(id)); return bond.view(); });
+ipcMain.handle('bond-reset', () => { bond.reset(); return bond.view(); });
 // Rules learned from corrections (rules.js), newest first.
 ipcMain.handle('rules-list', () => rules.list().reverse());
 ipcMain.handle('rules-delete', (_e, id) => { rules.remove(String(id)); return rules.list().reverse(); });

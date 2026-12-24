@@ -93,6 +93,7 @@ relay.on('turns', (m) => sync.handle(m));
 relay.on('wawatch', (m) => sync.handle(m));
 relay.on('rules', (m) => sync.handle(m));
 relay.on('ways', (m) => sync.handle(m));
+relay.on('bond', (m) => sync.handle(m));
 
 // ---------- questions that wait for the user (held.js) ----------
 held.start();
@@ -343,6 +344,17 @@ practice.start({
   draft: (x) => brain.draftReply(x), judge: (m) => brain.think(m, { feature: 'whatsapp', max_tokens: 250, temperature: 0 }),
   models: () => [config.ai.draftModel || config.ai.toolModel, config.ai.chatModel], dm: (text) => discord.dm(text),
 });
+// Running out of credit makes her useless without a word, so she says it once a day while there is still some left.
+let creditTold = '';
+async function checkCredit() {
+  const key = process.env[config.ai.apiKeyEnv || 'OPENROUTER_API_KEY'], day = new Date().toDateString();
+  if (!key || creditTold === day || discord.getState().status !== 'ready') return;
+  const left = await usage.balance(key);
+  if (left == null || left >= 1) return;
+  creditTold = day;
+  await discord.dm(`💸 Saldo OpenRouter-ku tinggal $${Math.max(0, left).toFixed(2)}. Kalau habis aku nggak bisa mikir sama sekali. Isi di https://openrouter.ai/credits ya.`).catch(() => { creditTold = ''; });
+}
+setTimeout(checkCredit, 60000); setInterval(checkCredit, 3 * 3600000);
 selfcheck.start({ log, think: brain.think, dm: (text) => discord.dm(text), propose, ready: () => discord.getState().status === 'ready' });
 promises.start({ log, think: brain.think, recent: (id, n) => wa.recent(id, n), dm: (text) => discord.dm(text) });
 people.start({

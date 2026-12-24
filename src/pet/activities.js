@@ -5,6 +5,7 @@
  *   peek        peek out from a bottom corner of the screen, upside down from the top edge, or from behind a window
  *   sit_window  hop onto the user's window and sit on it, riding along when it is moved (behavior.js roamUp)
  *   laptop, phone, pc  sit down with her laptop on her lap, on her phone, or play a game at her desk
+ *   read, coffee, snack, guitar  the same with a book, a mug, popcorn or a small guitar; music: headphones on, swaying
  *   glitch      a digital flicker (glitch.js)
  * And she changes clothes here (outfits.js), with a flicker while it happens.
  * One runs at a time. Being picked up ends it; a poke gets a reaction. Main's side: main/activities.js.
@@ -15,7 +16,7 @@ import { PX, root } from './stage.js';
 import { S, rig, setMode, setEmotion, playOnce, gesture } from './state.js';
 import { say, onSay } from './bubble.js';
 import { glitch, setClip } from './glitch.js';
-import { showProp, coverBed, flickTv, TV_SEAT, TV_LOOK, POUF_TOP, BED_TOP, BED_FACING, SCREENS } from './props.js';
+import { showProp, floatNotes, coverBed, flickTv, TV_SEAT, TV_LOOK, POUF_TOP, BED_TOP, BED_FACING, SCREENS } from './props.js';
 import { OUTFITS, prepare, wearing, outfitFor, wearHeadphones } from './outfits.js';
 import { cursor } from './pointer.js';
 import { roamUp, roamDown, isPerched, hopGround, walkIn } from './behavior.js';
@@ -34,7 +35,11 @@ const line = (set, vars = {}) => {
 };
 // World units (z = 0) to window px.
 const px = (v) => ({ x: innerWidth / 2 + v.x / PX, y: innerHeight - 50 - v.y / PX });
-const free = () => !S.meeting && !S.busy && !S.talking && !S.speaking && !asking && !S.chatOpen && !S.listening;
+const free = () => !S.meeting && !S.quiet && idleNow();
+/** Free to say something of her own. */
+export const chatty = () => free();
+// The same, also while the user is in a call: she may sit down with something quiet then, only without a word.
+const idleNow = () => !S.meeting && !S.busy && !S.talking && !S.speaking && !asking && !S.chatOpen && !S.listening;
 
 function begin(kind, secs = 0) {
   act.kind = kind; S.activity = kind; act.token++;
@@ -46,8 +51,8 @@ function resetPose() {
   Object.assign(S, { pose: null, slide: 0, slideTo: 0, slideX: 0, slideY: 0, peekDir: 0, peekOut: 0, seatLift: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
   S.actMoving = now() + 1.2;
   applyClip(null);
-  for (const p of ['tv', 'pouf', 'bed', 'laptop', 'phone', 'pc']) showProp(p, false);
-  wearHeadphones(false);
+  for (const p of ['tv', 'pouf', 'bed', 'notes', ...Object.keys(DEVICES)]) showProp(p, false);
+  wearHeadphones(false); S.groove = 0;
 }
 // Sitting down on something `top` high and standing up again: she leans forward over her feet on the way, as
 // anyone does. Each step checks that nothing else has started meanwhile; false if it has.
@@ -128,8 +133,8 @@ async function finish(why) {
     if (slow) { await wait(500); if (tok === act.token && S.mode === 'idle') playOnce(Math.random() < 0.6 ? 'stretch' : 'yawn'); }
     return;
   }
-  if (DEVICES[kind] && S.pose === DEVICES[kind].pose) { // puts it away first
-    showProp(kind, false); wearHeadphones(false); S.lookAt = null;
+  if (DEVICES[kind] && S.pose && S.pose === DEVICES[kind].pose) { // puts it away first
+    showProp(kind, false); showProp('notes', false); wearHeadphones(false); S.lookAt = null;
     if (!(await steps(tok, [['sit', 420]]))) return;
   }
   if (S.pose === 'sit') { if (!(await standUp(tok))) return; }
@@ -200,9 +205,19 @@ async function startTv({ auto } = {}) {
   setEmotion('happy', 4);
   return 'No video is open on the screen, so she put out her own tiny TV and sat down in front of it to watch cartoons.';
 }
+/** The other character sits down along with her (duo.js): at the same screen, or with something of their own. */
+export async function joinIn(kind, { secs = 300, facing = 0.4, look = null } = {}) {
+  if (!rig.hasPoses) return;
+  if (kind !== 'tv') { await startDevice(kind, { auto: true }); act.until = now() + secs; return; }
+  await clearStage();
+  const tok = begin('tv', secs);
+  act.data = { video: false };
+  S.actFacing = facing; S.lookAt = look;
+  takeSeat(tok);
+}
 async function tickTv(t) {
   // Dozed off in front of it: her own TV once you're away; a real video only after 20 minutes without you.
-  if (cursor.idle >= (act.data.video ? 20 * 60 : cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; }
+  if (!cfg.friend && cursor.idle >= (act.data.video ? 20 * 60 : cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; }
   if (t > act.until) { await endActivity('done'); if (free()) say(line(TV_DONE), { ms: 3000 }); return; }
   if (act.data.video && t > act.data.checkAt) { // still playing?
     act.data.checkAt = t + 30;
@@ -238,26 +253,63 @@ const DEVICES = {
     lines: { en: ['I did press jump! The game is lagging!', 'New high score! ...did you see that?', 'No no no no-- ugh.', 'Shh, final boss.'], id: ['Aku udah pencet lompat! Gamenya yang lag!', 'Rekor baru! ...kamu liat kan?', 'Jangan jangan jangan-- yah.', 'Ssst, lagi lawan bos.'] },
     done: { en: ['Okay, enough gaming. I totally won.'], id: ['Udahan main gamenya. Aku menang kok.'] }, poke: { en: 'Not now, I can\'t pause this!', id: 'Jangan sekarang, ini nggak bisa di-pause!' } },
 };
+Object.assign(DEVICES, {
+  read: { pose: 'read', x: 0, facing: 0.32, moods: ['thinking', 'thinking', 'happy', 'surprised', 'shy'], what: 'She sat down on her pouf and is reading a book.',
+    start: { en: ['Quiet time. I\'m at a good chapter.'], id: ['Mau baca dulu. Lagi di bab yang seru.'] },
+    lines: { en: ['Wait, HE was the villain?!', 'One more chapter. Just one.', 'Hmm... that\'s actually a nice line.', 'N-no, it\'s not a romance novel!'], id: ['Lho, ternyata DIA penjahatnya?!', 'Satu bab lagi. Satu aja.', 'Hmm... kalimatnya bagus juga.', 'B-bukan novel romance kok!'] },
+    done: { en: ['And... finished the chapter.'], id: ['Oke, satu bab kelar.'] }, poke: { en: 'Ah, now I lost my page!', id: 'Yah, halamannya jadi ketutup!' } },
+  coffee: { pose: 'coffee', x: 0, facing: 0.22, moods: ['happy', 'happy', 'shy'], what: 'She sat down on her pouf with a mug of coffee and is sipping it.',
+    start: { en: ['Coffee break. You should take one too.'], id: ['Ngopi dulu. Kamu juga dong.'] },
+    lines: { en: ['Hot, hot, hot... okay, good now.', 'Have you had some water today?', 'Mmm. Nothing beats this.', 'If you get tired, that\'s allowed, you know.'], id: ['Panas, panas... oke, udah pas.', 'Kamu udah minum air belum hari ini?', 'Mmm. Nggak ada yang ngalahin ini.', 'Kalau capek ya istirahat, boleh kok.'] },
+    done: { en: ['All gone. Back to it.'], id: ['Habis. Lanjut lagi yuk.'] }, poke: { en: 'Careful, I almost spilled it!', id: 'Awas, hampir tumpah nih!' } },
+  snack: { pose: 'snack', x: 0, facing: 0.22, moods: ['happy', 'happy', 'surprised'], what: 'She sat down on her pouf with a bucket of popcorn and is munching away.',
+    start: { en: ['Snack time. No, I\'m not sharing.'], id: ['Waktunya ngemil. Nggak, aku nggak bagi.'] },
+    lines: { en: ['Nom.', 'Fine. You can have ONE.', 'Calories don\'t count if you\'re 3D.', 'Did you eat yet? Properly, I mean.'], id: ['Nyam.', 'Ya udah. Kamu boleh SATU.', 'Kalori nggak ngaruh kalau badannya 3D.', 'Kamu udah makan belum? Yang bener lho.'] },
+    done: { en: ['Empty already? Who ate it all?!'], id: ['Kok udah habis? Siapa yang makan?!'] }, poke: { en: 'Hands off my popcorn!', id: 'Jangan sentuh popcornku!' } },
+  guitar: { pose: 'guitar', x: -0.06, facing: 0.1, moods: ['happy', 'happy', 'shy', 'thinking'], notes: 1.02, what: 'She sat down on her pouf and is playing her little guitar (no sound, only notes floating up).',
+    start: { en: ['D-don\'t laugh, I\'m still learning.'], id: ['J-jangan ketawa ya, aku masih belajar.'] },
+    lines: { en: ['Was that a C or a G...?', 'This one\'s for you. I mean, for anyone!', 'La la la~', 'My fingers hurt. Worth it.'], id: ['Tadi itu C apa G ya...?', 'Yang ini buat kamu. E-eh, buat siapa aja!', 'La la la~', 'Jariku sakit. Tapi seru.'] },
+    done: { en: ['Thank you, thank you. No autographs.'], id: ['Makasih, makasih. Nggak terima tanda tangan.'] }, poke: { en: 'You made me miss a chord!', id: 'Tuh kan, kuncinya jadi salah!' } },
+  // Standing up, headphones on, moving along.
+  music: { x: 0, facing: 0, moods: ['happy', 'happy', 'happy', 'shy'], notes: 1.42, what: 'She put on her headphones and is swaying to the music.',
+    start: { en: ['Ooh, I like this one.'], id: ['Ooh, aku suka yang ini.'] },
+    lines: { en: ['This part, this part!', 'Volume up a little?', 'Okay, your taste is not bad.', 'Hmm hm hmm~'], id: ['Bagian ini nih, bagian ini!', 'Gedein dikit dong.', 'Oke, seleramu lumayan.', 'Hmm hm hmm~'] },
+    done: { en: ['Good playlist. I\'ll allow it.'], id: ['Playlist-nya oke. Aku izinin.'] }, poke: { en: 'Huh? I can\'t hear you!', id: 'Hah? Nggak kedengeran!' } },
+});
+// Joining in with what the user is doing.
+const WITH_YOU = {
+  code: { laptop: { en: ['You\'re coding? Fine, I\'ll work too.', 'Coding buddies. You fix yours, I\'ll break mine.'], id: ['Kamu lagi ngoding? Ya udah, aku ikut kerja.', 'Ngoding bareng yuk. Kamu benerin punyamu, aku rusakin punyaku.'] },
+    coffee: { en: ['You code, I\'ll handle the coffee.'], id: ['Kamu yang ngoding, aku bagian ngopi.'] } },
+  design: { laptop: { en: ['Making something pretty? Me too.'], id: ['Lagi bikin yang cakep-cakep? Aku juga ah.'] } },
+  game: { pc: { en: ['You\'re playing without me? Fine, me too.'], id: ['Main game nggak ngajak? Ya udah, aku main sendiri.'] }, snack: { en: ['You play, I\'ll be the audience.'], id: ['Kamu main, aku yang nonton sambil ngemil.'] } },
+};
 const eye = SCREENS.pc.clone();
 async function startDevice(kind, { auto } = {}) {
   if (!rig.hasPoses) return 'Failed: this character model can\'t sit down.';
   await clearStage();
-  const d = DEVICES[kind], tok = begin(kind, auto ? 70 + Math.random() * 90 : 180 + Math.random() * 180);
+  const d = DEVICES[kind], same = auto && WITH_YOU[S.around.work]?.[kind], opening = same || d.start; S.asked = !auto;
+  const tok = begin(kind, auto ? 70 + Math.random() * 90 : 180 + Math.random() * 180);
   S.rootX = d.x; S.actFacing = d.facing;
-  if (kind === 'pc') { showProp('pc'); wearHeadphones(true); }
+  if (kind === 'pc' || kind === 'music') { if (kind === 'pc') showProp('pc'); wearHeadphones(true); }
   setEmotion('happy', 4);
+  if (kind === 'music') {
+    S.groove = 1.7; floatNotes(d.notes); showProp('notes');
+    if (auto && free()) setTimeout(() => { if (tok === act.token && free()) say(line(d.start), { ms: 3000 }); }, 1500);
+    return d.what;
+  }
   (async () => {
     await takeSeat(tok);
     if (tok !== act.token) return;
     showProp(kind); S.pose = d.pose; S.actMoving = now() + 1.5;
+    if (d.notes) { floatNotes(d.notes); showProp('notes'); }
     await wait(700);
-    if (tok === act.token) { root.updateMatrixWorld(true); S.lookAt = px(root.localToWorld(eye.copy(SCREENS[kind]))); if (free() && (auto || Math.random() < 0.5)) say(line(d.start), { ms: 3500 }); }
+    if (tok === act.token) { root.updateMatrixWorld(true); if (SCREENS[kind]) S.lookAt = px(root.localToWorld(eye.copy(SCREENS[kind]))); if (free() && (auto || Math.random() < 0.5)) say(line(opening), { ms: 3500 }); }
   })();
   return d.what;
 }
 async function tickDevice(t) {
   const d = DEVICES[act.kind];
-  if (!cfg.selftestAct && cursor.idle >= (cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; }
+  if (!cfg.selftestAct && !cfg.friend && cursor.idle >= (cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; }
   if (t > act.until) { await endActivity('done'); if (free()) say(line(d.done), { ms: 3000 }); return; }
   if (t < act.next) return;
   act.next = t + 22 + Math.random() * 30;
@@ -270,7 +322,7 @@ async function tickDevice(t) {
 const WEAR_LINES = { en: ['Ta-da! ...S-say something.', 'How do I look? Not that I care.', 'New outfit! Don\'t stare too long.'], id: ['Tadaa! ...N-ngomong sesuatu dong.', 'Gimana, cocok nggak? B-bukan berarti aku peduli.', 'Baju baru! Jangan diliatin lama-lama.'] };
 const who = cfg.characterKey === 'male' ? 'male' : 'female';
 let choosing = cfg.outfit?.[who] === 'auto';
-let changes = 0;
+let changes = 0, picked = false; // picked: the user chose these clothes since the app started
 async function changeInto(name) {
   const mine = ++changes, putOn = await prepare(name);
   if (!putOn) return false;
@@ -288,11 +340,25 @@ async function changeOutfit(name) {
   if (auto) name = outfitFor();
   if (!all.includes(name)) return `Failed: ${cfg.name} has no "${name}" outfit. There are: ${all.join(', ')}.`;
   if (!(await changeInto(name))) return 'Failed: this character model has no clothes that can be changed.';
-  choosing = auto;
+  choosing = auto; picked = !auto; before = null;
   window.pet.saveOutfit(auto ? 'auto' : name);
   return `wearing ${who} ${name}${auto ? ' auto' : ''}`;
 }
 // She picks by herself: looked at now and then, and only while she's free.
+// Late at night she changes into her pajamas even if she doesn't pick her clothes by herself, unless you chose some for her;
+// in the morning she's back in what she had on. Once a night she asks you to come to bed too.
+const chosen = () => { const o = cfg.outfit?.[who]; return !!o && o !== 'auto' && o !== 'everyday'; };
+let before = null, invited = '';
+const NIGHT_LINES = { en: ['It\'s {h}, you know. Come on, let\'s sleep.', 'I\'m already in my pajamas. Your turn.', 'I\'m not waiting up for you! ...Okay, a little.'], id: ['Udah jam {h} lho. Tidur yuk.', 'Aku udah pake piyama nih. Giliran kamu.', 'Aku nggak nungguin kamu ya! ...Dikit sih.'] };
+export async function nightClothes(d = new Date()) {
+  if (cfg.selftestHour) d.setHours(Number(cfg.selftestHour));
+  const h = d.getHours(), late = h >= 23 || h < 5;
+  if (choosing || act.kind || ending || !free() || S.dragging || S.hanging || S.mode !== 'idle') return;
+  if (late && !before && wearing() !== 'pajamas' && !chosen() && !picked) { const was = wearing(); if (await changeInto('pajamas')) before = was; }
+  else if (!late && before) { const back = before; before = null; if (wearing() === 'pajamas') await changeInto(back); return; }
+  const night = new Date(+d - 6 * 3600000).toDateString();
+  if (late && h !== 23 && invited !== night && cursor.idle < 60) { invited = night; setTimeout(() => { if (free()) { setEmotion('shy', 5); say(line(NIGHT_LINES, { h: `${h}:${String(d.getMinutes()).padStart(2, '0')}` }), { ms: 5000 }); } }, 1500); }
+}
 setInterval(async () => {
   if (!choosing || act.kind || ending || !free() || S.dragging || S.hanging || S.mode !== 'idle') return;
   const name = outfitFor();
@@ -473,7 +539,7 @@ export function tickActivity(t) {
 }
 // On her own (behavior.js picks one now and then). Returns true if she started it.
 export function autoActivity(kind) {
-  if (S.focus.phase === 'focus' || !free()) return false;
+  if (S.focus.phase === 'focus' || !idleNow()) return false;
   if (kind === 'tv') { startTv({ auto: true }); return true; }
   if (kind === 'bed') { if (!rig.hasPoses) return false; startBed({ rest: true }); return true; }
   if (DEVICES[kind]) { if (!rig.hasPoses) return false; startDevice(kind, { auto: true }); return true; }
@@ -511,7 +577,7 @@ async function run(kind, opts = {}) {
     else if (isPerched()) await roamDown();
     else if (S.mode === 'sleep') setMode('idle');
     if (isFidget(S.oneShot)) S.oneShot = null;
-    return was ? `She stopped (${was === 'tv' ? 'watching TV' : was === 'bed' ? 'lying on the bed' : was === 'peek' ? 'peeking' : { laptop: 'using her laptop', phone: 'using her phone', pc: 'playing on her PC' }[was] || was}) and is standing up again.` : 'She wasn\'t doing anything special; she is just standing there.';
+    return was ? `She stopped (${was === 'tv' ? 'watching TV' : was === 'bed' ? 'lying on the bed' : was === 'peek' ? 'peeking' : { read: 'reading', coffee: 'having coffee', snack: 'snacking', guitar: 'playing the guitar', music: 'listening to music', laptop: 'using her laptop', phone: 'using her phone', pc: 'playing on her PC' }[was] || was}) and is standing up again.` : 'She wasn\'t doing anything special; she is just standing there.';
   }
   return `Failed: unknown activity "${kind}".`;
 }

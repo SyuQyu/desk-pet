@@ -5,12 +5,12 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const defaultModels = require('../scripts/get-models');
-const { APP_DIR, USER_DIR, MODELS_DIR, ANIM_DIR, config, active, modelsDir, HOTKEY, ui } = require('./context');
+const { APP_DIR, USER_DIR, MODELS_DIR, ANIM_DIR, config, active, HOTKEY, ui } = require('./context');
 
 // Pick the first .vrm, else the first .glb/.gltf in models/<character>/ (folders with scene.gltf included).
 // The user's own models (models folder in USER_DIR) win over the ones shipped with the app.
-function findModel() {
-  const dirs = [modelsDir(), path.join(APP_DIR, 'models', config.character)].filter((d, i, a) => a.indexOf(d) === i);
+function findModel(key = config.character) {
+  const dirs = [path.join(MODELS_DIR, key), path.join(APP_DIR, 'models', key)].filter((d, i, a) => a.indexOf(d) === i);
   for (const d of dirs) { const m = findModelIn(d); if (m) return m; }
   return null;
 }
@@ -83,7 +83,7 @@ async function fetchMissingModels() {
 }
 
 // Everything the pet page needs to start: the active character, test switches, which keys exist, model and clips.
-ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, perfLog: !!process.env.PET_PERF_LOG, selftestWake: !!process.env.PET_SELFTEST_WAKE, selftestHang: process.env.PET_SELFTEST_HANG, selftestAct: process.env.PET_SELFTEST_ACT, selftestZoom: process.env.PET_SELFTEST_ZOOM, selftestRoom: process.env.PET_SELFTEST_ROOM,
+ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, perfLog: !!process.env.PET_PERF_LOG, selftestWake: !!process.env.PET_SELFTEST_WAKE, selftestHang: process.env.PET_SELFTEST_HANG, selftestAct: process.env.PET_SELFTEST_ACT, selftestHour: process.env.PET_SELFTEST_HOUR, selftestZoom: process.env.PET_SELFTEST_ZOOM, selftestRoom: process.env.PET_SELFTEST_ROOM,
   hasKeys: { openrouter: !!process.env.OPENROUTER_API_KEY, groq: !!process.env.GROQ_API_KEY, fish: !!process.env.FISH_API_KEY }, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), props: findProps(), hotkey: HOTKEY }));
 
-module.exports = { findAnimations, seedFromInstall, fetchMissingModels };
+module.exports = { findModel, findProps, findAnimations, seedFromInstall, fetchMissingModels };

@@ -9,6 +9,7 @@
 const fs = require('fs');
 const store = require('./store');
 const path = require('path');
+const bond = require('./bond');
 
 const CATEGORIES = ['identity', 'preference', 'people', 'project', 'deadline', 'routine', 'health', 'other'];
 const EVERY_N_TURNS = 4;   // extract at least this often even if nothing sounded personal
@@ -111,7 +112,7 @@ function remove(id) {
   facts.splice(i, 1); save(); return true;
 }
 
-function clear() { const now = Date.now(); for (const f of facts) removed[f.id] = now; facts = []; save(); }
+function clear() { bond.forgetMoments(); const now = Date.now(); for (const f of facts) removed[f.id] = now; facts = []; save(); }
 
 // Facts that match a free-text query ("udang", "alergi udang") — best matches first.
 function find(query) {
@@ -167,8 +168,10 @@ async function extract() {
         'Ignore small talk, questions, commands to the PC, one-off moods, and anything about the pet itself.',
         'Write each fact as one short third-person sentence in English, e.g. "User is allergic to shrimp."',
         'If a known fact changed, update it by id. If the user contradicts or asks to forget a known fact, forget its id.',
+        'Separately, "moments" is what the two of them share: a joke that started between them, a nickname, something fun they did together, a win they celebrated.',
+        'One short English sentence, at most one, only if both would smile at it weeks from now. Nothing sad, private, or about health, money or other people. Almost always empty.',
         `Categories: ${CATEGORIES.join(', ')}. Today is ${new Date().toDateString()}.`,
-        'Reply with JSON only: {"add":[{"text":"...","category":"..."}],"update":[{"id":"...","text":"..."}],"forget":["id"]}.',
+        'Reply with JSON only: {"add":[{"text":"...","category":"..."}],"update":[{"id":"...","text":"..."}],"forget":["id"],"moments":[{"text":"...","kind":"joke|moment"}]}.',
         'Use empty arrays when nothing changes (that is the usual case).',
       ].join(' ') },
       { role: 'user', content: `Known facts:\n${known}\n\nRecent conversation:\n${convo}` },
@@ -191,6 +194,7 @@ function applyChanges(j) {
     if (f && u.text) { f.text = String(u.text).trim().slice(0, 200); f.updated = Date.now(); n++; }
   }
   for (const a of Array.isArray(j.add) ? j.add : []) if (a?.text && add(a.text, a.category, 'auto')) n++;
+  if (enabled() && bond.learn(j.moments)) console.log('[bond] something new between them');
   if (n) { save(); console.log('[memory]', n, 'change(s),', facts.length, 'facts'); }
   return n;
 }

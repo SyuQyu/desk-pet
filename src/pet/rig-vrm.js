@@ -18,7 +18,7 @@ import { cfg } from './config.js';
 import { lerp } from './util.js';
 import { body, lookTarget, PX, LEDGE_PX } from './stage.js';
 import { rotateWorld } from './bones.js';
-import { VRMSpringBoneCollider, VRMSpringBoneColliderShapeSphere } from '@pixiv/three-vrm';
+import { VRMSpringBoneCollider, VRMSpringBoneColliderShapeSphere, VRMSpringBoneColliderShapeCapsule } from '@pixiv/three-vrm';
 import { Inertia, Spring, plantLeg, reach } from './motion.js';
 import { POSES } from './poses.js';
 
@@ -236,6 +236,12 @@ export function makeVrmRig(vrm, clips = []) {
       const up = Math.abs(o.x); o.set(0, up, 0);
       const jaw = new VRMSpringBoneCollider(new VRMSpringBoneColliderShapeSphere({ offset: new THREE.Vector3(0, up * 0.28, up * 0.42 * flip), radius: up * 0.76 }));
       headNode.add(jaw); g.colliders.push(jaw);
+      // Her body's own guards stop at the skin, and her shirt hangs well in front of it: three bars across, as far out as the cloth.
+      for (const [bone, y] of [['upperChest', -0.035], ['chest', -0.03], ['spine', -0.01]]) {
+        const n = h.getRawBoneNode(bone); if (!n) continue;
+        const bar = new VRMSpringBoneCollider(new VRMSpringBoneColliderShapeCapsule({ offset: new THREE.Vector3(0.07, y, 0.044 * flip), tail: new THREE.Vector3(-0.07, y, 0.044 * flip), radius: y === -0.035 ? 0.088 : 0.078 }));
+        n.add(bar); g.colliders.push(bar);
+      }
     }
   }
   // Lying down her hair falls onto the bed: its springs are tuned for standing and would hold it out in the air.
@@ -312,6 +318,7 @@ export function makeVrmRig(vrm, clips = []) {
     mixer.stopAllAction();
     home.feet.forEach((f, i) => { f.x *= STAND.feet; f.y = (home.feet[0].y + home.feet[1].y) / 2; if (i) home.feet[0].y = f.y; });
   }
+  let sway = 0, swayK = 0; // the music's part of it (below)
   let weightTo = 0.6, weightAt = 0, life = Math.random() * 100;
   function standAlive(k, dt) {
     life += dt;
@@ -319,7 +326,7 @@ export function makeVrmRig(vrm, clips = []) {
       weightTo = -Math.sign(weightTo || 1) * (0.45 + Math.random() * 0.55);
       weightAt = life + STAND.every[0] + Math.random() * (STAND.every[1] - STAND.every[0]);
     }
-    const w = weight.to(weightTo, 0.42, dt) * k; // + over her left leg
+    const w = lerp(weight.to(weightTo, 0.42, dt), sway, swayK) * k; // + over her left leg
     if (k < 0.01 || !home) return;
     const st = STAND, slow = Math.sin(life * 0.63) * 0.6 + Math.sin(life * 0.37 + 1) * 0.4;
     vrm.scene.updateMatrixWorld(true);
@@ -386,10 +393,15 @@ export function makeVrmRig(vrm, clips = []) {
     // Typing: fingers forward and a little down. Holding: across the back of the phone, thumbs up (in the phone's own space).
     const down = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.22);
     PALMS.type = { left: down.clone().multiply(X([0, 0, 1], [0, 1, 0], [-1, 0, 0])), right: down.clone().multiply(X([0, 0, -1], [0, 1, 0], [1, 0, 0])) };
+    PALMS.cup = { left: palm('left', [-0.42, 0.12, 0.9], [1, 0, 0.42]), right: palm('right', [0.42, 0.12, 0.9], [-1, 0, 0.42]) }; // round a mug, thumbs up
+    PALMS.pick = { right: palm('right', [0.25, -0.75, 0.6], [-0.25, 0.6, 0.75]) }; PALMS.bite = { right: palm('right', [0.38, 0.8, -0.42], [-0.3, 0.45, 0.85]) };
+    PALMS.fret = { left: palm('left', [-0.25, 0.9, -0.12], [0.1, 0.1, 1]) }; PALMS.strum = { right: palm('right', [0.8, -0.55, -0.05], [0, 0.1, 1]) };
     PALMS.hold = { left: palm('left', [-0.8, 0.4, 0.36], [0.35, 0, 1]), right: palm('right', [0.8, 0.4, 0.36], [-0.35, 0, 1]) };
   }
   // Fingers for each: how far they curl (near, middle, end joint), and the thumb: [toward the palm, toward the fingers].
-  const GRIPS = { type: { curl: [0.22, 0.32, 0.2], thumb: [0.15, 0.1], end: 0.1 }, hold: { curl: [0.12, 0.42, 0.3], thumb: [0.42, 0.55], end: 0.3 } };
+  const GRIPS = { type: { curl: [0.22, 0.32, 0.2], thumb: [0.15, 0.1], end: 0.1 }, hold: { curl: [0.12, 0.42, 0.3], thumb: [0.42, 0.55], end: 0.3 },
+    cup: { curl: [0.35, 0.6, 0.35], thumb: [0.3, 0.35], end: 0.3 }, pick: { curl: [0.45, 0.6, 0.3], thumb: [0.6, 0.6], end: 0.35 }, bite: { curl: [0.45, 0.6, 0.3], thumb: [0.6, 0.6], end: 0.35 },
+    fret: { curl: [0.5, 0.95, 0.6], thumb: [0.2, 0.2], end: 0.2 }, strum: { curl: [0.4, 0.6, 0.4], thumb: [0.35, 0.5], end: 0.2 } };
   const FINGERS = [];
   for (const side of ['left', 'right']) {
     for (const f of ['Index', 'Middle', 'Ring', 'Little']) ['Proximal', 'Intermediate', 'Distal'].forEach((j, i) => { const b = B(side + f + j); if (b) FINGERS.push({ b, side, joint: i, clip: new THREE.Quaternion() }); });
@@ -398,9 +410,10 @@ export function makeVrmRig(vrm, clips = []) {
   let gripping = false; const thumbAxis = new THREE.Vector3(), gripQ = new THREE.Quaternion(), tiltQ = new THREE.Quaternion(), SIDEWAYS = new THREE.Vector3(1, 0, 0);
   /** The clip gets her fingers back before it moves them again. */
   function letGo() { if (gripping) for (const f of FINGERS) f.b.quaternion.copy(f.clip); gripping = false; }
-  function grip(kind, k) {
-    const G = GRIPS[kind]; gripping = true;
+  function grip(kinds, k) {
+    gripping = true;
     for (const f of FINGERS) {
+      const kind = kinds[f.side], G = GRIPS[kind];
       f.clip.copy(f.b.quaternion);
       const d = f.side === 'left' ? 1 : -1;
       if (!f.thumb) gripQ.copy(euler(0, 0, -d * G.curl[f.joint]));
@@ -415,31 +428,48 @@ export function makeVrmRig(vrm, clips = []) {
     }
   }
   const handAt = new THREE.Vector3(), bendTo = new THREE.Vector3(), palmQ = new THREE.Quaternion(), bodyQ = new THREE.Quaternion();
+  let holdT = 0, handsBusy = false; const mouthAt = new THREE.Vector3(), turnQ = new THREE.Quaternion(), pairQ = new THREE.Quaternion(), FORWARD = new THREE.Vector3(0, 0, 1);
   function useHands(s, dt) {
     const want = isPose(current) ? POSES[current].hands : null;
-    if (want) hands = want;
+    if (want && want !== hands) { hands = want; holdT = 0; }
     const k = handsK.to(want ? 1 : 0, 0.13, dt);
-    if (!hands || k < 0.002) return;
+    if (!hands || k < 0.002) { hands = null; s.held = null; handsBusy = false; return; }
     tapT += dt;
     burst = lerp(burst, Math.sin(tapT * 0.9) + Math.sin(tapT * 0.37 + 1) * 0.8 > -0.35 ? 1 : 0, Math.min(1, dt * 6));
     vrm.scene.updateMatrixWorld(true);
     body.getWorldQuaternion(bodyQ);
+    // Where the thing is now: fixed, or on its way to her mouth. s.held tells the prop.
+    if (want) holdT += dt;
+    let H = hands;
+    if (hands.path) {
+      body.worldToLocal(bones.head.localToWorld(mouthAt.set(0, 0.018, 0.088 * flip)));
+      H = hands.path(holdT, [mouthAt.x, mouthAt.y - (s.seatLift || 0), mouthAt.z]);
+    }
+    handsBusy = !!H.busy; s.held = H.at ? H : null;
+    const palms = { left: hands.palm, right: hands.palm };
     ARMS.forEach((a, i) => {
-      const side = i ? 'right' : 'left', [x, y, z] = hands[side], tap = Math.max(0, Math.sin(tapT * (i ? 15.3 : 13.1) + i * 2)) * hands.tap * burst;
+      const side = i ? 'right' : 'left', [x, y, z] = H[side], P = typeof H.palm === 'object' ? H.palm[side] : H.palm || hands.palm, loose = H.free?.[side],
+        [pa, pb, pk] = Array.isArray(P) ? P : [P, P, 0], at = !loose && H.at;
+      palms[side] = pk > 0.5 ? pb : pa;
+      const tap = Math.max(0, Math.sin(tapT * (i ? 15.3 : 13.1) + i * 2)) * hands.tap * burst;
+      if (at) tiltQ.setFromAxisAngle(SIDEWAYS, H.tilt || 0).multiply(turnQ.setFromAxisAngle(FORWARD, H.turn || 0));
       handAt.set(x, y, z);
-      if (hands.at) { handAt.applyQuaternion(tiltQ.setFromAxisAngle(SIDEWAYS, hands.tilt)); handAt.x += hands.at[0]; handAt.y += hands.at[1]; handAt.z += hands.at[2]; } // she holds it: still
-      else { handAt.x += Math.sin(tapT * (1.1 + i * 0.3) + i) * 0.006 * burst; handAt.y += tap; }
+      if (at) { handAt.applyQuaternion(tiltQ); handAt.x += at[0]; handAt.y += at[1]; handAt.z += at[2]; } // she holds it: still
+      else if (!loose) { handAt.x += Math.sin(tapT * (1.1 + i * 0.3) + i) * 0.006 * burst; handAt.y += tap; }
       handAt.y += s.seatLift || 0; body.localToWorld(handAt);
       bendTo.set(i ? -0.55 : 0.55, -1, -0.35).normalize().applyQuaternion(bodyQ);
-      palmQ.copy(bodyQ); if (hands.at) palmQ.multiply(tiltQ); palmQ.multiply(PALMS[hands.palm][side]); if (flip < 0) palmQ.multiply(turned);
+      palmQ.copy(bodyQ); if (at) palmQ.multiply(tiltQ);
+      palmQ.multiply(pk ? pairQ.copy(PALMS[pa][side]).slerp(PALMS[pb][side], pk) : PALMS[pa][side]); if (flip < 0) palmQ.multiply(turned);
       reach(a, handAt, bendTo, palmQ, Math.min(1, k));
     });
-    grip(hands.palm, Math.min(1, k));
+    grip(palms, Math.min(1, k));
   }
-  const CALM = new Set(['idle', 'sleep', 'perch', 'sit', 'lie', 'laptop', 'phone', 'desk']);
+  const CALM = new Set(['idle', 'sleep', 'perch', 'sit', 'lie', 'laptop', 'phone', 'desk', 'read', 'coffee', 'snack', 'guitar']);
+  // Music: her weight goes from leg to leg on the beat and she nods along (S.groove = beats per second).
+  const grooveK = new Spring(); let beat = 0;
   return {
     // Calm poses look fine at a lower frame rate; anything else, or easing from one into another, needs the full one.
-    moving: () => (!mixer ? false : !CALM.has(current) || walkK > 0 || inertia?.busy || feetK.busy(isPose(current) && POSES[current].feet ? 1 : 0) || handsK.busy(isPose(current) && POSES[current].hands ? 1 : 0)),
+    moving: () => (!mixer ? false : !CALM.has(current) || walkK > 0 || handsBusy || grooveK.x > 0.05 || inertia?.busy || feetK.busy(isPose(current) && POSES[current].feet ? 1 : 0) || handsK.busy(isPose(current) && POSES[current].hands ? 1 : 0)),
     hasClip: (m) => !!actions[m],
     /** Has the hand-made poses (sitting, lying in bed)? */
     hasPoses: !!(mixer && hips && actions.idle),
@@ -493,7 +523,9 @@ export function makeVrmRig(vrm, clips = []) {
           if (current === 'perch') hips.position.y = hipY(0.1);
           if (isPose(current)) strike(current, s);
           if (walkK > 0) stylizeWalk(Math.min(1, walkK / (gait?.stride || 1)));
-          standAlive(standK.to((current === 'idle' || current === 'walk') && !s.perched && !s.activity ? 1 : 0, 0.2, dt) * (current === 'idle' || current === 'walk' ? 1 - Math.min(1, walkK / (gait?.stride || 1)) : 0), dt);
+          if (s.groove) beat += dt * s.groove;
+          swayK = grooveK.to(s.groove ? 1 : 0, 0.35, dt); sway = Math.sin(beat * Math.PI) * 1.15;
+          standAlive(standK.to((current === 'idle' || current === 'walk') && !s.perched && (!s.activity || s.groove) ? 1 : 0, 0.2, dt) * (current === 'idle' || current === 'walk' ? 1 - Math.min(1, walkK / (gait?.stride || 1)) : 0), dt);
         }
         for (const [bone, r] of Object.entries(CLIP_FIX[current] || {})) B(bone)?.quaternion.premultiply(euler(...r));
         inertia?.apply(dt);
@@ -511,6 +543,11 @@ export function makeVrmRig(vrm, clips = []) {
         bones.neck?.quaternion.multiply(euler(br * 0.8, 0, 0));
         for (const [n, d] of [['leftShoulder', 1], ['rightShoulder', -1]]) B(n)?.quaternion.multiply(euler(0, 0, br * 0.7 * d));
 
+        if (swayK > 0.01) {
+          const nod = Math.pow(Math.abs(Math.cos(beat * Math.PI)), 3) * swayK;
+          bones.neck?.quaternion.multiply(euler(nod * 0.09, 0, sway * 0.03 * swayK)); bones.head?.quaternion.multiply(euler(nod * 0.13, sway * 0.05 * swayK, sway * 0.06 * swayK));
+          for (const [n, d] of [['leftShoulder', 1], ['rightShoulder', -1]]) B(n)?.quaternion.multiply(euler(0, 0, d * nod * 0.06));
+        }
         // Turning round she looks where she is going first, and her body follows.
         const ld = lead.to(s.headLead || 0, 0.07, dt);
         if (Math.abs(ld) > 0.001) { bones.neck?.quaternion.multiply(euler(0, ld * 0.4, 0)); bones.head?.quaternion.multiply(euler(0, ld * 0.6, 0)); }

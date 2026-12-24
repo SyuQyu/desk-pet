@@ -133,7 +133,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (S.dragging) { letGo(); return; }
   if (Math.hypot(e.screenX - downAt.x, e.screenY - downAt.y) >= 4) return;
   const t = now();
-  if (t - lastClick < 0.35) openChat(); else poke();
+  if (t - lastClick < 0.35 && !cfg.friend) openChat(); else poke();
   lastClick = t;
 });
 

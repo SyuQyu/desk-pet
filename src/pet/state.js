@@ -27,6 +27,11 @@ export const S = {
   speak: cfg.speak !== false,
   listening: false,
   meeting: false,        // a meeting is being recorded (meeting.js)
+  quiet: false,          // the user is in a call: she makes no sound and starts nothing lively (behavior.js)
+  around: {},            // what the user is doing: { work, music } (main/around.js)
+  friend: 0,             // the other character stands on her left (-1) or right (1), 0: isn't here (duo.js)
+  duo: false,            // the two of them are talking: she stays put
+  groove: 0,             // beats per second she sways to, 0: no music
   blink: 0,
   lookYaw: 0, lookPitch: 0, headYaw: 0, headPitch: 0, headRoll: 0,
   facing: 0,             // -1 left, 1 right, 0 camera

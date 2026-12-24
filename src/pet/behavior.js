@@ -12,7 +12,9 @@ import { speak } from './speech.js';
 import { hopInPlace } from './loop.js';
 import { cursor, dragging } from './pointer.js';
 import { QUIET } from './listen.js';
-import { tickActivity, autoActivity, sleepInBed } from './activities.js';
+import { fits } from './fits.js';
+import { tickActivity, autoActivity, sleepInBed, nightClothes, endActivity } from './activities.js';
+import { tickDuo, friendHere } from './duo.js';
 
 let nextDecision = now() + 3, walkPending = false;
 /** -1 walking left, 1 walking right. */
@@ -57,9 +59,12 @@ export function think(t) {
     return;
   }
   // Focus mode: stay put and quiet. Reading counts as working, so no dozing off either.
+  if (cfg.friend) { friendThink(t); return; }
+  tickDuo(t);
   if (S.hanging) return; // holding on to a window's edge (pointer.js decides when she lets go)
   // Watching TV, on the bed, peeking (activities.js): that runs things until it ends.
   if (tickActivity(t)) {
+    if (t > aroundAt) checkAround(t);
     if (S.emotion !== 'neutral' && t > S.emotionUntil && !S.busy) S.emotion = 'neutral';
     if (S.modeUntil && t > S.modeUntil) setMode('idle');
     return;
@@ -82,7 +87,8 @@ export function think(t) {
     if (cursor.idle < 2) {
       setMode('wave', 2); setEmotion('shy', 4); hideBubble();
       const id = (cfg.languages || [])[1] === 'id' && Math.random() < 0.5;
-      if (!QUIET) say(id ? 'Oh, kamu balik! B-bukan berarti aku kangen ya.' : 'Oh, you\'re back! N-not that I missed you.');
+      const near = (S.around.bond || 0) >= 2;
+      if (!QUIET) say(id ? (near ? 'Kamu balik! Aku nungguin dari tadi. ...Eh, lupain.' : 'Oh, kamu balik! B-bukan berarti aku kangen ya.') : near ? 'You\'re back! I was waiting. ...F-forget I said that.' : 'Oh, you\'re back! N-not that I missed you.');
     }
     return;
   }
@@ -92,9 +98,11 @@ export function think(t) {
   if (view.covered) return; // a game or video is fullscreen: stand still, don't wander over it
 
   if (t > videoCheckAt) checkVideo(t);
+  if (t > aroundAt) checkAround(t);
+  if (S.duo) return; // the two of them are talking
   if (S.mode === 'idle' && t > nextDecision && !roamBusy && !isFidget(S.oneShot)) {
     if (cfg.selftestAct) { nextDecision = t + 999; return; } // PET_SELFTEST_ACT: only what the test asks for
-    if (t > nextMischief && cursor.idle < 90) { mischief(t); nextDecision = t + 6; return; }
+    if (t > nextMischief && cursor.idle < 90 && !S.quiet) { mischief(t); nextDecision = t + 6; return; }
     if (perch) {
       if (t > perch.until) roamDown(); else checkPerch();
       nextDecision = t + 5 + Math.random() * 8;
@@ -122,10 +130,15 @@ const CHOICES = [
   ['laptop', 6, 300, () => cursor.idle < 90],
   ['phone', 7, 260, () => cursor.idle < 90],
   ['pc', 6, 320, () => cursor.idle < 90],
+  ['read', 6, 320, () => cursor.idle < 90],
+  ['coffee', 6, 300, () => cursor.idle < 90],
+  ['snack', 5, 340, () => cursor.idle < 90],
+  ['guitar', 4, 420, () => cursor.idle < 90],
+  ['music', 0, 260, () => cursor.idle < 90], // only while a song is on (fits)
   ['peek', 7, 100, () => cfg.roam !== false && cursor.idle < 90],
   ['glitch', 4, 70],
 ];
-const lastDone = { laptop: now() - 240, phone: now() - 180, pc: now() - 200, tv: now() - 140, bed: now() - 200, peek: now() - 60, climb: now() - 30 }; // not all in the first minute
+const lastDone = { read: now() - 230, coffee: now() - 200, snack: now() - 250, guitar: now() - 300, laptop: now() - 240, phone: now() - 180, pc: now() - 200, tv: now() - 140, bed: now() - 200, peek: now() - 60, climb: now() - 30 }; // not all in the first minute
 // Is a video open? Checked every 15 s while she's free (one call to the window helper that's already running).
 // While one is, watching it is by far the likeliest pick, and she rejoins soon after a break.
 let video = null, videoCheckAt = 0;
@@ -137,9 +150,21 @@ async function checkVideo(t) {
   video = v;
   if (isNew && !S.activity) nextDecision = Math.min(nextDecision, now() + 3 + Math.random() * 12); // she notices it
 }
+// What the user is up to (main/around.js), every 40 s: she joins in, or keeps quiet while they're in a call.
+let aroundAt = now() + 8;
+async function checkAround(t) {
+  aroundAt = t + 40;
+  if (cfg.followUser === false) return;
+  const was = S.around, a = await window.pet.around().catch(() => ({})) || {};
+  S.around = a; S.quiet = a.work === 'meet';
+  if (S.quiet && ['music', 'guitar', 'pc'].includes(S.activity)) endActivity('stop');
+  if (S.activity === 'music' && !S.asked && !a.music) endActivity('done'); // the song stopped
+  if (!S.activity && ((a.music && !was.music) || (a.work && a.work !== was.work))) nextDecision = Math.min(nextDecision, now() + 4 + Math.random() * 14); // noticed
+  nightClothes();
+}
 const VIDEO_TV = ['tv', 80, 40];
 function decide(t) {
-  const table = video ? CHOICES.map((c) => (c[0] === 'tv' ? VIDEO_TV : c)) : CHOICES;
+  const table = CHOICES.map((c) => (video && !S.quiet && c[0] === 'tv' ? VIDEO_TV : c)).flatMap(([n, wt, cd, can]) => { const f = fits(n, wt, cd, S.around, undefined, friendHere()); return f ? [[n, ...f, can]] : []; });
   const ok = table.filter(([n, , cd, can]) => t - (lastDone[n] ?? -1e9) >= cd && (!can || can(t)));
   let r = Math.random() * ok.reduce((a, c) => a + c[1], 0), pickd = 'stand';
   for (const [n, wt] of ok) { if ((r -= wt) < 0) { pickd = n; break; } }
@@ -256,6 +281,19 @@ async function mischief(t) {
   if (S.speak) speak(line).catch(() => {}); else say(line);
 }
 
+// ---------- the other character's page (duo.js) ----------
+let goal = null, nextFidget = now() + 12;
+/** Walks until the window's left edge is at screen x. */
+export function goTo(x) { if (Math.abs(x - screenX) < 14) return; goal = x; walkDir = Math.sign(x - screenX); if (S.mode !== 'walk') { walkCarry = 0; setMode('walk', 30); } }
+function friendThink(t) {
+  if (S.emotion !== 'neutral' && t > S.emotionUntil) S.emotion = 'neutral';
+  if (goal !== null && S.mode === 'walk' && (goal - screenX) * walkDir < 16) { goal = null; setMode('idle'); }
+  if (S.modeUntil && t > S.modeUntil) { goal = null; setMode('idle'); }
+  if (tickActivity(t) || S.dragging || S.mode !== 'idle' || t < nextFidget) return;
+  nextFidget = t + 14 + Math.random() * 20;
+  if (S.actFacing === null && !S.oneShot) playOnce(pick(IDLE_FIDGETS));
+}
+
 // ---------- walking ----------
 /** Walks in from past the side of the screen (dir 1: rightward from the left edge), back into view. */
 export function walkIn(dir) {
@@ -273,7 +311,7 @@ let walkCarry = 0;
 export async function walkStep(dx0) {
   if (!dx0) { walkCarry = 0; return; }
   walkCarry += dx0;
-  if (S.mode === 'walk' && S.walkV * walkDir > 0) {
+  if (S.mode === 'walk' && S.walkV * walkDir > 0 && !cfg.friend) {
     const left = screen.availLeft - innerWidth * 0.25, right = screen.availLeft + screen.availWidth - innerWidth * 0.75;
     if (walkDir > 0 ? screenX > right - BRAKE : screenX < left + BRAKE) walkDir = -walkDir;
   }

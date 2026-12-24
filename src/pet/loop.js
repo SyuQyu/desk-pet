@@ -152,7 +152,7 @@ function tick() {
     : S.talking ? Math.abs(Math.sin(t * 16)) * 0.7 : lerp(S.mouthOpen, 0, Math.min(1, dt * 12));
   S.speaking = voiceActive() || S.talking;
   rig.pose(S, t, dt);
-  updateProps(dt, rig, root);
+  updateProps(dt, rig, root, S);
   if (rig.headTop?.(crown)) { crown.project(camera); placeBubble(((crown.x + 1) / 2) * innerWidth, ((crown.y + 1) / 2) * innerHeight, dt); }
   renderer.render(scene, camera);
   drawGlitch();

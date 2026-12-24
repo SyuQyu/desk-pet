@@ -1,0 +1,28 @@
+// What the two of them say to each other. h: Hana, r: Ren. Each turn: [who, feeling, English, Indonesian].
+// Written out, so a visit costs nothing. when: 'any', or what the pet is doing.
+export const TALKS = [
+  { when: 'arrive', turns: [['r', 'neutral', 'You called?', 'Manggil?'], ['h', 'shy', 'W-who called you? The user did!', 'S-siapa yang manggil? Tuh, dia yang manggil!'], ['r', 'happy', 'Sure. I\'ll stay a bit.', 'Iya deh. Aku di sini bentar.']] },
+  { when: 'arrive', turns: [['r', 'happy', 'Nice taskbar. Very flat.', 'Taskbar-nya bagus. Rata.'], ['h', 'annoyed', 'Don\'t touch anything!', 'Jangan pegang apa-apa!'], ['r', 'neutral', 'I touched the clock.', 'Jamnya udah kepegang.']] },
+  { when: 'arrive', turns: [['h', 'surprised', 'Ren?! You could have knocked!', 'Ren?! Ketok dulu kek!'], ['r', 'thinking', 'On what? There\'s no door.', 'Ketok apa? Nggak ada pintunya.']] },
+  { when: 'leave', turns: [['r', 'neutral', 'I\'m heading home. Don\'t miss me.', 'Aku pulang ya. Jangan kangen.'], ['h', 'annoyed', 'As if! ...Come back sometime.', 'Dih, siapa juga! ...Main lagi ya.']] },
+  { when: 'leave', turns: [['h', 'happy', 'Bye! Take your cables with you!', 'Dadah! Kabelnya dibawa pulang!'], ['r', 'happy', 'Those are yours.', 'Itu kabel punyamu.']] },
+  { when: 'any', turns: [['h', 'annoyed', 'Stop standing in my spot.', 'Jangan berdiri di tempatku.'], ['r', 'neutral', 'The whole bar is your spot?', 'Satu taskbar ini tempatmu semua?'], ['h', 'happy', 'Yes. Finally you get it.', 'Iya. Akhirnya ngerti juga.']] },
+  { when: 'any', turns: [['r', 'thinking', 'How many tabs do they have open?', 'Dia buka berapa tab sih?'], ['h', 'annoyed', 'I stopped counting at sixty.', 'Aku berhenti ngitung di enam puluh.'], ['r', 'surprised', 'And the PC still runs?', 'PC-nya masih idup?'], ['h', 'happy', 'Barely. Like me on Mondays.', 'Nyaris. Kayak aku tiap Senin.']] },
+  { when: 'any', turns: [['h', 'happy', 'Rock, paper, scissors. Loser cleans the desktop.', 'Suit yuk. Yang kalah beresin desktop.'], ['r', 'neutral', 'Rock.', 'Batu.'], ['h', 'surprised', 'Paper! I win! ...Wait, you let me win.', 'Kertas! Aku menang! ...Eh, kamu sengaja ngalah ya.'], ['r', 'shy', 'No idea what you mean.', 'Nggak tau maksudmu apa.']] },
+  { when: 'any', turns: [['r', 'neutral', 'You\'re shorter than I remember.', 'Kok kamu lebih pendek dari yang aku inget.'], ['h', 'annoyed', 'I\'m the same height as yesterday!', 'Tinggiku sama kayak kemarin!'], ['r', 'happy', 'That\'s what I said.', 'Nah, itu maksudku.']] },
+  { when: 'any', turns: [['h', 'shy', 'Do you think they like me better?', 'Menurutmu dia lebih suka aku nggak?'], ['r', 'thinking', 'They gave you the good spot.', 'Kamu dikasih tempat yang enak.'], ['h', 'happy', 'Hehe. True.', 'Hehe. Bener juga.']] },
+  { when: 'any', turns: [['r', 'neutral', 'What do you do here all day?', 'Kamu ngapain aja di sini seharian?'], ['h', 'happy', 'Reminders, messages, looking cute.', 'Ngingetin, baca pesan, jadi imut.'], ['r', 'neutral', 'Two out of three.', 'Dua dari tiga lah.'], ['h', 'annoyed', 'WHICH two?!', 'Yang dua itu YANG MANA?!']] },
+  { when: 'any', turns: [['h', 'thinking', 'If we get closed, where do we go?', 'Kalau kita di-close, kita ke mana ya?'], ['r', 'thinking', 'System tray, I think.', 'Ke system tray kayaknya.'], ['h', 'sad', 'It\'s so cramped in there.', 'Sempit banget di situ.']] },
+  { when: 'any', turns: [['r', 'happy', 'I told a joke to the recycle bin.', 'Tadi aku ngelawak ke recycle bin.'], ['h', 'neutral', 'And?', 'Terus?'], ['r', 'neutral', 'It was trash.', 'Garing. Langsung masuk situ.'], ['h', 'annoyed', 'Go home, Ren.', 'Pulang sana, Ren.']] },
+  { when: 'any', turns: [['h', 'happy', 'Psst, they\'re working hard today.', 'Psst, dia rajin hari ini.'], ['r', 'neutral', 'Tell them, then.', 'Ya bilang ke orangnya.'], ['h', 'shy', 'N-no way! ...You tell them.', 'N-nggak mau! ...Kamu aja.']] },
+  { when: 'tv', turns: [['h', 'surprised', 'Don\'t go in there! ...They went in.', 'Jangan masuk situ! ...Yah, masuk.'], ['r', 'neutral', 'They always go in.', 'Selalu masuk.']] },
+  { when: 'tv', turns: [['r', 'thinking', 'I know who did it.', 'Aku tau pelakunya.'], ['h', 'annoyed', 'Say one word and I unplug you.', 'Ngomong satu kata aja, aku cabut kabelmu.']] },
+  { when: 'tv', turns: [['h', 'happy', 'Scoot over, I can\'t see.', 'Geser dong, nggak keliatan.'], ['r', 'neutral', 'You\'re in front.', 'Kan kamu yang di depan.']] },
+  { when: 'coffee', turns: [['r', 'neutral', 'Mine is black.', 'Punyaku item, tanpa gula.'], ['h', 'happy', 'Mine is mostly sugar.', 'Punyaku gula, dikasih kopi dikit.'], ['r', 'surprised', 'That\'s a dessert.', 'Itu mah kue.']] },
+  { when: 'laptop', turns: [['r', 'thinking', 'It works on my machine.', 'Di laptopku jalan kok.'], ['h', 'annoyed', 'Then we ship your machine.', 'Ya udah, laptopmu yang kita kirim.']] },
+  { when: 'pc', turns: [['h', 'annoyed', 'You took my loot!', 'Itu loot-ku kamu ambil!'], ['r', 'happy', 'It was on the floor.', 'Tadi di lantai kok.']] },
+  { when: 'guitar', turns: [['r', 'neutral', 'Play the one you know.', 'Mainin yang kamu bisa.'], ['h', 'shy', 'I know THREE, thank you.', 'Aku bisa TIGA lagu, makasih.']] },
+  { when: 'music', turns: [['h', 'happy', 'Move a little, statue!', 'Goyang dikit dong, patung!'], ['r', 'shy', 'This is me moving.', 'Ini udah goyang.']] },
+  { when: 'late', turns: [['r', 'thinking', 'Do they ever sleep?', 'Dia nggak tidur apa?'], ['h', 'sad', 'I\'ve been hinting for an hour.', 'Udah aku kodein dari tadi.'], ['r', 'neutral', 'Hey. You. Bed.', 'Heh, kamu. Tidur.']] },
+];
+export const POKED = { en: ['Hey! I\'m your pet, not him!', 'W-why are you poking the guest?'], id: ['Heh! Peliharaanmu kan aku, bukan dia!', 'K-kenapa malah colek tamunya?'] };

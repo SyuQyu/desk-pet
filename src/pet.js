@@ -14,6 +14,7 @@
 //   listen.js   mic button + wake word    notices.js   lines main.js asks her to say
 //   meeting.js  recording a meeting for the minutes
 //   presence.js what she's doing, for her Discord status
+//   duo.js      the other character is over: what the two do and say (duo-lines.js)
 //   selftest.js PET_SELFTEST_CHAT       room.js     her room, only for taking pictures (room-sets.js: what she does there)
 import { cfg } from './pet/config.js';
 import { watchResize } from './pet/stage.js';
@@ -23,8 +24,9 @@ import './pet/notices.js';
 import './pet/meeting.js';
 import './pet/presence.js';
 import './pet/selftest.js';
+import './pet/duo.js';
 
 startLoop();
-startWake();
+if (!cfg.friend) startWake();
 watchResize();
 if (cfg.selftestRoom) await import('./pet/room.js');

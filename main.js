@@ -36,6 +36,8 @@ const { seedFromInstall, fetchMissingModels } = require('./main/models');
 const { createWindow, openSettings, openChat, foregroundShared, stopTimers } = require('./main/windows');
 require('./main/roaming');
 require('./main/activities');
+require('./main/around');
+const friend = require('./main/friend');
 const { actionCtx, clipMenu, startBriefing, startHabits } = require('./main/chat');
 require('./main/voice-ipc');
 const { waCfg, waStart, waIncoming, googleReminders, focusMusicOffer, discordCfg, discordStart } = require('./main/connectors');
@@ -91,7 +93,7 @@ app.whenReady().then(() => {
   meeting.allowSound();
   if (!process.env.PET_SELFTEST) meeting.resume(); // a recording that was cut off by closing the app
   try { seedFromInstall(); } catch (e) { console.error('[models] copy from install folder failed', e.message); }
-  createWindow(); createTray();
+  createWindow(); createTray(); friend.start();
   presence.start();
   const { win } = ui;
   win.webContents.once('did-finish-load', () => setTimeout(startBriefing, 6000));

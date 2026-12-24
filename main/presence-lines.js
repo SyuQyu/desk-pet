@@ -36,6 +36,31 @@ const LINES = {
     ['watch', 'show number {shows} today', 'it\'s called research'],
     ['watch', 'TV with virtual popcorn', 'zero calories, zero taste'],
   ],
+  read: [
+    ['play', 'one more chapter', 'it is never one more chapter'],
+    ['watch', 'a book. with pages.', 'no battery needed, wow'],
+    ['compete', 'a very long book', 'the book is winning'],
+  ],
+  coffee: [
+    ['play', 'a coffee break', 'blew on it for ten minutes'],
+    ['compete', 'a very hot mug', 'round two after it cools'],
+    ['watch', 'steam rise from my mug', 'peak entertainment'],
+  ],
+  snack: [
+    ['play', 'popcorn speedrun', 'any percent, no crumbs'],
+    ['compete', 'a bucket of popcorn', 'it had no chance'],
+    ['watch', 'my snacks disappear', 'suspect: me'],
+  ],
+  guitar: [
+    ['play', 'a very small guitar', 'I know three chords'],
+    ['listen', 'myself practicing', 'be nice'],
+    ['compete', 'the F chord', 'I hate the F chord'],
+  ],
+  music: [
+    ['listen', 'whatever they put on', 'okay, it slaps'],
+    ['listen', 'music with my headphones on', 'can\'t hear you, swaying'],
+    ['play', 'human metronome', 'slightly off beat'],
+  ],
   laptop: [
     ['play', 'very serious laptop work', 'it\'s one spreadsheet of snacks'],
     ['watch', 'forty open tabs', 'I need every single one'],

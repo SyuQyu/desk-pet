@@ -227,16 +227,74 @@ pc.add(box(0.27, 0.014, 0.095, C.cream, 0.0, DESK_Y + 0.02, 0.1), box(0.25, 0.00
   pc.add(mon);
 }
 laptop.position.set(0, POUF_TOP + 0.185, 0.03); phone.position.set(PHONE.at[0], POUF_TOP + PHONE.at[1], PHONE.at[2]); phone.rotation.x = PHONE.tilt;
+// ---------- a book, coffee, popcorn, a small guitar ----------
+const read = new THREE.Group(); let page = null;
+for (const side of [-1, 1]) {
+  const half = new THREE.Group(); half.rotation.y = side * 0.2;
+  half.add(box(0.118, 0.17, 0.006, C.teal, side * 0.059, 0, 0.007), box(0.11, 0.16, 0.012, C.paper, side * 0.056, 0, -0.003));
+  read.add(half);
+}
+read.add(box(0.014, 0.17, 0.008, C.teal, 0, 0, 0.009), box(0.062, 0.03, 0.003, C.cream, 0.062, 0.03, 0.026), box(0.04, 0.008, 0.003, C.blossom, 0.062, -0.012, 0.025));
+page = new THREE.Group(); page.add(box(0.108, 0.156, 0.0015, C.cream, 0.054, 0, 0)); page.position.z = -0.011; read.add(page);
+const coffee = new THREE.Group();
+coffee.add(cyl(0.04, 0.088, C.blossom, 0, 0, 0, 28), cyl(0.035, 0.004, '#5b3a34', 0, 0.0435, 0));
+{ const h = new THREE.Mesh(new THREE.ShapeGeometry(heartShape), new THREE.MeshBasicMaterial({ color: C.paper })); h.position.set(0, 0, 0.0425); coffee.add(h); }
+const steam = [0, 1, 2].map((i) => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), new THREE.MeshBasicMaterial({ color: C.paper, transparent: true, opacity: 0, depthWrite: false })); s.userData.at = i / 3; coffee.add(s); return s; });
+const snack = new THREE.Group(); let kernel = null;
+{
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 8; const g = cv.getContext('2d');
+  for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? C.paper : C.blossomDeep; g.fillRect(i * 8, 0, 8, 8); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.x = 2;
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.052, 0.12, 28, 1, true), new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide })); snack.add(b);
+  const pop = (x, y, z, r) => { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat(Math.abs(x * 97) % 2 > 1 ? C.cream : C.paper)); m.position.set(x, y, z); return m; };
+  for (let i = 0; i < 26; i++) { const a = i * 2.4, r = 0.012 * Math.sqrt(i); snack.add(pop(Math.cos(a) * r, 0.062 - r * 0.25 + (i % 3) * 0.004, Math.sin(a) * r, 0.013)); }
+  kernel = pop(0, 0, 0, 0.012); kernel.visible = false;
+}
+const guitar = new THREE.Group();
+{
+  const s = new THREE.Shape(); s.moveTo(-0.125, 0); s.bezierCurveTo(-0.13, 0.105, -0.02, 0.105, 0.012, 0.058); s.bezierCurveTo(0.05, 0.085, 0.115, 0.07, 0.115, 0); s.bezierCurveTo(0.115, -0.07, 0.05, -0.085, 0.012, -0.058); s.bezierCurveTo(-0.02, -0.105, -0.13, -0.105, -0.125, 0);
+  const wood = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2, curveSegments: 18 }), mat('#d49a62')); wood.position.z = -0.025;
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.03, 24), new THREE.MeshBasicMaterial({ color: C.ink })); hole.position.set(0.03, 0, 0.0305);
+  guitar.add(wood, hole, box(0.3, 0.032, 0.016, '#6d4636', 0.22, 0, 0.03), box(0.07, 0.044, 0.014, '#8a5a40', 0.4, 0, 0.027), box(0.012, 0.055, 0.008, '#6d4636', -0.062, 0, 0.032));
+  for (let i = 0; i < 4; i++) guitar.add(box(0.44, 0.0012, 0.0012, C.cream, 0.155, -0.009 + i * 0.006, 0.0405));
+  for (const y of [-0.027, 0.027]) for (const x of [0.385, 0.415]) guitar.add(box(0.008, 0.012, 0.008, C.cream, x, y, 0.027));
+}
+// Notes that float up beside her head, with music.
+const notes = new THREE.Group(), NOTE = [];
+for (const ch of ['♪', '♫', '♪']) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); g.font = 'bold 50px "Segoe UI Symbol", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 7; g.strokeStyle = C.paper; g.strokeText(ch, 32, 34); g.fillStyle = [C.blossomDeep, C.lavDeep, C.teal][NOTE.length]; g.fillText(ch, 32, 34);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); s.userData.note = true; NOTE.push(s); notes.add(s);
+}
+/** Where the notes come from: her head's height (standing or sitting). */
+export function floatNotes(y) { notes.userData.y = y; }
+const IN_HAND = { phone, read, coffee, snack, guitar };
+let propT = 0;
+function moveHeld(s, dt) {
+  propT += dt;
+  const h = s?.held, g = h && IN_HAND[s.activity];
+  if (g) { g.position.set(h.at[0], h.at[1] + (s.seatLift || POUF_TOP), h.at[2]); g.rotation.set(h.tilt || 0, 0, h.turn || 0); }
+  if (read.visible) { const p = propT % 9, k = Math.min(1, Math.max(0, p / 0.7)); page.visible = p < 0.7; page.rotation.y = 0.2 + (Math.PI - 0.4) * k; }
+  if (coffee.visible) for (const m of steam) { const p = (m.userData.at + propT * 0.3) % 1; m.position.set(Math.sin(p * 6 + m.userData.at * 9) * 0.008, 0.055 + p * 0.1, 0); m.scale.setScalar(0.5 + p); m.material.opacity = Math.sin(p * Math.PI) * 0.26 * (h?.busy ? 0 : 1); }
+  if (kernel.parent !== root) root.add(kernel);
+  kernel.visible = snack.visible && !!h?.bite;
+  if (kernel.visible) { const b = h.palm.right[2]; kernel.position.set(h.right[0] + 0.045, h.right[1] + (s.seatLift || POUF_TOP) - 0.045 + b * 0.14, h.right[2] + 0.06 - b * 0.11); }
+  if (notes.visible) NOTE.forEach((n, i) => {
+    const p = (propT * 0.28 + i / 3) % 1, side = i % 2 ? 1 : -1;
+    n.position.set(side * (0.2 + p * 0.07 + Math.sin(p * 7 + i) * 0.02), (notes.userData.y || 1.35) + p * 0.28, 0.05); n.scale.setScalar(0.09 * Math.min(1, p * 5)); n.material.opacity = Math.min(1, (1 - p) * 2.2) * k.notes;
+  });
+}
 /** What she looks at on each of them, in her own space. */
-export const SCREENS = { laptop: new THREE.Vector3(0, POUF_TOP + 0.28, 0.13), phone: phone.position, pc: new THREE.Vector3(0.05, DESK_Y + 0.2, 0.3) };
+export const SCREENS = { read: new THREE.Vector3(0, POUF_TOP + 0.33, -0.01), guitar: new THREE.Vector3(0.2, POUF_TOP + 0.36, 0), laptop: new THREE.Vector3(0, POUF_TOP + 0.28, 0.13), phone: phone.position, pc: new THREE.Vector3(0.05, DESK_Y + 0.2, 0.3) };
 
 // ---------- showing and hiding ----------
-const all = { tv, pouf, bed, laptop, phone, pc }, HERS = new Set(['pouf', 'laptop', 'phone', 'pc']);
+const all = { tv, pouf, bed, laptop, phone, pc, read, coffee, snack, guitar, notes }, HERS = new Set(['pouf', 'laptop', 'phone', 'pc', 'read', 'coffee', 'snack', 'guitar', 'notes']);
 const want = Object.fromEntries(Object.keys(all).map((n) => [n, 0])), k = { ...want };
 for (const [n, g] of Object.entries(all)) { g.visible = false; (HERS.has(n) ? root : scene).add(g); }
 bed.add(blanket);
 bed.rotation.y = BED_FACING * 1.1;
-/** Shows (pops in) or hides a prop: 'tv', 'pouf', 'bed', 'laptop', 'phone' or 'pc'. */
+/** Shows (pops in) or hides a prop, by its name in `all`. */
 export function showProp(name, on = true) { if (all[name]) want[name] = on ? 1 : 0; }
 /** True while a prop is popping in or out (the render loop keeps the full frame rate for it). */
 export const propsMoving = () => Object.keys(all).some((n) => Math.abs(k[n] - want[n]) > 0.01) || cover.busy(coverTo);
@@ -245,12 +303,12 @@ const faded = new Map();
 function fade(g, o) {
   if (faded.get(g) === o) return;
   faded.set(g, o);
-  g.traverse((m) => { if (m.isMesh && m.material !== lit) { const see = o < 1; if (m.material.transparent !== see) { m.material.transparent = see; m.material.needsUpdate = true; } m.material.opacity = o; } });
+  g.traverse((m) => { if (m.isMesh && m.material !== lit && !steam.includes(m)) { const see = o < 1; if (m.material.transparent !== see) { m.material.transparent = see; m.material.needsUpdate = true; } m.material.opacity = o; } });
 }
 
 let screenAcc = 0, workAcc = 0;
 /** Called every frame before drawing, after the rig has posed her. */
-export function updateProps(dt, rig) {
+export function updateProps(dt, rig, _root, s) {
   for (const [n, g] of Object.entries(all)) {
     k[n] = Math.max(0, Math.min(1, k[n] + (want[n] ? dt : -dt) / 0.32));
     g.visible = k[n] > 0.01;
@@ -258,6 +316,7 @@ export function updateProps(dt, rig) {
     fade(g, k[n]);
     g.scale.setScalar((0.9 + 0.1 * k[n]) * (n === 'bed' ? root.scale.x : 1));
   }
+  moveHeld(s, dt);
   if (bed.visible) {
     // A step behind her standing spot, whatever size she is drawn at.
     bed.position.set(root.position.x + Math.sin(bed.rotation.y) * BED_Z * root.scale.x, 0, Math.cos(bed.rotation.y) * BED_Z * root.scale.x);

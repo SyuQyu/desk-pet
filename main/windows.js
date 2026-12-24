@@ -86,6 +86,7 @@ function sendView(patch) {
   if (JSON.stringify(next) === JSON.stringify(view)) return;
   view = next;
   if (ui.win && !ui.win.isDestroyed()) ui.win.webContents.send('pet-view', view);
+  require('./friend').setView(view);
 }
 // A fullscreen window in front that isn't hers or the desktop.
 async function fullscreenInFront() {
@@ -101,7 +102,7 @@ function watchView() {
   const shown = () => win.isVisible() && !win.isMinimized();
   const update = () => sendView({ visible: shown() });
   for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, update);
-  win.webContents.on('did-finish-load', () => { view = {}; sendView({ visible: shown(), battery: powerMonitor.isOnBatteryPower(), covered: false }); });
+  win.webContents.on('did-finish-load', () => { require('./friend').petReloaded(); view = {}; sendView({ visible: shown(), battery: powerMonitor.isOnBatteryPower(), covered: false }); });
   powerMonitor.on('on-battery', () => sendView({ battery: true }));
   powerMonitor.on('on-ac', () => sendView({ battery: false }));
   clearInterval(viewTimer);
@@ -128,5 +129,5 @@ ipcMain.on('chat-focus', (_e, on) => {
 
 module.exports = {
   OWN_PROC, OWN_OR_DESKTOP, BROWSERS,
-  createWindow, openSettings, openChat, foregroundShared, dipRect, stopTimers,
+  getView: () => view, createWindow, openSettings, openChat, foregroundShared, dipRect, stopTimers,
 };

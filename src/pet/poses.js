@@ -10,7 +10,8 @@
  *   feet   true: her feet stay planted on the floor (leg IK); footZ: how far in front of her
  *   hands  where her wrists go (arm IK): left / right [x, y above the seat, z], palm: 'type' (down, fingers forward) or
  *          'hold' (fingers round the back of a phone, thumbs over its screen; left / right are then measured from the
- *          phone: at [x, y above the seat, z], leaning back by tilt); tap: typing (how far her hands move)
+ *          phone: at [x, y above the seat, z], leaning back by tilt); tap: typing (how far her hands move);
+ *          path(t, mouth): the same worked out for every moment, for a thing that moves (HOLD below)
  *   half   how slowly she eases into it (s)
  */
 /** How far behind her standing spot she sits. */
@@ -20,6 +21,34 @@ export const BED_Z = -0.56;
 
 /** Where she holds her phone (y above the seat) and how far it leans back (radians). */
 export const PHONE = { at: [0, 0.36, -0.02], tilt: 0.8 };
+
+const ease = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+/**
+ * Things she holds while they move: t is seconds since she began, mouth where her mouth is [x, y above the seat, z].
+ * Gives { at, tilt, left, right } like `hands`; palm may be one per hand, or [from, to, how far]. A hand that is
+ * `free` is measured from the seat instead of from the thing. busy: moving now, so draw it at the full frame rate.
+ */
+export const HOLD = {
+  // A sip every quarter of a minute: up to her lips, a moment there, and down again.
+  coffee(t, mouth) {
+    const p = (t + 9) % 15, k = ease(10, 11.3, p) * (1 - ease(12.9, 14.2, p)), sip = ease(11.1, 11.6, p) * (1 - ease(12.5, 13, p));
+    return { at: mix([0, 0.25, -0.05], [mouth[0], mouth[1] - 0.045 - sip * 0.004, mouth[2] + 0.062], k), tilt: -0.12 * k - sip * 0.5, busy: p > 9.9 && p < 14.3,
+      left: [0.066, -0.035, -0.082], right: [-0.066, -0.035, -0.082], palm: 'cup', sip };
+  },
+  // Out of the bucket and into her mouth.
+  snack(t, mouth) {
+    const p = (t + 2) % 7, k = ease(2, 3, p) * (1 - ease(4, 5, p)), dip = 1 - ease(1.5, 2, p) + ease(5, 5.6, p), dig = Math.sin(t * 9) * 0.008 * dip;
+    return { at: [0.03, 0.235, -0.075], tilt: -0.08, busy: true, left: [0.118, -0.03, -0.075], right: mix([-0.02 + dig, 0.43 - dip * 0.035, -0.155], [mouth[0] - 0.05, mouth[1] - 0.1, mouth[2] + 0.075], k),
+      free: { right: true }, palm: { left: 'cup', right: ['pick', 'bite', k] }, bite: p > 1.9 && p < 3.4 };
+  },
+  // Left hand on the neck, changing chords; the right one strums.
+  guitar(t) {
+    const chord = [0, 0.045, 0.02, 0.07][Math.floor(t / 1.9) % 4], was = [0, 0.045, 0.02, 0.07][(Math.floor(t / 1.9) + 3) % 4], c = was + (chord - was) * ease(0, 0.3, t % 1.9);
+    const beat = (t * 2.1) % 1, y = Math.cos(beat * Math.PI * 2) * 0.034 * (Math.floor(t * 2.1) % 4 === 3 ? 0.35 : 1);
+    return { at: [-0.05, 0.31, -0.075], tilt: -0.1, turn: 0.32, busy: true, left: [0.3 - c, -0.085, 0.05], right: [-0.105, 0.055 + y, 0.088], palm: { left: 'fret', right: 'strum' } };
+  },
+};
 
 const armsOnLap = {
   leftShoulder: [0, 0, 0], rightShoulder: [0, 0, 0],
@@ -39,6 +68,14 @@ export const POSES = {
     bones: { spine: [0.14, 0, 0], chest: [0.1, 0, 0], neck: [0.12, 0, 0], head: [0.16, 0, 0], ...armsOnLap } },
   phone: { hips: [0, 'seat', SEAT_Z], rot: [-0.1, 0, 0], feet: true, half: 0.2, hands: { ...PHONE, left: [0.093, -0.062, 0.002], right: [-0.093, -0.062, 0.002], palm: 'hold', tap: 0 },
     bones: { spine: [0.14, 0, 0], chest: [0.1, 0, 0], neck: [0.16, 0, 0], head: [0.2, 0, 0], ...armsOnLap } },
+  read: { hips: [0, 'seat', SEAT_Z], rot: [-0.1, 0, 0], feet: true, half: 0.2, hands: { at: [0, 0.33, -0.01], tilt: 0.85, left: [0.142, -0.055, -0.004], right: [-0.142, -0.055, -0.004], palm: 'hold', tap: 0 },
+    bones: { spine: [0.12, 0, 0], chest: [0.1, 0, 0], neck: [0.16, 0, 0], head: [0.2, 0, 0], ...armsOnLap } },
+  coffee: { hips: [0, 'seat', SEAT_Z], rot: [-0.06, 0, 0], feet: true, half: 0.2, hands: { path: HOLD.coffee, palm: 'cup', tap: 0 },
+    bones: { spine: [0.1, 0, 0], chest: [0.06, 0, 0], neck: [0.02, 0, 0], head: [0.02, 0, 0], ...armsOnLap } },
+  snack: { hips: [0, 'seat', SEAT_Z], rot: [-0.04, 0, 0], feet: true, half: 0.2, hands: { path: HOLD.snack, palm: 'cup', tap: 0 },
+    bones: { spine: [0.08, 0, 0], chest: [0.05, 0, 0], neck: [0.02, 0, 0], head: [0.02, 0, 0], ...armsOnLap } },
+  guitar: { hips: [0, 'seat', SEAT_Z], rot: [-0.04, 0, 0], feet: true, half: 0.2, hands: { path: HOLD.guitar, palm: 'strum', tap: 0 },
+    bones: { spine: [0.1, 0, 0.02], chest: [0.06, 0, 0.02], neck: [0.06, 0.1, 0], head: [0.06, 0.12, -0.05], ...armsOnLap } },
   desk: { hips: [0, 'seat', SEAT_Z], rot: [-0.02, 0, 0], feet: true, half: 0.2, hands: { left: [0.1, 0.295, 0.04], right: [-0.15, 0.295, 0.04], palm: 'type', tap: 0.008 },
     bones: { spine: [0.1, 0, 0], chest: [0.08, 0, 0], neck: [0.02, 0, 0], head: [-0.02, 0, 0], ...armsOnLap } },
   // Just woken up: slumped on the edge of the bed, rubbing an eye.

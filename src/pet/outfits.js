@@ -120,7 +120,24 @@ export function readClothes(vrm) {
   head.scale.setScalar(up / 1.6); // the sizes below are for a body of 1.6
   bone.add(head);
   parts = found;
+  layer();
   return true;
+}
+// Her shirt hangs over her shorts with hardly any room between them, so they cut through each other once she sits.
+// Where they overlap the shirt goes out a little, more toward its hem, and what is under it goes in.
+function layer() {
+  const low = (part) => { let y = Infinity; for (const o of part.meshes) { const P = o.geometry.attributes.position, I = o.geometry.index; for (let i = 0; i < I.count; i++) y = Math.min(y, P.getY(I.getX(i))); } return y; };
+  const hem = low(parts.tops);
+  if (hem > m.hips * m.up || male) return; // tucked in, or a jacket with its own waistband
+  const push = (part, by) => {
+    for (const o of part.meshes) {
+      const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, used = new Set(g.index.array);
+      for (const i of used) { const d = by(P.getY(i)); if (d) P.setXYZ(i, P.getX(i) + N.getX(i) * d, P.getY(i) + N.getY(i) * d * 0.3, P.getZ(i) + N.getZ(i) * d); }
+      P.needsUpdate = true;
+    }
+  };
+  push(parts.tops, (y) => 0.016 * (1 - step(hem, hem + 0.16, y)));
+  push(parts.bottoms, (y) => -0.012 * step(hem - 0.03, hem + 0.03, y));
 }
 
 // For every texel: where on the body it is (x, y, z in body units), NaN where the model doesn't use the texture.

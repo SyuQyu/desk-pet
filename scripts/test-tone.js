@@ -48,3 +48,25 @@ test('chat goes out without thinking; a model that must think is asked once more
     assert.ok(sent[1].max_tokens > 1000);
   } finally { globalThis.fetch = real; }
 });
+
+test('credit: money tied up in another call is waited for, an empty account is said out loud', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-credit-')), real = globalThis.fetch, sent = [], key = process.env.OPENROUTER_API_KEY;
+  usage.init({ userDir: dir, getConfig: () => ({ ai: { chatModel: 'a/chat', toolModel: 'b/tool' } }) });
+  let busy = 1;
+  globalThis.fetch = async (_u, o) => {
+    sent.push(JSON.parse(o.body));
+    if (busy-- > 0) return new Response('{"error":{"message":"Credit is reserved by requests in flight"}}', { status: 402 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'x' } }], usage: { cost: 0 } }));
+  };
+  try {
+    await usage.complete('tools', { model: 'b/tool', messages: [], max_tokens: 2000 }, { key: 'k' });
+    assert.equal(sent.length, 2); assert.ok(sent[1].max_tokens <= 800); assert.equal(usage.outOfCredit(), false);
+    globalThis.fetch = async () => new Response('{"error":{"message":"Insufficient credits"}}', { status: 402 });
+    await assert.rejects(usage.complete('tools', { model: 'b/tool', messages: [], max_tokens: 2000 }, { key: 'k' }));
+    assert.equal(usage.outOfCredit(), true);
+    process.env.OPENROUTER_API_KEY = 'k';
+    brain.init({ name: 'Hana', characterKey: 'female', personality: 'Cheerful tsundere girl', ai: { chatModel: 'a/chat', toolModel: 'b/tool' }, characters: {} }, dir);
+    const r = await brain.chat('besok gw ada apa aja di kalender?', {});
+    assert.match(r.text, /kredit|saldo|credit/i, r.text);
+  } finally { globalThis.fetch = real; if (key === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = key; }
+});

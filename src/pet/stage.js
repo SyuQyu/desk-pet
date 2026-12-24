@@ -11,6 +11,7 @@ const PERF = {
   smooth: { move: 60, idle: 60, sleep: 30, dpr: 2, aa: true },
   balanced: { move: 60, idle: 30, sleep: 20, dpr: 1.25, aa: true },
   battery: { move: 30, idle: 15, sleep: 8, dpr: 1, aa: false },
+  guest: { move: 60, idle: 24, sleep: 8, dpr: 1, aa: true }, // the other character's window, on top of the pet's own
 };
 const perfSetting = PERF[cfg.performance] ? cfg.performance : 'balanced';
 /** The window can't be seen / a fullscreen app is in front / running on battery (sent by main.js). */

@@ -111,6 +111,14 @@ function petSnapshot() {
         require('./activities').petActivity(name, opts).then((r) => console.log('[selftest] activity', a, '->', r));
       }, 2500 + i * every));
     }
+    // PET_SELFTEST_FRIEND=tv : the other character comes over, then she does that; <out>-friend.png shows them.
+    if (process.env.PET_SELFTEST_FRIEND) {
+      const f = require('./friend'), kind = process.env.PET_SELFTEST_FRIEND;
+      setTimeout(() => console.log('[selftest] friend', f.visit()), 500);
+      if (kind === 'bye') { setTimeout(() => console.log('[selftest]', f.leave()), 11000); setTimeout(() => console.log('[selftest] friend still here:', f.here()), 22000); }
+      else if (kind === 'move') setTimeout(() => { const b = win.getBounds(); win.setPosition(b.x - 330, b.y); setTimeout(() => console.log('[selftest] friend followed: pet at', win.getBounds().x, 'friend at', f.at()), 5500); }, 9000);
+      else if (kind !== '1') setTimeout(() => require('./activities').petActivity({ tv: 'watch_tv' }[kind] || kind, {}).then((r) => console.log('[selftest] activity', kind, '->', r)), Number(process.env.PET_SELFTEST_FRIEND_MS || 9000));
+    }
     if (process.env.PET_SELFTEST_CHAT) {
       const t = process.env.PET_SELFTEST_CHAT;
       // "!confirm question" shows the Yes/No bubble instead of chatting.
@@ -136,6 +144,8 @@ function petSnapshot() {
   setTimeout(async () => {
     for (let i = 0; i < frames; i++) {
       const img = await win.webContents.capturePage();
+      const other = process.env.PET_SELFTEST_FRIEND && await require('./friend').picture();
+      if (other) fs.writeFileSync(process.env.PET_SELFTEST.replace(/\.png$/i, '-friend.png'), other);
       const out = frames > 1 ? process.env.PET_SELFTEST.replace(/\.png$/i, `-${i}.png`) : process.env.PET_SELFTEST;
       fs.writeFileSync(out, img.toPNG());
       if (i < frames - 1) await sleep(every);

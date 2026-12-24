@@ -175,6 +175,8 @@ ipcMain.handle('peek-end', (_e, stay) => {
 let seq = 0;
 const pending = new Map();
 function petActivity(activity, opts = {}) {
+  if (activity === 'friend_visit') return Promise.resolve(require('./friend').visit());
+  if (activity === 'friend_leave') return Promise.resolve(require('./friend').leave());
   const { win } = ui;
   if (!win || win.isDestroyed()) return Promise.resolve('Failed: the pet window is not open.');
   if (!win.isVisible()) win.showInactive();

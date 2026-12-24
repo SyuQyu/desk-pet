@@ -40,6 +40,7 @@ function buildTrayMenu() {
     })) },
     focus.trayItem(),
     ...(require('./meeting').trayItem() ? [require('./meeting').trayItem()] : []),
+    ...(require('./friend').trayItem() ? [require('./friend').trayItem()] : []),
     { label: 'Settings…', click: openSettings },
     { label: 'Check for updates', click: () => updater.check(true) },
     { label: `Chat (${HOTKEY})`, click: openChat },

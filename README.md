@@ -124,6 +124,15 @@ her own now and then, or when asked ("joget dong", "dance for me", "dadah").
   - *Sit on a window* ("duduk di atas jendela"): she sits on its title bar and rides along when you drag it.
   - *Laptop, phone, PC* ("main laptop yuk", "main hp dong", "main game dong"): sits down and types on a laptop, scrolls on
     a phone, or puts on headphones and plays a little game at a desk. Also now and then without being asked.
+  - *Book, coffee, popcorn, guitar, music* ("baca buku dong", "ngopi yuk", "ngemil yuk", "main gitar dong", "dengerin musik yuk"):
+    she turns pages, sips, munches, strums (no sound), or puts her headphones on and sways.
+  - *Joins in with you* (`main/around.js`, Settings → Behavior): you code, she opens her laptop too; a song on Spotify, she puts
+    her headphones on; in a call she makes no sound and does nothing lively; after eleven she changes into pajamas and asks you to
+    sleep. Only the kind of app is used, on this PC.
+  - *The other one comes over* ("panggil Ren dong", "suruh Ren pulang", or the tray menu; `main/friend.js`, `src/pet/duo.js`): Hana and
+    Ren side by side for a quarter of an hour. They talk and tease each other, sit down together and watch the same video. The
+    talks are written out (`src/pet/duo-lines.js`), so no AI is used, but a second character is drawn: Settings → Behavior turns it off,
+    or lets them drop by unasked.
   - *Clothes* ("ganti baju dong", "pake piyama", "pake baju santa"): seven outfits for each character, painted onto the
     model's own clothes (`src/pet/outfits.js`), so nothing is downloaded. Remembered per character; "auto" (or Settings →
     Character → Clothes) picks another one each day and pajamas at night. Works on VRoid-style models.
@@ -504,6 +513,9 @@ only after a Yes that shows the address, subject and text, and not if the draft 
   notes and minutes at once, and says so when one of them couldn't be searched.
 - **Rules** (`rules.js`): correct her once ("jangan gitu lagi", "mulai sekarang jawabnya pendek aja") and it stays. "Aturanku
   apa aja?", "hapus aturan nomor 2", or Settings → Privacy & memory.
+- **Closeness** (`bond.js`): from "just getting to know each other" to "partners in everything", slowly, by talking. It changes how
+  open she is, never what she may do. Inside jokes and moments worth keeping are picked up along with memory. "Kita udah sedeket apa?",
+  "inside joke kita apa aja", or Settings → Privacy & memory, where you can remove one or start over.
 - **Long jobs** check their own result against the sources and files before sending it, and ask you (buttons in Discord)
   when something important is unclear. No answer in 30 minutes: they go on with the most sensible choice.
 - **Watching pages** (`watches.js`, server mode): "kabarin kalau harga ini turun", "kalau tiketnya udah dibuka". Prices are
@@ -598,7 +610,8 @@ or `PET_SELFTEST_CLIP_MENU=2500` (or press Ctrl+Alt+C) with `PET_SELFTEST_CLIP_P
 `PET_PERF_LOG=1` logs the frames drawn per second every 5 s; `PET_METRICS=cpu.csv` writes every process's CPU %
 (`app.getAppMetrics()`, a share of all cores) each second, and `PET_METRICS_HIDE=4000` hides her after 4 s.
 `PET_SELFTEST_MODE=talk` pins her talking.
-`PET_SELFTEST_ZOOM=<height>,<times>,<turn>,<up>` takes a close-up. `PET_SELFTEST_ACT=tv|bed|bed:sleep|peek:left|peek:right|peek:top|peek:window|sit_window|laptop|phone|pc|outfit:<name>|glitch|stop` asks her to do
+`PET_SELFTEST_FRIEND=1|tv|move|bye|…` brings the other character over (and does that), `PET_SELFTEST_AROUND='{"work":"code","music":true}'` pretends
+what you're doing, `PET_SELFTEST_HOUR=1` pretends the hour for her pajamas. `PET_SELFTEST_ZOOM=<height>,<times>,<turn>,<up>` takes a close-up. `PET_SELFTEST_ACT=tv|bed|bed:sleep|peek:left|peek:right|peek:top|peek:window|sit_window|laptop|phone|pc|read|coffee|snack|guitar|music|outfit:<name>|glitch|stop` asks her to do
 that the way the `pet_activity` tool does and logs her answer; several with commas, `PET_SELFTEST_ACT_EVERY` ms apart
 (default 4000). Random activities are off for that run.
 `PET_SELFTEST_BRIEFING=1` lets the daily briefing fire during a self-test as if you were at the PC: write

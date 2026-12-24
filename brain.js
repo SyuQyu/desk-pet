@@ -10,6 +10,7 @@ const ack = require('./ack');
 const intent = require('./intent');
 const files = require('./files');
 const rules = require('./rules');
+const bond = require('./bond');
 const ways = require('./ways');
 const held = require('./held');
 const triggers = require('./triggers');
@@ -50,7 +51,7 @@ const BODY = [
   'You have a body on the desktop. On your own you walk along the taskbar, hop onto the window the user is in and sit on its title bar',
   '(riding along when they drag it), hang from window edges when dropped there, peek out from a corner of the screen or from behind a window,',
   'lie down on your little bed (and fall asleep there when they are away, especially at night), sit and watch TV with them',
-  '(the video they have open, or your own tiny TV), work on your little laptop, scroll on your phone or play a game at your own tiny PC, and sometimes glitch like the digital being you are, mostly when flustered.',
+  '(the video they have open, or your own tiny TV), work on your little laptop, scroll on your phone, play a game at your own tiny PC, read, have a coffee, eat popcorn, play a small guitar or sway along with headphones on when they play music, and sometimes glitch like the digital being you are, mostly when flustered.',
   'You can change your clothes too (change_outfit: pajamas, sporty, a Santa outfit and more). You can also dance, cheer, bow, wave, hold out your hand, lean in close and beckon, or call out to them.',
   'When the user asks you to do one of these ("tiduran dong", "nonton tv yuk", "ngintip dong", "duduk di atas jendela", "glitch dong", "joget dong", "bangun!"),',
   'call the pet_activity tool; never only say you did it. You can mention these things playfully, e.g. that you were napping or that their video is good.',
@@ -100,6 +101,7 @@ function systemPrompt(userText, ctx) {
     ...(people.promptBlock(userText) ? [people.promptBlock(userText)] : []),
     ...(working ? [working] : []),
     ...(remembered ? [remembered] : []),
+    ...(bond.promptBlock(userText) ? [bond.promptBlock(userText)] : []),
   ].join('\n');
 }
 
@@ -142,6 +144,7 @@ function init(config, rootDir) {
       return (await callModel(cfg.ai.toolModel || cfg.ai.chatModel, messages, key, null, { max_tokens: 400, temperature: 0.1, feature: 'memory' })).content;
     },
   });
+  bond.init(rootDir, { facts: memory.list(), enabled: () => cfg?.memory?.enabled !== false }); // how close they are
 }
 
 function save() { store.write(historyFile, history.slice(-MAX_HISTORY)); }
@@ -167,8 +170,8 @@ async function callModel(model, messages, key, tools, opts = {}) {
 
 // Same request with stream: true. Calls onDelta(text) for every piece as it arrives (SSE) and
 // returns the whole reply. Throws like callModel; err.partial says whether any text got out first.
-async function streamModel(model, messages, key, onDelta, signal) {
-  const { res, tracker } = await usage.stream('chat', { model, messages, max_tokens: 220, temperature: 0.85 }, { key, signal });
+async function streamModel(model, messages, key, onDelta, signal, max_tokens = 220) {
+  const { res, tracker } = await usage.stream('chat', { model, messages, max_tokens, temperature: 0.85 }, { key, signal });
   if (!res.ok) throw new Error(`${model}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
   const reader = res.body.getReader();
   const dec = new TextDecoder();
@@ -217,7 +220,7 @@ const ACTION_HINT = /\b(status(nya|ku)?|presence|notulen\w*|rekam\w*|record|minu
 
 // Her voice settings in plain words (voice_control): "jangan ngomong dulu", "teks aja", "ngomong lagi".
 // Asking her to do something with her body (pet_activity): "rebahan di kasur yuk", "intip aku dari pojok".
-const PET_HINT = /\b(ganti|pake|pakai|wear|change)\w*\b.{0,25}\b(baju\w*|pakaian|outfit|kostum|pi[yj]ama|clothes|seragam|pajamas)\b|\bmain (hp|hape|laptop|pc|game)\b|\b(joget\w*|joged|nari|dance|goyang|sorak|bungkuk|dadah|tiduran|rebahan|bobo\w*|tidur|nonton|nobar|ngintip|intip\w*|glitch\w*|duduk|nangkring|peek\w*|lie down|go to bed|nap|watch tv)\b.*\b(dong|yuk|ayo|gih|sana|deh|please|pls|bareng|kasur|ranjang|jendela|window|pojok|atas|tv|with me)\b|^\W*(yuk|ayo|coba|let'?s|can you|could you|bisa|tolong)\b.*\b(joget|joged|nari|menari|dance|goyang|sorak|bungkuk|dadah|bow|cheer|wave|tiduran|rebahan|nonton|ngintip|intip|glitch|duduk|peek|lie down|sleep|tidur|watch tv)\b/i;
+const PET_HINT = /\b(ganti|pake|pakai|wear|change)\w*\b.{0,25}\b(baju\w*|pakaian|outfit|kostum|pi[yj]ama|clothes|seragam|pajamas)\b|\bmain (hp|hape|laptop|pc|game|gitar)\b|\b(ngopi|ngemil|gitaran|baca buku|read a book|play (the |your )?guitar)\b.{0,20}\b(dong|yuk|ayo|gih|sana|deh|please|bareng|with me)\b|\b(joget\w*|joged|nari|dance|goyang|sorak|bungkuk|dadah|tiduran|rebahan|bobo\w*|tidur|nonton|nobar|ngintip|intip\w*|glitch\w*|duduk|nangkring|peek\w*|lie down|go to bed|nap|watch tv)\b.*\b(dong|yuk|ayo|gih|sana|deh|please|pls|bareng|kasur|ranjang|jendela|window|pojok|atas|tv|with me)\b|^\W*(yuk|ayo|coba|let'?s|can you|could you|bisa|tolong)\b.*\b(joget|joged|nari|menari|dance|goyang|sorak|bungkuk|dadah|bow|cheer|wave|tiduran|rebahan|nonton|ngintip|intip|glitch|duduk|peek|lie down|sleep|tidur|watch tv)\b/i;
 const VOICE_HINT = /\bjangan (ngomong|bersuara|bicara)\b|\b(teks|text) (aja|doang|only)\b|\b(ngomong|bersuara|bicara) lagi\b|\b(stop|don'?t) (talking|speaking)\b/i;
 const TIKTOK_HINT = /\b(tiktok|fyp|viral|video\w*|rangkum\w*|ringkas\w*|summari[sz]e|komen\w*|comments?|profil\w*|profile)\b/i;
 // Calendar / mail questions also need the tool model (google.js).
@@ -292,7 +295,8 @@ const FAIL_LINES = {
 // Turns tool results into an in-character reply. Uses the personality model when there's a key.
 // results: one string per tool that ran. When every one of them failed she must say so: the reply is
 // checked, and one that still claims it worked is replaced by a plain "it failed" line.
-async function narrate(userText, results, key, ctx) {
+// stream (the pet's bubble): the words appear while they are written, when there is nothing that has to be checked first.
+async function narrate(userText, results, key, ctx, stream) {
   const list = Array.isArray(results) ? results : [String(results)];
   const result = list.join(' ');
   const failed = list.length > 0 && list.every((r) => FAILED_RESULT.test(String(r).trim()));
@@ -307,13 +311,22 @@ async function narrate(userText, results, key, ctx) {
   };
   if (key) {
     try {
-      const msg = await callModel(usage.chatModel(cfg.ai.chatModel) || cfg.ai.toolModel, [
+      const model = usage.chatModel(cfg.ai.chatModel) || cfg.ai.toolModel, room = result.length > 300 ? 450 : 220;
+      const messages = [
         { role: 'system', content: chatPrompt(userText, ctx) },
         ...history.slice(-6),
         { role: 'user', content: userText },
         ...noticeMsg(),
         { role: 'system', content: `You just ran the action. Result: "${result}".${honest} Say only what this result says was done, nothing more: if the user asked for something this result doesn't cover, say plainly that part isn't done. Tell the user in ${result.length > 160 ? 'two or three short in-character sentences, keeping the key facts' : 'one short in-character sentence'}, in the language the user wrote in.` },
-      ], key);
+      ];
+      if (stream?.onDelta && !failed && !someFailed) {
+        try { return { ...parse(await streamModel(model, messages, key, stream.onDelta, stream.signal, room)), model, streamed: true }; }
+        catch (err) {
+          if (err.partial || stream.signal?.aborted) return { ...parse(err.partial || ''), model, streamed: true, cancelled: !!stream.signal?.aborted };
+          console.error('[brain] narrate stream:', err.message);
+        }
+      }
+      const msg = await callModel(model, messages, key, null, { max_tokens: room });
       if (msg.content) {
         const reply = parse(msg.content);
         if (failed && (claimsDone(reply.text) || PROMISES.test(reply.text))) {
@@ -368,6 +381,10 @@ const BODY_SAYS = [
   [/\b(aku|ku)\s?(juga\s)?(ikut\s)?(nonton|nemenin (kamu )?nonton|nobar)\b|\bnonton (bareng|sama) (kamu|kmu)\b|\bTV kecil\w*\b|\b(I'?ll|I'?m|let'?s) watch(ing)? (it |this )?(with you|together)\b/i, { activity: 'watch_tv' }],
   [/\b(aku|ku)\s?(mau\s|tiduran|rebahan|bobo|tidur) (dulu|di kasur|ya)\b|\b(aku|ku) (tiduran|rebahan)\b/i, { activity: 'bed' }],
   [/\b(aku|ku) (mau )?main (hp|hape)( dulu)?\b/i, { activity: 'phone' }],
+  [/\b(aku|ku) (ikut )?(ngopi|bikin kopi) (dulu|juga|ya|deh)\b/i, { activity: 'coffee' }],
+  [/\b(aku|ku) (lanjut )?baca buku (dulu|lagi|ya|deh)\b/i, { activity: 'read' }],
+  [/\b(aku|ku) ngemil (dulu|juga|ya|deh)\b/i, { activity: 'snack' }],
+  [/\b(aku|ku) (main gitar|gitaran) (dulu|ya|deh|buat kamu)\b/i, { activity: 'guitar' }],
   [/\b(aku|ku) (ngintip|intip)\b/i, { activity: 'peek' }],
   [/\b(aku|ku) (joget|joged|nari|menari)( (dulu|nih|ya|deh|buat kamu))\b|\b(I'?ll|let me) dance\b/i, { activity: 'dance' }],
 ];
@@ -394,7 +411,19 @@ async function acknowledged(userText, ctx, stream) {
 }
 const isActionish = (t) => looksLikeAction(t) || WA_HINT.test(t) || VOICE_HINT.test(t) || PET_HINT.test(t);
 // Maybe a request, in words the hints don't know; a question about facts; or a follow-up to what she just did.
-const isSoft = (t) => soundsLikeRequest(t) || asksFact(t) || (Date.now() - lastTools < 4 * 60000 && t.length < 80) || (files.recent().length > 0 && t.length < 200) || rules.sounds(t) || ways.sounds(t) || people.sounds(t) || triggers.sounds(t) || (held.open().length > 0 && held.sounds(t)) || !!require('./jobs').waiting();
+const isSoft = (t) => soundsLikeRequest(t) || asksFact(t) || (Date.now() - lastTools < 4 * 60000 && t.length < 80) || (files.recent().length > 0 && t.length < 200) || rules.sounds(t) || bond.sounds(t) || ways.sounds(t) || people.sounds(t) || triggers.sounds(t) || (held.open().length > 0 && held.sounds(t)) || !!require('./jobs').waiting();
+
+// Tools whose result is the whole answer, and requests that may need more than one step.
+const TOLD = new Set(['open_app', 'open_url', 'open_folder', 'open_file', 'media', 'set_timer', 'focus_mode', 'voice_control', 'pet_activity', 'change_outfit', 'whatsapp_unread', 'whatsapp_send', 'whatsapp_reply', 'daily_briefing',
+  'calendar_upcoming', 'gmail_unread_summary', 'close_app', 'lock_pc', 'memory_save', 'memory_list', 'spotify_now_playing', 'spotify_play', 'spotify_control', 'spotify_volume', 'spotify_like', 'set_volume', 'set_brightness', 'window_control',
+  'todo', 'expense', 'calendar_change', 'habits_summary', 'work_watch', 'undo_last']);
+// Only looked, while something had to change ("geser review desain ke jam 2"): the job isn't done yet.
+const READS = new Set(['calendar_upcoming', 'gmail_unread_summary', 'whatsapp_unread', 'todo', 'expense', 'memory_list', 'spotify_now_playing', 'work_watch']);
+const CHANGE = /\b(geser\w*|pindah\w*|undur\w*|maju\w*|ganti\w*|ubah\w*|hapus\w*|batal\w*|cancel|move|delete|remove|reschedule|bales\w*|balas\w*|reply|edit\w*|benerin|coret\w*|selesai\w*|kelar\w*)\b/i;
+const severalSteps = (t) => t.length > 140 || /\b(terus|trus|lalu|abis itu|habis itu|sekalian|sama juga|juga|kecuali|kalo|kalau|klo|then|also|if|unless|except|semua\w*|all)\b|,.{12,}\b(dan|and|sama)\b/i.test(t);
+// Words to be written, and nothing to be done with them.
+const WORDS = /\b(captions?|puisi|pantun|sajak|judul|title|bio|kata[- ]kata|ucapan|cerita|cerpen|dongeng|jokes?|tebak-?tebakan|tagline|slogan|poem|story|lirik|quotes?)\b/i;
+const justWords = (t) => WORDS.test(t) && /\b(bikin\w*|buat\w*|tulis\w*|karang\w*|kasih|ceritain|write|make|give me|tell me)\b/i.test(t) && !/\b(files?|docx?|pdf|excel|kirim\w*|send|wa|whatsapp|e-?mail|simp[ae]n\w*|save|server|post(ing)?|upload|jadwal\w*|reminder|ingetin|discord|riset|research|cari\w*|dari (chat|video|link)|to-?do)\b|https?:/i.test(t);
 
 let lastTools = 0; // when the last turn that used tools ended: a short follow-up ("yang kedua", "terus?") belongs to it
 async function chat(userText, ctx, stream) {
@@ -402,6 +431,7 @@ async function chat(userText, ctx, stream) {
   try { await bodyFollows(userText, reply, ctx); } catch (e) { console.error('[brain] body', e.message); }
   if (!reply.error && reply.text) { try { agent.noteTurn(userText, reply, ctx?.via || (ctx?.remote ? 'discord' : 'pc')); } catch (e) { console.error('[agent] note', e.message); } }
   if (/\w/.test(reply.action || '')) lastTools = Date.now();
+  if (!reply.error && reply.text) { try { bond.turn(ctx?.server ? 'srv' : 'pc'); if (!reply.action) bond.said(); } catch (e) { console.error('[bond]', e.message); } }
   if (!reply.error) memory.observe(userText, reply.text, { skip: /memory_|look_at_screen|clipboard_/.test(reply.action || '') });
   return reply;
 }
@@ -488,7 +518,7 @@ async function chatTurn(userText, ctx, stream) {
   const quick = actions.quickCommand(userText) || (usage.isCostQuestion(userText) ? { name: 'get_ai_cost', args: { period: usage.periodFor(userText) } } : null);
   if (quick) {
     const result = await actions.execute(quick.name, quick.args, ctx);
-    const reply = { ...(await narrate(userText, result, key, ctx)), action: quick.name, result };
+    const reply = { ...(await narrate(userText, result, key, ctx, stream)), action: quick.name, result };
     remember(userText, reply);
     return reply;
   }
@@ -570,10 +600,12 @@ async function chatTurn(userText, ctx, stream) {
     { role: 'user', content: userText },
   ];
   // 2) Something to do or look up → tool-calling model, up to MAX_ROUNDS rounds of tools for jobs with several steps.
-  const actionish = isActionish(userText);
+  const writing = justWords(userText); // "buatin caption": she writes it here, no tool is needed for words
+  if (writing) messages.splice(-1, 0, { role: 'system', content: 'They want you to write something. Write it right here in your reply, ready to copy, and complete: the short-reply rule does not count for the text itself. When they ask for a caption, title or idea, give two or three to choose from, each on its own line. Nothing was sent or posted.' });
+  const actionish = !writing && isActionish(userText);
   // Any wording: a small model reads what the keyword lists don't know, and says where it has to happen.
   // Plain talk doesn't wait for that: her answer is written meanwhile, and shown once it is clear nothing has to be done.
-  const asks = cfg.ai.toolModel && intent.worthAsking(userText) && (!actionish || intent.MAKES.test(userText) || (smartModel() && intent.thinky(userText)));
+  const asks = !writing && cfg.ai.toolModel && intent.worthAsking(userText) && (!actionish || intent.MAKES.test(userText) || (smartModel() && intent.thinky(userText)));
   const early = asks && !actionish && !isSoft(userText) && stream?.onDelta ? startEarly(usage.chatModel(cfg.ai.chatModel), messages, key, stream) : null;
   const seen0 = asks ? await intent.read(userText, history.slice(-4), (m) => callModel(usage.settings().cheapModel, m, key, null, { feature: 'tools', max_tokens: 60, temperature: 0, timeout: 4000 }).then((r) => r.content)) : null;
   if (seen0) console.log('[intent]', seen0.act ? seen0.area : 'chat', seen0.hard ? '| hard |' : '|', actionish ? 'keyword' : 'no keyword');
@@ -582,7 +614,7 @@ async function chatTurn(userText, ctx, stream) {
     const reply = await solve(userText, ctx, key, seen0?.act ? seen0.area : '');
     if (reply) { remember(userText, reply); return reply; }
   }
-  const soft = !actionish && (isSoft(userText) || !!seen0?.act);
+  const soft = !actionish && !writing && (isSoft(userText) || !!seen0?.act);
   if (early && soft) early.drop();
   if (cfg.ai.toolModel && (actionish || soft)) {
     try {
@@ -652,6 +684,13 @@ async function chatTurn(userText, ctx, stream) {
           }
           msgs.push({ role: 'tool', tool_call_id: call.id, content: result });
         }
+        // One request, one tool, and it worked: the chat model tells it. That is one short call instead of another long one.
+        const only = msg.tool_calls.length === 1 && round === 0 && done.length === 1 ? msgs.at(-1).content : null;
+        if (only && TOLD.has(done[0]) && !severalSteps(userText) && !(READS.has(done[0]) && CHANGE.test(userText)) && !FAILED_RESULT.test(String(only).trim())) {
+          const reply = { ...(await narrate(userText, only, key, ctx, stream)), action: done[0] };
+          remember(userText, reply);
+          return reply;
+        }
       }
       if (done.length) {
         const reply = { ...(await narrate(userText, msgs.filter((m) => m.role === 'tool').map((m) => m.content), key, ctx)), action: done.join(',') };
@@ -660,6 +699,14 @@ async function chatTurn(userText, ctx, stream) {
       }
     } catch (err) {
       console.error('[brain] tools:', err.message);
+      // Something had to be done or looked up and the brain for that can't be reached: she says so. Handing it to the chat
+      // model instead got made-up answers ("besok nggak ada acara").
+      if (actionish || seen0?.act) {
+        const id = isIndonesian(userText) || tone.language(userText) === 'id', broke = usage.outOfCredit();
+        const text = broke ? (id ? 'Aku nggak bisa ngerjain itu sekarang: saldo OpenRouter-ku habis. Isi dulu di openrouter.ai/credits, nanti aku lanjut lagi.' : 'I can\'t do that right now: my OpenRouter credit has run out. Top it up at openrouter.ai/credits and I\'ll carry on.')
+          : (id ? 'Duh, aku lagi nggak bisa ngecek atau ngerjain apa-apa, otakku nggak nyambung. Coba lagi bentar ya.' : 'Ugh, I can\'t look anything up or do things right now, my brain won\'t connect. Try again in a moment.');
+        return { emotion: 'sad', text, error: broke ? 'credit' : 'api' };
+      }
     }
   }
 
@@ -682,7 +729,7 @@ async function chatTurn(userText, ctx, stream) {
   for (const model of models) {
     if (stream?.onDelta) {
       try {
-        const raw = await (early && !soft && model === early.model ? early.show() : streamModel(model, messages, key, stream.onDelta, stream.signal));
+        const raw = await (early && !soft && model === early.model ? early.show() : streamModel(model, messages, key, stream.onDelta, stream.signal, writing ? 700 : 220));
         history.push({ role: 'user', content: userText }, { role: 'assistant', content: raw });
         save();
         return { ...parse(raw), model, streamed: true };
@@ -698,7 +745,7 @@ async function chatTurn(userText, ctx, stream) {
       }
     }
     try {
-      const raw = honest((await callModel(model, messages, key)).content);
+      const raw = honest((await callModel(model, messages, key, null, writing ? { max_tokens: 700 } : {})).content);
       if (!usable(raw)) throw new Error(`${model}: nothing to show in the reply`);
       history.push({ role: 'user', content: userText }, { role: 'assistant', content: raw });
       save();

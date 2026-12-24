@@ -131,7 +131,31 @@ function quick(body) {
   if (!mustThink.has(body.model)) return { ...body, reasoning: { enabled: false } };
   return { ...body, reasoning: { effort: 'minimal' }, max_tokens: (body.max_tokens || 220) + 1000 };
 }
+// Out of credit (402). "In flight" means only that too much is asked for at once: a moment later, with a smaller answer
+// reserved, it goes through. lowAt: when it last happened, so she can say why she can't do something.
+let lowAt = 0;
+const outOfCredit = () => Date.now() - lowAt < 10 * 60000;
 async function post(body, key, signal) {
+  const res = await post1(body, key, signal);
+  if (res.status !== 402) { if (res.ok) lowAt = 0; return res; }
+  const why = await res.text();
+  if (/in.?flight/i.test(why)) {
+    await new Promise((r) => setTimeout(r, 1200));
+    const again = await post1({ ...body, max_tokens: Math.min(body.max_tokens || 800, 800) }, key, signal);
+    if (again.status !== 402) return again;
+  }
+  lowAt = Date.now();
+  return new Response(why, { status: 402 });
+}
+/** What is left on the OpenRouter account in dollars, or null when it can't be read. */
+async function balance(key) {
+  try {
+    const res = await fetch(`${API}/credits`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10000) });
+    const d = (await res.json()).data;
+    return res.ok && Number.isFinite(d?.total_credits) ? d.total_credits - d.total_usage : null;
+  } catch { return null; }
+}
+async function post1(body, key, signal) {
   const send = () => fetch(`${API}/chat/completions`, { method: 'POST', headers: headers(key), body: JSON.stringify({ ...quick(body), usage: { include: true } }), signal });
   const res = await send();
   if (res.status !== 400 || quick(body).reasoning?.enabled !== false || body.reasoning) return res;
@@ -245,6 +269,6 @@ function periodFor(text) {
 }
 
 module.exports = { spentToday,
-  featureCalls, init, complete, stream, record, allows, overCap, chatModel, takeNotice, settings, summary, report, periodFor, isCostQuestion,
+  featureCalls, balance, outOfCredit, init, complete, stream, record, allows, overCap, chatModel, takeNotice, settings, summary, report, periodFor, isCostQuestion,
   ASK, FEATURES, DEFAULT_CAP, DEFAULT_CHEAP, dateKey,
 };

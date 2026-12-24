@@ -118,14 +118,17 @@
     details.steps ol { margin: 10px 0 6px; padding-left: 20px; }
     details.steps li { margin-bottom: 6px; }
     /* Memory list */
-    #memList, #ruleList, #fileFolders { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: var(--field); max-height: 260px; overflow-y: auto; }
-    #memList li, #ruleList li, #fileFolders li { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 12px; font-size: 13.5px; line-height: 1.45; }
-    #memList li + li, #ruleList li + li, #fileFolders li + li { border-top: 1px solid var(--line); }
-    #memList .txt, #ruleList .txt, #fileFolders .txt { flex: 1; }
-    #memList .cat, #ruleList .cat, #fileFolders .cat { display: inline-block; font-size: 11px; font-weight: 700; color: var(--blossom-deep); background: var(--cream); border-radius: 999px; padding: 1px 8px; margin-right: 6px; }
-    #memList .del, #ruleList .del, #fileFolders .del { font: inherit; font-size: 18px; line-height: 1; color: var(--ink-soft); background: transparent; border: none; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; flex: none; }
-    #memList .del:hover, #ruleList .del:hover, #fileFolders .del:hover { color: var(--blossom-deep); background: var(--cream); }
-    #memList .empty, #ruleList .empty, #fileFolders .empty { color: var(--ink-soft); }
+    #bondBar { display: block; width: 100%; height: 10px; margin: 8px 0 4px; appearance: none; border: none; border-radius: 5px; overflow: hidden; background: var(--line); }
+    #bondBar::-webkit-progress-bar { background: var(--line); }
+    #bondBar::-webkit-progress-value { background: var(--blossom-deep); border-radius: 5px; }
+    #memList, #ruleList, #bondList, #fileFolders { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: var(--field); max-height: 260px; overflow-y: auto; }
+    #memList li, #ruleList li, #bondList li, #fileFolders li { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 12px; font-size: 13.5px; line-height: 1.45; }
+    #memList li + li, #ruleList li + li, #bondList li + li, #fileFolders li + li { border-top: 1px solid var(--line); }
+    #memList .txt, #ruleList .txt, #bondList .txt, #fileFolders .txt { flex: 1; }
+    #memList .cat, #ruleList .cat, #bondList .cat, #fileFolders .cat { display: inline-block; font-size: 11px; font-weight: 700; color: var(--blossom-deep); background: var(--cream); border-radius: 999px; padding: 1px 8px; margin-right: 6px; }
+    #memList .del, #ruleList .del, #bondList .del, #fileFolders .del { font: inherit; font-size: 18px; line-height: 1; color: var(--ink-soft); background: transparent; border: none; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; flex: none; }
+    #memList .del:hover, #ruleList .del:hover, #bondList .del:hover, #fileFolders .del:hover { color: var(--blossom-deep); background: var(--cream); }
+    #memList .empty, #ruleList .empty, #bondList .empty, #fileFolders .empty { color: var(--ink-soft); }
     #memClear[data-armed] { border-color: var(--blossom-deep); color: var(--blossom-deep); }
     .note { margin: 18px 0 0; padding: 14px 16px; border-radius: 16px; background: var(--cream); border: 2px solid var(--line); }
     .note .lab { margin: 0; }
@@ -263,6 +266,17 @@
   <label class="check"><input type="checkbox" id="walk" /><span><span class="lab">Walk along the taskbar</span></span></label>
   <label class="check"><input type="checkbox" id="roam" /><span><span class="lab">Climb onto the window you're using</span>
     <span class="hint">She hops onto its title bar for a while, and jumps off when you move it.</span></span></label>
+  <label class="check"><input type="checkbox" id="followUser" /><span><span class="lab">Join in with what you're doing</span>
+    <span class="hint">You code, she opens her laptop. Music on Spotify, she puts her headphones on. In a call she stays quiet, and late at night she changes into pajamas.
+      Only the kind of app is looked at, on this PC.</span></span></label>
+  <label><span class="lab">The other one comes over</span>
+    <select id="friend">
+      <option value="off">Never</option>
+      <option value="ask">When I ask ("panggil Ren")</option>
+      <option value="sometimes">When I ask, and now and then by surprise</option>
+    </select>
+    <span class="hint">Hana and Ren side by side for a while: they talk, tease each other and watch TV together. It draws a second character, so
+      leave it on "When I ask" on a slow PC. No AI is used, and you can also send them home from the tray menu.</span></label>
   <label><span class="lab">Mischief</span>
     <select id="mischief">
       <option value="off">Off</option>
@@ -530,6 +544,13 @@
     <ul id="memList" aria-label="Remembered facts"></ul>
     <button class="ghost" type="button" id="memClear">Forget everything</button>
     <span class="hint">Forgetting happens right away, no Save needed.</span>
+  </div>
+  <div class="row">
+    <span class="lab">How close you are <span class="state" id="bondName"></span></span>
+    <progress id="bondBar" max="1" value="0" aria-labelledby="bondName"></progress>
+    <span class="hint" id="bondHint"></span>
+    <ul id="bondList" aria-label="Inside jokes and moments"></ul>
+    <button class="ghost" type="button" id="bondReset">Start over as strangers</button>
   </div>
   <div class="row">
     <span class="lab">Rules she learned from you <span class="state" id="ruleCount"></span></span>

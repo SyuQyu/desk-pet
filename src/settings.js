@@ -91,10 +91,13 @@ async function load() {
   listMics(cfg.mic || '');
   $('walk').checked = cfg.walk !== false;
   $('roam').checked = cfg.roam !== false;
+  $('followUser').checked = cfg.followUser !== false;
+  $('friend').value = ['off', 'sometimes'].includes(cfg.friend) ? cfg.friend : 'ask';
   $('autoStart').checked = !!cfg.autoStart;
   $('memOn').checked = cfg.memory?.enabled !== false;
   showMemory(await window.settings.memoryList());
   showRules(await window.settings.rulesList());
+  showBond(await window.settings.bondView());
   $('costCap').value = cfg.cost?.dailyCap ?? 0.5;
   $('cheapModel').value = cfg.cost?.cheapModel || '';
   showCost(await window.settings.usageSummary());
@@ -207,6 +210,8 @@ $('save').addEventListener('click', async () => {
     mic: $('mic').value,
     walk: $('walk').checked,
     roam: $('roam').checked,
+    followUser: $('followUser').checked,
+    friend: $('friend').value,
     autoStart: $('autoStart').checked,
     memory: { ...(cfg.memory || {}), enabled: $('memOn').checked },
     autoUpdate: $('autoUpdate').checked,
@@ -299,6 +304,29 @@ function showRules(rules) {
     ul.append(li);
   }
 }
+function showBond(b) {
+  $('bondName').textContent = `· ${b.name}`;
+  $('bondBar').value = b.part;
+  $('bondHint').textContent = !b.on ? 'Paused while "Remember things about me" is off.' : `${b.days > 1 ? `${b.days} days since you met. ` : ''}${b.next ? `Next: ${b.next}. ` : ''}It grows by talking, never shrinks, and changes only how she talks to you.`;
+  const ul = $('bondList');
+  ul.replaceChildren();
+  if (!b.moments.length) ul.append(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No inside jokes or moments yet. She keeps the ones worth keeping.' }));
+  for (const m of b.moments) {
+    const li = document.createElement('li'), txt = Object.assign(document.createElement('span'), { className: 'txt' });
+    txt.append(Object.assign(document.createElement('span'), { className: 'cat', textContent: m.kind }), m.text);
+    const del = Object.assign(document.createElement('button'), { className: 'del', type: 'button', textContent: '×', title: 'Forget this' });
+    del.setAttribute('aria-label', `Forget: ${m.text}`);
+    del.addEventListener('click', async () => showBond(await window.settings.bondRemove(m.id)));
+    li.append(txt, del);
+    ul.append(li);
+  }
+}
+$('bondReset').addEventListener('click', async () => {
+  const b = $('bondReset'), label = 'Start over as strangers';
+  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Click again to start over'; setTimeout(() => { delete b.dataset.armed; b.textContent = label; }, 4000); return; }
+  delete b.dataset.armed; b.textContent = label;
+  showBond(await window.settings.bondReset());
+});
 $('memClear').addEventListener('click', async () => {
   const b = $('memClear');
   if (!b.dataset.armed) { // two clicks, so a slip doesn't wipe everything
