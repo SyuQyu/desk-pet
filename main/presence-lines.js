@@ -36,6 +36,22 @@ const LINES = {
     ['watch', 'show number {shows} today', 'it\'s called research'],
     ['watch', 'TV with virtual popcorn', 'zero calories, zero taste'],
   ],
+  laptop: [
+    ['play', 'very serious laptop work', 'it\'s one spreadsheet of snacks'],
+    ['watch', 'forty open tabs', 'I need every single one'],
+    ['compete', 'a typing contest', 'against my own typos'],
+    ['play', 'junior developer', 'it works, don\'t touch it'],
+  ],
+  phone: [
+    ['watch', 'cat videos on my phone', 'five minutes, I promise'],
+    ['play', 'professional scrolling', 'my thumb is an athlete'],
+    ['watch', 'my own notifications', 'zero. fine. whatever.'],
+  ],
+  pc: [
+    ['play', 'a jumping game on my tiny PC', 'the lag did it, not me'],
+    ['compete', 'the final boss', 'attempt 47'],
+    ['play', 'just one more round', 'famous last words'],
+  ],
   bed: [
     ['play', 'horizontal mode', 'do not rotate'],
     ['compete', 'the lying down olympics', 'gold medal pending'],

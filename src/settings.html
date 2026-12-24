@@ -118,14 +118,14 @@
     details.steps ol { margin: 10px 0 6px; padding-left: 20px; }
     details.steps li { margin-bottom: 6px; }
     /* Memory list */
-    #memList, #ruleList { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: var(--field); max-height: 260px; overflow-y: auto; }
-    #memList li, #ruleList li { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 12px; font-size: 13.5px; line-height: 1.45; }
-    #memList li + li, #ruleList li + li { border-top: 1px solid var(--line); }
-    #memList .txt, #ruleList .txt { flex: 1; }
-    #memList .cat, #ruleList .cat { display: inline-block; font-size: 11px; font-weight: 700; color: var(--blossom-deep); background: var(--cream); border-radius: 999px; padding: 1px 8px; margin-right: 6px; }
-    #memList .del, #ruleList .del { font: inherit; font-size: 18px; line-height: 1; color: var(--ink-soft); background: transparent; border: none; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; flex: none; }
-    #memList .del:hover, #ruleList .del:hover { color: var(--blossom-deep); background: var(--cream); }
-    #memList .empty, #ruleList .empty { color: var(--ink-soft); }
+    #memList, #ruleList, #fileFolders { list-style: none; margin: 8px 0 10px; padding: 0; border: 2px solid var(--line); border-radius: 14px; background: var(--field); max-height: 260px; overflow-y: auto; }
+    #memList li, #ruleList li, #fileFolders li { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 12px; font-size: 13.5px; line-height: 1.45; }
+    #memList li + li, #ruleList li + li, #fileFolders li + li { border-top: 1px solid var(--line); }
+    #memList .txt, #ruleList .txt, #fileFolders .txt { flex: 1; }
+    #memList .cat, #ruleList .cat, #fileFolders .cat { display: inline-block; font-size: 11px; font-weight: 700; color: var(--blossom-deep); background: var(--cream); border-radius: 999px; padding: 1px 8px; margin-right: 6px; }
+    #memList .del, #ruleList .del, #fileFolders .del { font: inherit; font-size: 18px; line-height: 1; color: var(--ink-soft); background: transparent; border: none; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; flex: none; }
+    #memList .del:hover, #ruleList .del:hover, #fileFolders .del:hover { color: var(--blossom-deep); background: var(--cream); }
+    #memList .empty, #ruleList .empty, #fileFolders .empty { color: var(--ink-soft); }
     #memClear[data-armed] { border-color: var(--blossom-deep); color: var(--blossom-deep); }
     .note { margin: 18px 0 0; padding: 14px 16px; border-radius: 16px; background: var(--cream); border: 2px solid var(--line); }
     .note .lab { margin: 0; }
@@ -210,6 +210,10 @@
   <label><span class="lab">Answers to</span><input type="text" id="wakeNames" />
     <span class="hint">Names she reacts to when you call her, separated by commas. Add how the speech
       recognizer tends to spell it, e.g. hana, hanna, hannah.</span></label>
+
+  <h3>Clothes</h3>
+  <label><span class="lab">Wearing</span><select id="outfit"></select>
+    <span class="hint">Or just tell her: "ganti baju dong", "pake piyama". Each character keeps their own.</span></label>
 
   <h3>Voice</h3>
   <label><span class="lab">Fish Audio voice ID</span>
@@ -481,6 +485,13 @@
   <label class="check"><input type="checkbox" id="dAway" /><span><span class="lab">DM me reminders while I'm away</span>
     <span class="hint">Timers and meeting reminders also come as a DM when nobody has touched the PC for a while.
       Timers you set from Discord always come as a DM.</span></span></label>
+  <div class="row">
+    <span class="lab">Files from your phone</span>
+    <ul id="fileFolders" aria-label="Folders she may take files from"></ul>
+    <button class="ghost" type="button" id="fileAdd">Add a folder</button>
+    <span class="hint" id="fileNote">She can send you a file from these folders in Discord, or read one to answer a question ("kirimin CV-ku yang terbaru").
+      No folder, no files. Passwords, keys and settings files never leave this PC. Needs "Let her control the PC from Discord".</span>
+  </div>
   <label><span class="lab">Away after (minutes without mouse or keyboard)</span><input type="number" id="dAwayMin" min="1" max="240" step="1" /></label>
 
   <h3>Discord profile</h3>

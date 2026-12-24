@@ -7,7 +7,7 @@ const crypto = require('crypto');
 
 // Tools that touch the PC itself; one Settings toggle turns them all off for Discord.
 const PC_TOOLS = new Set(['open_app', 'open_url', 'web_search', 'open_folder', 'media', 'close_app', 'lock_pc', 'power',
-  'set_volume', 'set_brightness', 'window_control', 'find_file', 'open_file',
+  'set_volume', 'set_brightness', 'window_control', 'find_file', 'open_file', 'pc_file', 'change_outfit',
   'spotify_play', 'spotify_control', 'spotify_volume']); // music plays on the PC too
 const CONFIRM_MS = 60000;
 const PAIR_MS = 30 * 60000; // a pairing code is good for 30 minutes

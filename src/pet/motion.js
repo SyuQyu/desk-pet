@@ -103,6 +103,34 @@ function aim(down, fwd, out) {
 }
 const hip = new THREE.Vector3(), knee = new THREE.Vector3(), dir = new THREE.Vector3(), fwd = new THREE.Vector3(), side = new THREE.Vector3();
 const pw = new THREE.Quaternion(), want = new THREE.Quaternion(), space = new THREE.Quaternion();
+const S0 = new THREE.Vector3(), E0 = new THREE.Vector3(), W0 = new THREE.Vector3(), T0 = new THREE.Vector3(), rq = new THREE.Quaternion();
+/** Turns a bone by a rotation given in the world. */
+function turn(bone, q) {
+  bone.parent.getWorldQuaternion(pw); want.copy(pw).invert().multiply(q).multiply(pw);
+  bone.quaternion.premultiply(want); bone.updateMatrixWorld(true);
+}
+/**
+ * Brings a hand to `target` (world), the elbow toward `bend` (world direction), by the shortest turn from where the arm
+ * is, so it works whatever the arm was doing. k blends it in. arm: { upper, lower, hand } bones; `palm`: the hand's
+ * rotation in the world, or null to leave it.
+ */
+export function reach(arm, target, bend, palm, k) {
+  if (k < 0.002 || !arm.upper || !arm.lower || !arm.hand) return;
+  arm.upper.getWorldPosition(S0); arm.lower.getWorldPosition(E0); arm.hand.getWorldPosition(W0);
+  const a = S0.distanceTo(E0), b = E0.distanceTo(W0);
+  T0.copy(W0).lerp(target, k);
+  dir.copy(T0).sub(S0);
+  const d = THREE.MathUtils.clamp(dir.length(), Math.abs(a - b) * 1.05, (a + b) * 0.999); dir.normalize();
+  const cosA = THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1), sin = Math.sqrt(1 - cosA * cosA);
+  fwd.copy(E0).sub(S0).normalize().lerp(bend, k); fwd.addScaledVector(dir, -fwd.dot(dir)).normalize();
+  knee.copy(dir).multiplyScalar(cosA).addScaledVector(fwd, sin); // the way to the elbow
+  turn(arm.upper, rq.setFromUnitVectors(side.copy(E0).sub(S0).normalize(), knee));
+  arm.lower.getWorldPosition(E0); arm.hand.getWorldPosition(W0);
+  turn(arm.lower, rq.setFromUnitVectors(side.copy(W0).sub(E0).normalize(), knee.copy(S0).addScaledVector(dir, d).sub(E0).normalize()));
+  if (!palm) return;
+  arm.hand.parent.getWorldQuaternion(pw).invert();
+  arm.hand.quaternion.slerp(want.copy(pw).multiply(palm), k); arm.hand.updateMatrixWorld(true);
+}
 /**
  * Bends one leg so its ankle is at `ankle` (world), the knee toward `forward` (world) and the foot flat. k blends
  * it in. leg: { upper, lower, foot } normalized bones; `frame` is the world rotation of her standing straight.

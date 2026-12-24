@@ -118,7 +118,7 @@ async function handle(sock, data) {
     return;
   }
   if (m.type !== 'tool' || !m.id || !m.name) return;
-  let image = null;
+  let image = null, file = null;
   const ctx = {
     remote: m.via === 'pc' ? undefined : 'discord',
     userText: m.userText,
@@ -131,10 +131,11 @@ async function handle(sock, data) {
     meeting: actionCtx.meeting,
     discordStatus: actionCtx.discordStatus,
     sendImage: async (buf) => { image = buf.toString('base64'); },
+    sendPcFile: async (buf, name) => { file = { name, data: buf.toString('base64') }; }, // pcfiles.js: only from the folders picked in Settings
   };
   if (m.via !== 'pc') note(`Dari Discord: ${m.name.replace(/_/g, ' ')}`);
   const result = await actions.execute(m.name, m.args || {}, ctx);
-  sock.send(JSON.stringify({ id: m.id, result: String(result), image }));
+  sock.send(JSON.stringify({ id: m.id, result: String(result), image, ...(file ? { file } : {}) }));
 }
 
 // ---------- the pet's conversation on the server ----------

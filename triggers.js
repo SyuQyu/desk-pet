@@ -147,7 +147,7 @@ const findOne = (w) => { const s = String(w || '').toLowerCase().trim(), l = sta
 const NEEDS = 'Failed: this runs on the server, which can\'t be reached right now.';
 const tools = {
   when_then: {
-    description: 'Standing orders of the kind "when X comes in, do Y", done by you alone from then on: "kalau ada email invoice, catat jumlahnya terus ingetin aku", "kalau Andi nge-WA soal jadwal, cek kalender terus siapin balesan", "kalau ada meeting baru sama client, bikinin to-do siapin materi", "setengah jam sebelum meeting sama X, rangkumin email terakhirnya". You can then note things, remind, add to-dos and spending, draft mail and replies, look in their mail, chats and calendar; anything that is sent still asks them. add / list / remove.',
+    description: 'Standing orders of the kind "when X comes in, do Y", done by you alone from then on: "kalau ada email invoice, catat jumlahnya terus ingetin aku", "kalau Andi nge-WA soal jadwal, cek kalender terus siapin balesan", "kalau ada meeting baru sama client, bikinin to-do siapin materi", "setengah jam sebelum meeting sama X, rangkumin email terakhirnya". You can then note things, remind, add to-dos and spending, draft mail and replies, look in their mail, chats and calendar; anything that is sent still asks them. add / list ("yang otomatis kalau ada email apa aja") / remove.',
     params: {
       action: { type: 'string', enum: ['add', 'list', 'remove'] },
       on: { type: 'string', enum: ON, description: 'add: where it comes in' },

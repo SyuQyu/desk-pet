@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('pet', {
   peekEnd: (stay) => ipcRenderer.invoke('peek-end', !!stay),
   onPeekLost: (fn) => ipcRenderer.on('peek-lost', () => fn()),
   onActivity: (fn) => ipcRenderer.on('pet-activity', (_e, a) => fn(a)),
+  saveOutfit: (name) => ipcRenderer.send('pet-outfit', name),
   activityDone: (id, text) => ipcRenderer.send('pet-activity-done', id, text),
   chatStream: (id, text, images) => ipcRenderer.invoke('chat-stream', id, text, images),
   chatCancel: (id) => ipcRenderer.send('chat-cancel', id),

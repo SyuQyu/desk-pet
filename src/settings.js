@@ -6,7 +6,7 @@ const EDGE = {
   id: ['id-ID-GadisNeural', 'id-ID-ArdiNeural', 'en-US-AvaMultilingualNeural', 'en-US-EmmaMultilingualNeural',
     'en-US-AndrewMultilingualNeural', 'en-US-BrianMultilingualNeural'],
 };
-let cfg, keys, editing;
+let cfg, keys, wardrobe = {}, editing;
 const FOCUS_DEFAULTS = { minutes: 25, shortBreak: 5, longBreak: 15, longEvery: 4, autoStart: false, nudges: true, distractions: [], letThrough: [] };
 const num = (id, lo, hi, d) => Math.min(hi, Math.max(lo, Math.round(Number($(id).value)) || d));
 const list = (id) => $(id).value.split(',').map((x) => x.trim()).filter(Boolean);
@@ -28,6 +28,9 @@ function showCharacter(key) {
   $('personality').value = c.personality || '';
   $('wakeNames').value = (c.wakeNames || [c.name]).join(', ');
   $('fishId').value = c.voice?.fish?.referenceId || '';
+  const all = { ...wardrobe[key], auto: 'their own choice: another one each day, pajamas at night' };
+  $('outfit').replaceChildren(...Object.entries(all).map(([n, d]) => new Option(`${n[0].toUpperCase()}${n.slice(1)} (${d})`, n)));
+  $('outfit').value = all[cfg.outfit?.[key]] ? cfg.outfit[key] : 'everyday';
   fillSelect($('edgeEn'), EDGE.en, c.voice?.voices?.en);
   fillSelect($('edgeId'), EDGE.id, c.voice?.voices?.id);
 }
@@ -38,6 +41,7 @@ function stash() {
   c.name = $('name').value.trim() || c.name;
   c.personality = $('personality').value.trim();
   c.wakeNames = $('wakeNames').value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  cfg.outfit = { ...(cfg.outfit || {}), [editing]: $('outfit').value };
   c.voice = c.voice || {};
   c.voice.fish = { ...(c.voice.fish || {}), referenceId: fishId($('fishId').value) };
   c.voice.voices = { en: $('edgeEn').value, id: $('edgeId').value };
@@ -76,7 +80,7 @@ function showCost(s) {
 }
 
 async function load() {
-  ({ config: cfg, keys } = await window.settings.load());
+  ({ config: cfg, keys, wardrobe } = await window.settings.load());
   for (const [k, c] of Object.entries(cfg.characters)) {
     const el = document.querySelector(`[data-name="${k}"]`);
     if (el) el.textContent = c.name;
@@ -136,6 +140,7 @@ async function load() {
   $('focusMin').value = f.minutes; $('focusShort').value = f.shortBreak; $('focusLong').value = f.longBreak; $('focusEvery').value = f.longEvery;
   $('focusAuto').checked = !!f.autoStart; $('focusNudge').checked = f.nudges !== false;
   $('focusApps').value = (f.distractions || []).join(', '); $('focusLet').value = (f.letThrough || []).join(', ');
+  fileFolders = [...(cfg.files?.folders || [])]; showFolders();
   $('sleepMin').value = Math.round((cfg.sleepAfterSec ?? 120) / 60);
   $('chatModel').value = cfg.ai?.chatModel || '';
   $('toolModel').value = cfg.ai?.toolModel || '';
@@ -146,6 +151,27 @@ async function load() {
 
 document.querySelectorAll('.who button').forEach((b) => b.addEventListener('click', () => showCharacter(b.dataset.char)));
 document.querySelectorAll('a[data-href]').forEach((a) => a.addEventListener('click', () => window.settings.openLink(a.dataset.href)));
+
+// The folders she may take files from when you ask from your phone (pcfiles.js checks them again on every file).
+let fileFolders = [];
+function showFolders() {
+  const ul = $('fileFolders');
+  ul.replaceChildren();
+  if (!fileFolders.length) ul.append(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'None, so she can\'t send or read files.' }));
+  for (const f of fileFolders) {
+    const li = document.createElement('li');
+    const del = Object.assign(document.createElement('button'), { className: 'del', type: 'button', textContent: '×', title: 'Remove this folder from the list' });
+    del.setAttribute('aria-label', `Remove folder from the list: ${f}`);
+    del.addEventListener('click', () => { fileFolders = fileFolders.filter((x) => x !== f); showFolders(); tabs.touch($('fileAdd')); });
+    li.append(Object.assign(document.createElement('span'), { className: 'txt', textContent: f }), del);
+    ul.append(li);
+  }
+}
+$('fileAdd').addEventListener('click', async () => {
+  const r = await window.settings.pickFolder();
+  if (r.error) { $('status').textContent = `Can't use that one: ${r.error}.`; return; }
+  if (r.path && !fileFolders.includes(r.path)) { fileFolders.push(r.path); showFolders(); tabs.touch($('fileAdd')); }
+});
 
 $('testVoice').addEventListener('click', async () => {
   stash();
@@ -191,6 +217,8 @@ $('save').addEventListener('click', async () => {
     spotify: { focusMusic: $('spFocus').checked, focusPlaylist: $('spFocusList').value.trim() },
     presence: { enabled: $('pOn').checked, about: $('pAbout').checked, daily: $('pDaily').checked, button: $('pButton').checked },
     discord: { allowPc: $('dPc').checked, allowLook: $('dLook').checked, awayDm: $('dAway').checked, awayMinutes: num('dAwayMin', 1, 240, 10) },
+    files: { folders: fileFolders },
+    outfit: cfg.outfit,
     mischief: $('mischief').value,
     performance: $('perf').value,
     learning: { ...(cfg.learning || {}), enabled: $('learnOn').checked, nudges: $('learnNudges').checked },

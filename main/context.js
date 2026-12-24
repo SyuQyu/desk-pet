@@ -16,6 +16,7 @@ if (!fs.existsSync(CONFIG_FILE)) fs.copyFileSync(path.join(APP_DIR, 'config.json
 const config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
 if (config.autoStart === undefined) config.autoStart = app.isPackaged;
 if (process.env.PET_CHARACTER) config.character = process.env.PET_CHARACTER; // testing override
+if (process.env.PET_OUTFIT) config.outfit = { female: process.env.PET_OUTFIT, male: process.env.PET_OUTFIT }; // testing override
 if (process.env.PET_NOWALK) config.walk = false;
 if (process.env.PET_NOSLEEP) config.sleepAfterSec = 1e9;
 const MODELS_DIR = path.join(USER_DIR, 'models');

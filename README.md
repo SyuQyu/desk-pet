@@ -122,6 +122,11 @@ her own now and then, or when asked ("joget dong", "dance for me", "dadah").
     upside down from the top edge, or from behind the side of a window (she moves with it). Move the mouse onto
     her and she's caught.
   - *Sit on a window* ("duduk di atas jendela"): she sits on its title bar and rides along when you drag it.
+  - *Laptop, phone, PC* ("main laptop yuk", "main hp dong", "main game dong"): sits down and types on a laptop, scrolls on
+    a phone, or puts on headphones and plays a little game at a desk. Also now and then without being asked.
+  - *Clothes* ("ganti baju dong", "pake piyama", "pake baju santa"): seven outfits for each character, painted onto the
+    model's own clothes (`src/pet/outfits.js`), so nothing is downloaded. Remembered per character; "auto" (or Settings →
+    Character → Clothes) picks another one each day and pajamas at night. Works on VRoid-style models.
   - *Glitch* ("glitch dong"): a digital flicker, also now and then when she's flustered.
   - "bangun" / "udahan" stops whatever she's doing. A poke gets a reaction; picking her up ends it.
   - Nicer props: `scripts/make-props.py` builds a rounded TV, bed and pouf in Blender (headless, no downloads) into
@@ -200,6 +205,17 @@ How it behaves:
   nobody has touched the PC for N minutes (default 10).
 - The bot reconnects by itself after a drop (and retries with back-off when there's no internet at start).
   Only the `DirectMessages` intent is used. The owner's Discord user ID is saved in `config.json` → `discord`.
+
+### Two brains, people and files
+- **Hard questions** (several steps, planning, comparing) go to a stronger model (`ai.smartModel` in `config.json`, default
+  `anthropic/claude-haiku-5.5`, `""` turns it off); everything else stays on the cheap ones. Once the daily cap is reached only
+  the cheap ones are used.
+- **People** (`people.js`): a short note per person from WhatsApp, mail and the calendar: who they are and what was promised.
+  Ask "aku janji apa aja ke Rina?". Kept in `data/people.json`; "lupain catatan soal Rina" removes one.
+- **Files from your phone** (`pcfiles.js`): "kirimin CV-ku yang terbaru" in Discord sends a file from the PC, or reads it to
+  answer a question. Only from folders you add in Settings → Connections; key, password and settings files are always refused.
+- **Exam**: `node scripts/exam.js` asks the real models about sixty things in a made-up world and scores what she does. It costs
+  around $0.25 and is not part of `npm test`.
 
 ### Her on your Discord profile (`main/presence.js`, optional)
 Turn on **Show her on my Discord profile** (tray, or Settings → Connections) and she becomes your Discord activity while the
@@ -582,7 +598,7 @@ or `PET_SELFTEST_CLIP_MENU=2500` (or press Ctrl+Alt+C) with `PET_SELFTEST_CLIP_P
 `PET_PERF_LOG=1` logs the frames drawn per second every 5 s; `PET_METRICS=cpu.csv` writes every process's CPU %
 (`app.getAppMetrics()`, a share of all cores) each second, and `PET_METRICS_HIDE=4000` hides her after 4 s.
 `PET_SELFTEST_MODE=talk` pins her talking.
-`PET_SELFTEST_ACT=tv|bed|bed:sleep|peek:left|peek:right|peek:top|peek:window|sit_window|glitch|stop` asks her to do
+`PET_SELFTEST_ACT=tv|bed|bed:sleep|peek:left|peek:right|peek:top|peek:window|sit_window|laptop|phone|pc|outfit:<name>|glitch|stop` asks her to do
 that the way the `pet_activity` tool does and logs her answer; several with commas, `PET_SELFTEST_ACT_EVERY` ms apart
 (default 4000). Random activities are off for that run.
 `PET_SELFTEST_BRIEFING=1` lets the daily briefing fire during a self-test as if you were at the PC: write

@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('settings', {
   discordConnect: (keys) => ipcRenderer.invoke('discord-connect', keys),
   discordDisconnect: () => ipcRenderer.invoke('discord-disconnect'),
   discordUnpair: () => ipcRenderer.invoke('discord-unpair'),
+  pickFolder: () => ipcRenderer.invoke('settings-pick-folder'),
   presenceState: () => ipcRenderer.invoke('presence-state'),
   onPresenceState: (fn) => ipcRenderer.on('presence-state', (_e, s) => fn(s)),
   onDiscordState: (fn) => ipcRenderer.on('discord-state', (_e, s) => fn(s)),

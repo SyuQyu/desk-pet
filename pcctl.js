@@ -76,6 +76,7 @@ if (-not $hit) { 'NONE'; exit }
 `;
 
 // ---------- files ----------
+const pcfiles = require('./pcfiles');
 const HOME = os.homedir();
 const ROOTS = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Videos', 'Music', 'OneDrive'].map((d) => path.join(HOME, d)).filter((d) => fs.existsSync(d));
 const SKIP = /^(node_modules|\.git|\.cache|AppData|\$Recycle\.Bin|__pycache__|venv|\.venv|dist|build)$/i;
@@ -104,12 +105,13 @@ function findFiles({ query, days, ext }) {
       hits.push({ path: full, mtime: st.mtimeMs, size: st.size });
     }
   };
-  for (const r of ROOTS) walk(r, 0);
+  const roots = [...ROOTS, ...pcfiles.picked()];
+  for (const r of roots.filter((x, i) => !roots.some((y, j) => j !== i && pcfiles.inside(x, y) && (j < i || !pcfiles.inside(y, x))))) walk(r, 0);
   return hits.sort((a, b) => b.mtime - a.mtime).slice(0, 8);
 }
 const human = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const when = (t) => new Date(t).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' });
-const insideHome = (p) => { const r = path.resolve(p); return r.toLowerCase().startsWith(HOME.toLowerCase() + path.sep); };
+const insideHome = (p) => { const r = path.resolve(p); return r.toLowerCase().startsWith(HOME.toLowerCase() + path.sep) || pcfiles.picked().some((d) => pcfiles.inside(r, d)); };
 
 function tools({ findApp, shell }) {
   return {
@@ -178,7 +180,7 @@ function tools({ findApp, shell }) {
       },
     },
     find_file: {
-      description: 'Find the user\'s files by name in Desktop, Documents, Downloads, Pictures, Videos, Music and OneDrive (newest first). "cari file laporan", "file pdf yang aku download kemarin" (ext pdf, days 2). Then open_file to open one.',
+      description: 'Find the user\'s files by name in Desktop, Documents, Downloads, Pictures, Videos, Music and OneDrive (newest first). "cari file laporan", "file pdf yang aku download kemarin" (ext pdf, days 2). Then open_file to open one on the PC, or pc_file to send it to their phone or read what is in it.',
       params: {
         query: { type: 'string', description: 'Words in the file name; can be empty when ext/days narrow it' },
         ext: { type: 'string', description: 'Optional extensions, e.g. "pdf" or "docx,xlsx"' },

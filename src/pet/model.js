@@ -10,6 +10,7 @@ import { loadJsonClip, relaxFingers } from '../clip-json.js';
 import { cfg } from './config.js';
 import { body, frameModel } from './stage.js';
 import { makeVrmRig, faceForward } from './rig-vrm.js';
+import { readClothes, wear, outfitFor } from './outfits.js';
 import { makeGlbRig } from './rig-glb.js';
 import { makePlaceholderRig } from './rig-placeholder.js';
 
@@ -33,6 +34,10 @@ async function loadModel(url) {
     VRMUtils.rotateVRM0(vrm);
     // Retarget clips while the model is still at its original scale (hip motion is scaled to it).
     vrm.scene.updateMatrixWorld(true);
+    try { // her clothes are never a reason not to appear
+      const own = cfg.outfit?.[cfg.characterKey === 'male' ? 'male' : 'female'] || 'everyday', name = own === 'auto' ? outfitFor() : own;
+      if (readClothes(vrm) && name !== 'everyday') wear(name);
+    } catch (e) { console.error('[outfit]', e); }
     const clips = (await Promise.all(Object.entries(ownClips(cfg.animations)).map(([name, u]) =>
       (/\.json$/i.test(u) ? loadJsonClip : loadMixamoClip)(u, vrm, name).catch((err) => { console.error('clip failed', name, err); return null; })))).filter(Boolean);
     relaxFingers(clips, vrm);

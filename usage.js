@@ -12,7 +12,7 @@ const path = require('path');
 const { dateKey } = require('./util');
 
 const API = 'https://openrouter.ai/api/v1';
-const FEATURES = ['chat', 'tools', 'memory', 'whatsapp', 'briefing', 'screen', 'tiktok', 'clipboard', 'jobs'];
+const FEATURES = ['chat', 'tools', 'smart', 'memory', 'whatsapp', 'briefing', 'screen', 'tiktok', 'clipboard', 'jobs'];
 const OPTIONAL = new Set(['memory', 'whatsapp', 'screen', 'jobs']); // paused past the cap
 const DEFAULT_CAP = 0.5;
 const DEFAULT_CHEAP = 'google/gemini-2.5-flash-lite'; // $0.10 / $0.40 per M tokens (Dec 2026), vs $1 / $3 for Hermes 4 405B
@@ -50,6 +50,7 @@ function settings() {
   return { dailyCap: Number.isFinite(cap) && cap >= 0 ? cap : DEFAULT_CAP, cheapModel: String(c.cheapModel || DEFAULT_CHEAP) };
 }
 const spentToday = () => today().cost;
+const featureCalls = (f) => today().features[f]?.calls || 0;
 function overCap() { const { dailyCap } = settings(); return dailyCap > 0 && spentToday() >= dailyCap; }
 // false for the optional paid features while over the cap; the caller says why it skipped.
 function allows(feature) { return !(OPTIONAL.has(feature) && overCap()); }
@@ -227,8 +228,10 @@ const ASK = /\b(cost|costs|costing|spend|spent|spending|biaya|habis berapa|ngabi
 function isCostQuestion(text) {
   const t = String(text || '');
   if (!ASK.test(t)) return false;
+  const her = /\b(kamu|you|hana|ren|ai|openrouter)\b/i.test(t);
+  if (!her && (t.length > 60 || /\b(makan|jajan|bensin|parkir|belanja|transport\w*|cicilan|kos|hotel|nginep|tiket|lunch|dinner|food|rent)\b/i.test(t))) return false;
   // The user's own spending (money.js), unless she herself is named.
-  if (/\b(pengeluaran\w*|(uang|duit)(ku| aku| gue| gw)|(aku|gue|gw|ku) (udah |dah )?(habis|abis)|buat (makan|jajan|bensin|transport|belanja)\w*|my spending|did i spend|i spent)\b/i.test(t) && !/\b(kamu|you|hana|ren|ai|openrouter)\b/i.test(t)) return false;
+  if (/\b(pengeluaran\w*|(uang|duit)(ku| aku| gue| gw)|(aku|gue|gw|ku) (udah |dah )?(habis|abis)|buat (makan|jajan|bensin|transport|belanja)\w*|my spending|did i spend|i spent)\b/i.test(t) && !her) return false;
   return /\b(habis berapa|abis berapa|ngabisin|berapa|how much|what did)\b/i.test(t)
     && /\b(kamu|you|hana|ren|ai|openrouter|hari ini|today|minggu|week|bulan|month|kemarin|yesterday)\b/i.test(t);
 }
@@ -241,7 +244,7 @@ function periodFor(text) {
   return 'today';
 }
 
-module.exports = {
-  init, complete, stream, record, allows, overCap, chatModel, takeNotice, settings, summary, report, periodFor, isCostQuestion,
+module.exports = { spentToday,
+  featureCalls, init, complete, stream, record, allows, overCap, chatModel, takeNotice, settings, summary, report, periodFor, isCostQuestion,
   ASK, FEATURES, DEFAULT_CAP, DEFAULT_CHEAP, dateKey,
 };

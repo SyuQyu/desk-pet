@@ -106,7 +106,7 @@ function petSnapshot() {
       const every = Number(process.env.PET_SELFTEST_ACT_EVERY || 4000);
       process.env.PET_SELFTEST_ACT.split(',').forEach((a, i) => setTimeout(() => {
         const [kind, arg] = a.trim().split(':');
-        const opts = kind === 'bed' && arg === 'sleep' ? { sleep: true } : arg ? { where: arg } : {};
+        const opts = kind === 'bed' && arg === 'sleep' ? { sleep: true } : kind === 'outfit' ? { outfit: arg } : arg ? { where: arg } : {};
         const name = { tv: 'watch_tv' }[kind] || kind;
         require('./activities').petActivity(name, opts).then((r) => console.log('[selftest] activity', a, '->', r));
       }, 2500 + i * every));

@@ -190,4 +190,12 @@ ipcMain.on('pet-activity-done', (_e, id, text) => {
   if (r) { pending.delete(id); r(String(text || 'Done.')); }
 });
 
+// What she changed into is kept for the next start, for each character.
+ipcMain.on('pet-outfit', (_e, name) => {
+  const { config, saveConfigKey } = require('./context');
+  if (process.env.PET_SELFTEST || !(name === 'auto' || require('../wardrobe').NAMES.includes(name))) return;
+  config.outfit = { ...(config.outfit || {}), [config.character === 'male' ? 'male' : 'female']: name };
+  saveConfigKey('outfit', config.outfit);
+});
+
 module.exports = { petActivity, videoWindow, targetWindow, VIDEO_TITLE, cleanTitle };

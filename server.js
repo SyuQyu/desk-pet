@@ -23,6 +23,7 @@ const jobs = require('./jobs');
 const money = require('./money');
 const reports = require('./reports');
 const promises = require('./promises');
+const people = require('./people');
 const work = require('./work');
 const voice = require('./voice');
 const files = require('./files');
@@ -67,6 +68,11 @@ const delegate = {
   async run(name, args, ctx) {
     const r = await relay.call(name, args, ctx.userText, 90000, ctx.via || 'discord');
     if (r.image && ctx.sendImage) await ctx.sendImage(Buffer.from(r.image, 'base64'), 'screen.jpg');
+    if (r.file?.data && name === 'pc_file') { // a file from the PC (pcfiles.js): to the user in Discord, or opened in the sandbox and read
+      const buf = Buffer.from(r.file.data, 'base64'), fname = path.basename(String(r.file.name || 'file'));
+      if (args.action === 'read') return files.block([await files.take(fname, buf)]).replace('The user sent the file', 'From the user\'s PC, the file').slice(0, 26000);
+      return (await discord.dmFile('', buf, fname).catch((e) => { log('[pc_file]', e.message); return null; })) ? `Sent ${fname} to the user in Discord.` : `Failed: Discord didn't take ${fname}.`;
+    }
     return String(r.result || 'Done.');
   },
 };
@@ -339,6 +345,17 @@ practice.start({
 });
 selfcheck.start({ log, think: brain.think, dm: (text) => discord.dm(text), propose, ready: () => discord.getState().status === 'ready' });
 promises.start({ log, think: brain.think, recent: (id, n) => wa.recent(id, n), dm: (text) => discord.dm(text) });
+people.start({
+  log, think: brain.think, allowed: () => usage.allows('memory'), ready: () => wa.getState().status === 'ready',
+  chats: (q) => wa.findChats(q), recent: (id, n) => wa.recent(id, n, { hear: 2 }),
+  // The people the user answered most in the last two weeks.
+  busiest: async () => {
+    const n = {}; for (const p of persona._state().data.pairs) if (p.at > Date.now() - 14 * 86400000 && !/@g\.us$/.test(p.chatId)) n[p.chatId] = (n[p.chatId] || 0) + 1;
+    return Promise.all(Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 5).map(async ([chatId]) => ({ chatId, name: await wa.nameOf(chatId) })));
+  },
+  mail: async (q, n) => { if (!google.isConnected()) throw new Error('Google is not connected'); return google.mailSearch(q, n); },
+  events: async (from, to) => { if (!google.isConnected()) throw new Error('Google is not connected'); return google.events(from, to); },
+});
 // A connection that needs the user (WhatsApp QR, Google login) is said once a day until it's fixed.
 const nagged = {};
 setInterval(() => {

@@ -16,6 +16,7 @@ const { buildTrayMenu } = require('./tray');
 ipcMain.handle('settings-load', () => ({
   config: JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')),
   keys: keyFlags(),
+  wardrobe: require('../wardrobe').WARDROBE,
 }));
 
 ipcMain.handle('settings-save', (_e, patch, keys) => {
@@ -67,6 +68,13 @@ ipcMain.handle('memory-clear', () => { memory.clear(); return memory.list(); });
 ipcMain.handle('rules-list', () => rules.list().reverse());
 ipcMain.handle('rules-delete', (_e, id) => { rules.remove(String(id)); return rules.list().reverse(); });
 ipcMain.handle('usage-summary', () => usage.summary());
+// A folder her phone side may take files from (pcfiles.js). Picked in Windows' own dialog; { path } or { error }.
+ipcMain.handle('settings-pick-folder', async () => {
+  const r = await require('electron').dialog.showOpenDialog({ title: 'Folder she may send files from', properties: ['openDirectory', 'dontAddToRecent'] });
+  if (r.canceled || !r.filePaths[0]) return {};
+  const bad = require('../pcfiles').badFolder(r.filePaths[0]);
+  return bad ? { error: bad } : { path: r.filePaths[0] };
+});
 ipcMain.handle('settings-open-link', (_e, url) => {
   if (/^https:\/\/(discord\.com|fish\.audio|openrouter\.ai|console\.groq\.com|app\.monid\.ai|console\.cloud\.google\.com|developer\.spotify\.com|www\.spotify\.com|www\.mixamo\.com|github\.com\/SyuQyu\/desk-pet|github\.com\/settings|api\.slack\.com)\//.test(url) || url === 'https://github.com/SyuQyu/desk-pet') shell.openExternal(url);
 });

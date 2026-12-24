@@ -202,6 +202,14 @@ async function findChat(name) {
   return best ? { chatId: best[1].id._serialized, name: best[1].name, isGroup: best[1].isGroup } : null;
 }
 
+// Every chat with all of these words in its name, for people.js: more than one Andi has to be asked about.
+async function findChats(words) {
+  if (state.status !== 'ready') throw new Error('WhatsApp is not connected');
+  const w = String(words).toLowerCase().split(/\s+/).filter(Boolean);
+  return (await client.getChats()).filter((c) => w.length && w.every((x) => (c.name || '').toLowerCase().includes(x)))
+    .map((c) => ({ chatId: c.id._serialized, name: c.name, isGroup: c.isGroup }));
+}
+
 // Unread chats with their newest messages, for "ada WA masuk?".
 async function unread(max = 6) {
   if (state.status !== 'ready') throw new Error('WhatsApp is not connected');
@@ -327,4 +335,4 @@ async function deleteChat(chatId, { clear = false } = {}) {
   return true;
 }
 
-module.exports = { start, stop, logout, send, findChat, nameOf, unread, recent, search, waiting, answers, myStyle, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };
+module.exports = { start, stop, logout, send, findChat, findChats, nameOf, unread, recent, search, waiting, answers, myStyle, mine, deleteMine, deleteChat, getState: () => state, BROWSERS };

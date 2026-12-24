@@ -5,8 +5,8 @@ const fs = require('fs'), os = require('os'), path = require('path');
 const intent = require('../intent'), jobs = require('../jobs'), actions = require('../actions');
 
 test('intent: reads the model\'s JSON, survives rubbish and slowness, skips small talk', async () => {
-  assert.deepEqual(intent.parse('```json\n{"act":true,"area":"computer"}```'), { act: true, area: 'computer' });
-  assert.deepEqual(intent.parse('{"act":true,"area":"chat"}'), { act: false, area: 'chat' });
+  assert.deepEqual(intent.parse('```json\n{"act":true,"area":"computer"}```'), { act: true, area: 'computer', hard: false });
+  assert.deepEqual(intent.parse('{"act":true,"area":"chat"}'), { act: false, area: 'chat', hard: false });
   assert.equal(intent.parse('sure!'), null);
   assert.equal(await intent.read('x', [], () => new Promise(() => {}), 20), null);
   assert.equal(await intent.read('x', [], async () => { throw new Error('down'); }), null);

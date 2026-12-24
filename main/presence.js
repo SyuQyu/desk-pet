@@ -62,7 +62,7 @@ function sceneOf(p, phase = 'off', idle = 0) {
   if (phase === 'focus') return 'focus';
   if (p.busy) return 'think';
   if (p.talk) return 'talk';
-  if (p.activity === 'tv') return 'tv';
+  if (['tv', 'laptop', 'phone', 'pc'].includes(p.activity)) return p.activity;
   if (p.mode === 'sleep') return 'sleep';
   if (p.activity === 'bed') return 'bed';
   if (idle >= AWAY_S) return 'away';
@@ -75,7 +75,7 @@ function sceneOf(p, phase = 'off', idle = 0) {
 }
 const COUNTED = { dance: 'dances', sleep: 'naps', tv: 'shows', carried: 'carries' };
 // Passing moments don't replace a line by themselves (she walks and smiles all day); these do.
-const BIG = new Set(['tv', 'sleep', 'bed', 'dance', 'focus', 'break', 'away', 'hanging', 'carried', 'peek', 'talk']);
+const BIG = new Set(['tv', 'laptop', 'phone', 'pc', 'sleep', 'bed', 'dance', 'focus', 'break', 'away', 'hanging', 'carried', 'peek', 'talk']);
 function petState(p) {
   if (p.poke) { count('pokes'); pokedAt.push(Date.now()); pokedAt.splice(0, pokedAt.length - 5); return; }
   if (['happy', 'annoyed', 'shy'].includes(p.emotion)) felt = { mood: p.emotion, at: Date.now() };
@@ -187,7 +187,7 @@ function choose(sc, { kind = null, who = 'female', c = {}, d, extra = [] } = {})
   recent.push(got.l[1]); if (recent.length > 14) recent.shift();
   return { from: pool.name, verb: got.f[0], details: got.f[1], state: got.f[2] };
 }
-const PIC = { idle: 'idle', walk: 'walk', dance: 'dance', tv: 'tv', bed: 'sleep', sleep: 'sleep', carried: 'carried', hanging: 'carried', happy: 'happy', annoyed: 'annoyed', shy: 'shy', think: 'think', talk: 'talk', focus: 'read', break: 'tea', peek: 'shy', perched: 'wave', away: 'read', late: 'late', code: 'code', game: 'game', design: 'paint', meet: 'meet', counts: 'annoyed', weekend: 'dance', morning: 'morning' };
+const PIC = { laptop: 'code', phone: 'happy', pc: 'game', idle: 'idle', walk: 'walk', dance: 'dance', tv: 'tv', bed: 'sleep', sleep: 'sleep', carried: 'carried', hanging: 'carried', happy: 'happy', annoyed: 'annoyed', shy: 'shy', think: 'think', talk: 'talk', focus: 'read', break: 'tea', peek: 'shy', perched: 'wave', away: 'read', late: 'late', code: 'code', game: 'game', design: 'paint', meet: 'meet', counts: 'annoyed', weekend: 'dance', morning: 'morning' };
 const MOMENT_PIC = { focus: 'happy', meet: 'tea', job: 'code', woke: 'morning', back: 'wave', level: 'dance', record: 'annoyed' };
 // The light in her room follows the clock: pictures there are more than one of. The others have their own light.
 const LIGHTS = { idle: { day: 'idle-day', dusk: 'idle', night: 'idle-night' }, walk: { day: 'walk', dusk: 'walk', night: 'walk-night' }, happy: { night: 'happy-night' }, wave: { night: 'wave-night' }, talk: { night: 'talk-night' }, think: { day: 'think-day' }, code: { night: 'code-night' } };

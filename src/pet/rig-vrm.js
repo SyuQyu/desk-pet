@@ -18,7 +18,7 @@ import { cfg } from './config.js';
 import { lerp } from './util.js';
 import { body, lookTarget, PX, LEDGE_PX } from './stage.js';
 import { rotateWorld } from './bones.js';
-import { Inertia, Spring, plantLeg } from './motion.js';
+import { Inertia, Spring, plantLeg, reach } from './motion.js';
 import { POSES } from './poses.js';
 
 const WAVE_FIX = Number(cfg.waveFix ?? 0.6);
@@ -361,10 +361,37 @@ export function makeVrmRig(vrm, clips = []) {
   const HEAD_R = 0.14; // head radius + a hand's thickness, in world units (the character is 1.6 tall)
   // The top of her head: her skull is a ball around a point above the head bone, so this holds lying down as well.
   const SKULL = 0.1, crown = bones.head ? 1.6 - body.worldToLocal(bones.head.getWorldPosition(new THREE.Vector3())).y - SKULL : 0, hq = new THREE.Quaternion(), up = new THREE.Vector3();
-  const CALM = new Set(['idle', 'sleep', 'perch', 'sit', 'lie']);
+  // Hands on a keyboard or round a phone (POSES[..].hands). She types in bursts, with little pauses to think.
+  const handsK = new Spring(), PALMS = {}; let hands = null, tapT = 0, burst = 1;
+  {
+    const X = (a, b, c) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...a), new THREE.Vector3(...b), new THREE.Vector3(...c)));
+    // From the T-pose (arms out, palms down): fingers forward and a little down; or fingers up, palm to her face.
+    const down = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.22), tiltBack = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.5);
+    PALMS.type = { left: down.clone().multiply(X([0, 0, 1], [0, 1, 0], [-1, 0, 0])), right: down.clone().multiply(X([0, 0, -1], [0, 1, 0], [1, 0, 0])) };
+    PALMS.hold = { left: tiltBack.clone().multiply(X([-0.35, 0.94, 0], [0, 0, 1], [0.94, 0.35, 0])), right: tiltBack.clone().multiply(X([-0.35, -0.94, 0], [0, 0, 1], [-0.94, 0.35, 0])) };
+  }
+  const handAt = new THREE.Vector3(), bendTo = new THREE.Vector3(), palmQ = new THREE.Quaternion(), bodyQ = new THREE.Quaternion();
+  function useHands(s, dt) {
+    const want = isPose(current) ? POSES[current].hands : null;
+    if (want) hands = want;
+    const k = handsK.to(want ? 1 : 0, 0.13, dt);
+    if (!hands || k < 0.002) return;
+    tapT += dt;
+    burst = lerp(burst, Math.sin(tapT * 0.9) + Math.sin(tapT * 0.37 + 1) * 0.8 > -0.35 ? 1 : 0, Math.min(1, dt * 6));
+    vrm.scene.updateMatrixWorld(true);
+    body.getWorldQuaternion(bodyQ);
+    ARMS.forEach((a, i) => {
+      const side = i ? 'right' : 'left', [x, y, z] = hands[side], tap = Math.max(0, Math.sin(tapT * (i ? 15.3 : 13.1) + i * 2)) * hands.tap * burst;
+      body.localToWorld(handAt.set(x + Math.sin(tapT * (1.1 + i * 0.3) + i) * 0.006 * burst, (s.seatLift || 0) + y + tap, z));
+      bendTo.set(i ? -0.55 : 0.55, -1, -0.35).normalize().applyQuaternion(bodyQ);
+      palmQ.copy(bodyQ).multiply(PALMS[hands.palm][side]); if (flip < 0) palmQ.multiply(turned);
+      reach(a, handAt, bendTo, palmQ, Math.min(1, k));
+    });
+  }
+  const CALM = new Set(['idle', 'sleep', 'perch', 'sit', 'lie', 'laptop', 'phone', 'desk']);
   return {
     // Calm poses look fine at a lower frame rate; anything else, or easing from one into another, needs the full one.
-    moving: () => (!mixer ? false : !CALM.has(current) || walkK > 0 || inertia?.busy || feetK.busy(isPose(current) && POSES[current].feet ? 1 : 0)),
+    moving: () => (!mixer ? false : !CALM.has(current) || walkK > 0 || inertia?.busy || feetK.busy(isPose(current) && POSES[current].feet ? 1 : 0) || handsK.busy(isPose(current) && POSES[current].hands ? 1 : 0)),
     hasClip: (m) => !!actions[m],
     /** Has the hand-made poses (sitting, lying in bed)? */
     hasPoses: !!(mixer && hips && actions.idle),
@@ -449,6 +476,7 @@ export function makeVrmRig(vrm, clips = []) {
           for (const [bone, z] of PEEK_BEND) B(bone)?.quaternion.multiply(fixQ.setFromEuler(fixE.set(0, 0, z * k)));
         }
         keepHandsOffFace(dt);
+        useHands(s, dt);
         // Dozing on her feet: head drops forward and slowly nods.
         const sw = current === 'sleep' ? asleep : 0;
         if (sw > 0.01) {

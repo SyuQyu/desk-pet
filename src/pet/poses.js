@@ -8,6 +8,8 @@
  *   bones  rotation of each bone in the normalized T-pose skeleton: legs flex forward with -x, knees bend with +x,
  *          the left arm goes down with -z and the right one with +z
  *   feet   true: her feet stay planted on the floor (leg IK); footZ: how far in front of her
+ *   hands  where her hands go (arm IK): left / right [x, y above the seat, z], palm: 'type' (down, fingers forward) or
+ *          'hold' (toward her face); tap: typing (how far her fingers go), scroll: a thumb now and then
  *   half   how slowly she eases into it (s)
  */
 /** How far behind her standing spot she sits. */
@@ -28,6 +30,13 @@ export const POSES = {
       leftUpperArm: [-0.55, 0.1, -1.15], rightUpperArm: [-0.55, -0.1, 1.15], leftLowerArm: [0, -0.7, 0], rightLowerArm: [0, 0.7, 0] } },
   sit: { hips: [0, 'seat', SEAT_Z], rot: [-0.08, 0, 0], feet: true, half: 0.17,
     bones: { spine: [0.1, 0, 0], chest: [0.05, 0, 0], neck: [-0.02, 0, 0], head: [-0.04, 0, 0], ...armsOnLap } },
+  // With her laptop on her lap, on her phone, at her desk.
+  laptop: { hips: [0, 'seat', SEAT_Z], rot: [-0.06, 0, 0], feet: true, half: 0.2, hands: { left: [0.075, 0.235, 0.0], right: [-0.075, 0.235, 0.0], palm: 'type', tap: 0.007 },
+    bones: { spine: [0.14, 0, 0], chest: [0.1, 0, 0], neck: [0.12, 0, 0], head: [0.16, 0, 0], ...armsOnLap } },
+  phone: { hips: [0, 'seat', SEAT_Z], rot: [-0.1, 0, 0], feet: true, half: 0.2, hands: { left: [0.04, 0.4, -0.085], right: [-0.04, 0.4, -0.085], palm: 'hold', tap: 0.0025 },
+    bones: { spine: [0.14, 0, 0], chest: [0.1, 0, 0], neck: [0.16, 0, 0], head: [0.2, 0, 0], ...armsOnLap } },
+  desk: { hips: [0, 'seat', SEAT_Z], rot: [-0.02, 0, 0], feet: true, half: 0.2, hands: { left: [0.1, 0.295, 0.04], right: [-0.15, 0.295, 0.04], palm: 'type', tap: 0.008 },
+    bones: { spine: [0.1, 0, 0], chest: [0.08, 0, 0], neck: [0.02, 0, 0], head: [-0.02, 0, 0], ...armsOnLap } },
   // Just woken up: slumped on the edge of the bed, rubbing an eye.
   drowsy: { hips: [0, 'seat', SEAT_Z], rot: [-0.02, 0, 0], feet: true, half: 0.24,
     bones: { ...armsOnLap, spine: [0.22, 0, 0.03], chest: [0.14, 0, 0.03], neck: [0.12, 0, 0.05], head: [0.16, 0.05, 0.1],

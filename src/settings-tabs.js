@@ -141,5 +141,5 @@
   try { last = localStorage.getItem(KEY); } catch { /* ignore */ }
   show(last);
 
-  window.tabs = { show, flag, clean, jump };
+  window.tabs = { show, flag, clean, jump, touch };
 })();

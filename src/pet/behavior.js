@@ -119,10 +119,13 @@ const CHOICES = [
   ['climb', 12, 60, () => cfg.roam !== false],
   ['tv', 9, 200, () => cursor.idle < 90], // a video playing changes this one (see decide)
   ['bed', 7, 260, () => cursor.idle < 90],
+  ['laptop', 6, 300, () => cursor.idle < 90],
+  ['phone', 7, 260, () => cursor.idle < 90],
+  ['pc', 6, 320, () => cursor.idle < 90],
   ['peek', 7, 100, () => cfg.roam !== false && cursor.idle < 90],
   ['glitch', 4, 70],
 ];
-const lastDone = { tv: now() - 140, bed: now() - 200, peek: now() - 60, climb: now() - 30 }; // not all in the first minute
+const lastDone = { laptop: now() - 240, phone: now() - 180, pc: now() - 200, tv: now() - 140, bed: now() - 200, peek: now() - 60, climb: now() - 30 }; // not all in the first minute
 // Is a video open? Checked every 15 s while she's free (one call to the window helper that's already running).
 // While one is, watching it is by far the likeliest pick, and she rejoins soon after a break.
 let video = null, videoCheckAt = 0;

@@ -4,7 +4,9 @@
  *   bed         lie down on her bed (and doze off there when the user is away)
  *   peek        peek out from a bottom corner of the screen, upside down from the top edge, or from behind a window
  *   sit_window  hop onto the user's window and sit on it, riding along when it is moved (behavior.js roamUp)
+ *   laptop, phone, pc  sit down with her laptop on her lap, on her phone, or play a game at her desk
  *   glitch      a digital flicker (glitch.js)
+ * And she changes clothes here (outfits.js), with a flicker while it happens.
  * One runs at a time. Being picked up ends it; a poke gets a reaction. Main's side: main/activities.js.
  */
 import { cfg } from './config.js';
@@ -13,7 +15,8 @@ import { PX, root } from './stage.js';
 import { S, rig, setMode, setEmotion, playOnce, gesture } from './state.js';
 import { say, onSay } from './bubble.js';
 import { glitch, setClip } from './glitch.js';
-import { showProp, coverBed, flickTv, TV_SEAT, TV_LOOK, POUF_TOP, BED_TOP, BED_FACING } from './props.js';
+import { showProp, coverBed, flickTv, TV_SEAT, TV_LOOK, POUF_TOP, BED_TOP, BED_FACING, SCREENS } from './props.js';
+import { OUTFITS, prepare, wearing, outfitFor, wearHeadphones } from './outfits.js';
 import { cursor } from './pointer.js';
 import { roamUp, roamDown, isPerched, hopGround, walkIn } from './behavior.js';
 import { closeChat, asking } from './chat.js';
@@ -43,7 +46,8 @@ function resetPose() {
   Object.assign(S, { pose: null, slide: 0, slideTo: 0, slideX: 0, slideY: 0, peekDir: 0, peekOut: 0, seatLift: 0, lean: 0, flip: false, rootY: 0, rootX: 0, rootScale: 1, actFacing: null, lookAt: null });
   S.actMoving = now() + 1.2;
   applyClip(null);
-  for (const p of ['tv', 'pouf', 'bed']) showProp(p, false);
+  for (const p of ['tv', 'pouf', 'bed', 'laptop', 'phone', 'pc']) showProp(p, false);
+  wearHeadphones(false);
 }
 // Sitting down on something `top` high and standing up again: she leans forward over her feet on the way, as
 // anyone does. Each step checks that nothing else has started meanwhile; false if it has.
@@ -123,6 +127,10 @@ async function finish(why) {
     resetPose();
     if (slow) { await wait(500); if (tok === act.token && S.mode === 'idle') playOnce(Math.random() < 0.6 ? 'stretch' : 'yawn'); }
     return;
+  }
+  if (DEVICES[kind] && S.pose === DEVICES[kind].pose) { // puts it away first
+    showProp(kind, false); wearHeadphones(false); S.lookAt = null;
+    if (!(await steps(tok, [['sit', 420]]))) return;
   }
   if (S.pose === 'sit') { if (!(await standUp(tok))) return; }
   resetPose();
@@ -214,6 +222,82 @@ async function tickTv(t) {
   setEmotion(mood, 5);
   if (Math.random() < 0.65) say(line(TV_LINES[mood]), { ms: 3500 });
 }
+
+// ---------- laptop, phone, PC ----------
+const DEVICES = {
+  laptop: { pose: 'laptop', x: 0, facing: 0.42, moods: ['thinking', 'thinking', 'happy', 'annoyed'], what: 'She sat down on her pouf with her laptop on her lap and is typing away.',
+    start: { en: ['Laptop time. Don\'t peek at my screen!'], id: ['Buka laptop dulu. Jangan ngintip layarku ya!'] },
+    lines: { en: ['Hmm, who wrote this code... oh. Me.', 'Just one more tab. I have forty.', 'It works! ...I don\'t know why.', 'We\'re both working now. Teamwork, sort of.'], id: ['Hmm, siapa sih yang nulis kode ini... oh. Aku.', 'Satu tab lagi. Udah ada empat puluh.', 'Eh jalan! ...nggak tau kenapa.', 'Kita sama-sama kerja nih. Kompak, dikit.'] },
+    done: { en: ['Okay, laptop closed. My eyes hurt.'], id: ['Udah ah, tutup laptop. Mataku pegel.'] }, poke: { en: 'Hey, I\'m typing here!', id: 'Ih, lagi ngetik nih!' } },
+  phone: { pose: 'phone', x: 0, facing: 0.3, moods: ['happy', 'happy', 'shy', 'surprised', 'thinking'], what: 'She sat down on her pouf and is scrolling on her phone.',
+    start: { en: ['Five minutes of phone. Five. I promise.'], id: ['Main HP lima menit doang. Janji.'] },
+    lines: { en: ['Pfft, look at this cat.', 'Scrolling is a skill, okay?', 'W-wait, who liked my photo?!', 'Eh, how is it that late already?'], id: ['Pfft, liat deh kucing ini.', 'Scrolling itu bakat, tau.', 'E-eh, siapa yang nge-like fotoku?!', 'Lho, kok udah jam segini?'] },
+    done: { en: ['Okay, phone down. That was not five minutes.'], id: ['Udah, taruh HP. Itu bukan lima menit sih.'] }, poke: { en: 'Wait, I\'m in the middle of a video!', id: 'Bentar, lagi seru videonya!' } },
+  pc: { pose: 'desk', x: -0.2, facing: 1.2, moods: ['happy', 'surprised', 'annoyed', 'annoyed', 'thinking'], what: 'She sat down at her little desk, put on her headphones and is playing a game on her PC.',
+    start: { en: ['One round. Watch and learn.'], id: ['Satu ronde doang. Liat dan pelajari.'] },
+    lines: { en: ['I did press jump! The game is lagging!', 'New high score! ...did you see that?', 'No no no no-- ugh.', 'Shh, final boss.'], id: ['Aku udah pencet lompat! Gamenya yang lag!', 'Rekor baru! ...kamu liat kan?', 'Jangan jangan jangan-- yah.', 'Ssst, lagi lawan bos.'] },
+    done: { en: ['Okay, enough gaming. I totally won.'], id: ['Udahan main gamenya. Aku menang kok.'] }, poke: { en: 'Not now, I can\'t pause this!', id: 'Jangan sekarang, ini nggak bisa di-pause!' } },
+};
+const eye = SCREENS.pc.clone();
+async function startDevice(kind, { auto } = {}) {
+  if (!rig.hasPoses) return 'Failed: this character model can\'t sit down.';
+  await clearStage();
+  const d = DEVICES[kind], tok = begin(kind, auto ? 70 + Math.random() * 90 : 180 + Math.random() * 180);
+  S.rootX = d.x; S.actFacing = d.facing;
+  if (kind === 'pc') { showProp('pc'); wearHeadphones(true); }
+  setEmotion('happy', 4);
+  (async () => {
+    await takeSeat(tok);
+    if (tok !== act.token) return;
+    showProp(kind); S.pose = d.pose; S.actMoving = now() + 1.5;
+    await wait(700);
+    if (tok === act.token) { root.updateMatrixWorld(true); S.lookAt = px(root.localToWorld(eye.copy(SCREENS[kind]))); if (free() && (auto || Math.random() < 0.5)) say(line(d.start), { ms: 3500 }); }
+  })();
+  return d.what;
+}
+async function tickDevice(t) {
+  const d = DEVICES[act.kind];
+  if (!cfg.selftestAct && cursor.idle >= (cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; }
+  if (t > act.until) { await endActivity('done'); if (free()) say(line(d.done), { ms: 3000 }); return; }
+  if (t < act.next) return;
+  act.next = t + 22 + Math.random() * 30;
+  if (!free()) return;
+  setEmotion(pick(d.moods), 4);
+  if (Math.random() < 0.6) say(line(d.lines), { ms: 3500 });
+}
+
+// ---------- clothes ----------
+const WEAR_LINES = { en: ['Ta-da! ...S-say something.', 'How do I look? Not that I care.', 'New outfit! Don\'t stare too long.'], id: ['Tadaa! ...N-ngomong sesuatu dong.', 'Gimana, cocok nggak? B-bukan berarti aku peduli.', 'Baju baru! Jangan diliatin lama-lama.'] };
+const who = cfg.characterKey === 'male' ? 'male' : 'female';
+let choosing = cfg.outfit?.[who] === 'auto';
+let changes = 0;
+async function changeInto(name) {
+  const mine = ++changes, putOn = await prepare(name);
+  if (!putOn) return false;
+  if (mine !== changes) return true; // asked for something else meanwhile
+  glitch(900, 1.1); setEmotion('shy', 5); S.actMoving = now() + 2;
+  await wait(320); // in the middle of the flicker
+  putOn();
+  return true;
+}
+async function changeOutfit(name) {
+  const all = ['everyday', ...Object.keys(OUTFITS)];
+  if (name === 'list') return `list ${who} ${wearing()}`;
+  if (name === 'random') name = pick(all.filter((n) => n !== wearing() && n !== 'santa'));
+  const auto = name === 'auto';
+  if (auto) name = outfitFor();
+  if (!all.includes(name)) return `Failed: ${cfg.name} has no "${name}" outfit. There are: ${all.join(', ')}.`;
+  if (!(await changeInto(name))) return 'Failed: this character model has no clothes that can be changed.';
+  choosing = auto;
+  window.pet.saveOutfit(auto ? 'auto' : name);
+  return `wearing ${who} ${name}${auto ? ' auto' : ''}`;
+}
+// She picks by herself: looked at now and then, and only while she's free.
+setInterval(async () => {
+  if (!choosing || act.kind || ending || !free() || S.dragging || S.hanging || S.mode !== 'idle') return;
+  const name = outfitFor();
+  if (name !== wearing() && (await changeInto(name)) && free()) setTimeout(() => { if (free()) say(line(WEAR_LINES), { ms: 3500 }); }, 900);
+}, 60000);
 
 // ---------- the bed ----------
 const BED_LINES = {
@@ -372,6 +456,7 @@ export function pokeActivity() {
     else { setEmotion(pick(['annoyed', 'shy']), 3); say(line(BED_LINES.poke), { ms: 3000 }); }
     return true;
   }
+  if (DEVICES[act.kind]) { setEmotion('annoyed', 3); say(DEVICES[act.kind].poke[lang() === 'id' ? 'id' : 'en'], { ms: 2500 }); return true; }
   if (act.kind === 'tv') { setEmotion('annoyed', 3); say(lang() === 'id' ? 'Ssst! Lagi seru!' : 'Shh! It\'s getting good!', { ms: 2500 }); return true; }
   if (act.kind === 'peek') { endActivity('caught').then(() => { setEmotion('surprised', 4); say(line(PEEK_LINES.caught), { ms: 3500 }); }); return true; }
   return false;
@@ -382,7 +467,7 @@ export function pokeActivity() {
 export function tickActivity(t) {
   if (!act.kind) return !!ending;
   if (S.dragging || act.busy) return true;
-  const step = act.kind === 'tv' ? tickTv : act.kind === 'bed' ? tickBed : act.kind === 'peek' ? tickPeek : null;
+  const step = DEVICES[act.kind] ? tickDevice : act.kind === 'tv' ? tickTv : act.kind === 'bed' ? tickBed : act.kind === 'peek' ? tickPeek : null;
   if (step) { act.busy = true; Promise.resolve(step(t)).catch((e) => console.error('[activity]', e)).finally(() => { act.busy = false; }); }
   return true;
 }
@@ -391,6 +476,7 @@ export function autoActivity(kind) {
   if (S.focus.phase === 'focus' || !free()) return false;
   if (kind === 'tv') { startTv({ auto: true }); return true; }
   if (kind === 'bed') { if (!rig.hasPoses) return false; startBed({ rest: true }); return true; }
+  if (DEVICES[kind]) { if (!rig.hasPoses) return false; startDevice(kind, { auto: true }); return true; }
   if (kind === 'peek') { startPeek({ auto: true, where: Math.random() < 0.2 ? 'window' : undefined }); return true; }
   if (kind === 'glitch') { doGlitch(false, true); return true; }
   return false;
@@ -410,6 +496,8 @@ const GESTURES = { dance: ['dance', 'She is dancing (about 10 seconds).'], cheer
 async function run(kind, opts = {}) {
   if (kind === 'watch_tv') return startTv();
   if (kind === 'bed') return startBed({ sleep: !!opts.sleep });
+  if (DEVICES[kind]) return startDevice(kind);
+  if (kind === 'outfit') return changeOutfit(String(opts.outfit || 'random'));
   if (kind === 'peek') return startPeek({ where: opts.where });
   if (kind === 'sit_window') return startSitWindow();
   if (kind === 'glitch') { doGlitch(true, false); return 'She glitched on purpose: a quick digital flicker (colour split, scanlines).'; }
@@ -423,7 +511,7 @@ async function run(kind, opts = {}) {
     else if (isPerched()) await roamDown();
     else if (S.mode === 'sleep') setMode('idle');
     if (isFidget(S.oneShot)) S.oneShot = null;
-    return was ? `She stopped (${was === 'tv' ? 'watching TV' : was === 'bed' ? 'lying on the bed' : was === 'peek' ? 'peeking' : was}) and is standing up again.` : 'She wasn\'t doing anything special; she is just standing there.';
+    return was ? `She stopped (${was === 'tv' ? 'watching TV' : was === 'bed' ? 'lying on the bed' : was === 'peek' ? 'peeking' : { laptop: 'using her laptop', phone: 'using her phone', pc: 'playing on her PC' }[was] || was}) and is standing up again.` : 'She wasn\'t doing anything special; she is just standing there.';
   }
   return `Failed: unknown activity "${kind}".`;
 }

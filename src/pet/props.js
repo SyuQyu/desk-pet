@@ -181,13 +181,62 @@ function drape(rig) {
   cloth.computeVertexNormals();
 }
 
+// ---------- her laptop, phone and PC (all in her own space: they turn with her) ----------
+// One small picture for whichever is on: code scrolling by, a chat, or a little jumping game.
+const work = document.createElement('canvas'); work.width = 96; work.height = 60;
+const wx = work.getContext('2d'), workTex = new THREE.CanvasTexture(work);
+workTex.colorSpace = THREE.SRGBColorSpace; workTex.magFilter = THREE.NearestFilter;
+const lit = new THREE.MeshBasicMaterial({ map: workTex });
+let workT = 0; const LINES = Array.from({ length: 24 }, (_, i) => [(i * 7) % 4, 0.25 + ((i * 37) % 60) / 100, [C.blossom, C.lavender, C.teal, C.cream][(i * 5) % 4]]);
+function drawWork(dt) {
+  workT += dt;
+  wx.fillStyle = C.ink; wx.fillRect(0, 0, 96, 60);
+  if (pc.visible) { // blocks come, the blob jumps, the score counts
+    wx.fillStyle = C.teal; wx.fillRect(0, 0, 96, 46); wx.fillStyle = C.lavDeep; wx.fillRect(0, 46, 96, 14);
+    const x = 96 - ((workT * 46) % 120), up = Math.max(0, 1 - ((x - 20) / 22) ** 2) * 20;
+    wx.fillStyle = C.blossomDeep; wx.fillRect(x, 36, 8, 10);
+    wx.fillStyle = C.paper; wx.beginPath(); wx.ellipse(22, 40 - up, 6, 5.5, 0, 0, Math.PI * 2); wx.fill();
+    wx.fillStyle = C.ink; wx.fillRect(22, 38 - up, 1.6, 2); wx.fillRect(25, 38 - up, 1.6, 2);
+    wx.fillStyle = C.cream; wx.fillRect(64, 5, 6 + ((workT * 2) % 24), 4);
+  } else {
+    const row = Math.floor(workT * 1.6);
+    for (let i = 0; i < 8; i++) { const [ind, len, col] = LINES[(row + i) % LINES.length]; wx.fillStyle = col; wx.fillRect(6 + ind * 7, 5 + i * 6.6, len * 60 * (i === 7 ? (workT * 1.6) % 1 : 1), 3); }
+  }
+  workTex.needsUpdate = true;
+}
+const heartShape = new THREE.Shape(); heartShape.moveTo(0, -0.02); heartShape.bezierCurveTo(-0.04, 0.008, -0.02, 0.03, 0, 0.012); heartShape.bezierCurveTo(0.02, 0.03, 0.04, 0.008, 0, -0.02);
+const laptop = new THREE.Group();
+laptop.add(box(0.3, 0.014, 0.2, C.lavender, 0, 0, 0), box(0.25, 0.003, 0.09, C.ink, 0, 0.008, 0.03));
+{
+  const lid = new THREE.Group(); lid.position.set(0, 0.006, 0.1); lid.rotation.x = 0.32; // hinge at the far side, leaning away from her
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.276, 0.17), lit); face.position.set(0, 0.098, -0.0065); face.rotation.y = Math.PI;
+  const logo = new THREE.Mesh(new THREE.ShapeGeometry(heartShape), new THREE.MeshBasicMaterial({ color: C.paper })); logo.position.set(0, 0.1, 0.0068);
+  lid.add(box(0.3, 0.194, 0.011, C.lavender, 0, 0.097, 0), face, logo); laptop.add(lid);
+}
+const phone = new THREE.Group();
+phone.add(box(0.072, 0.142, 0.009, C.blossom, 0, 0, 0), box(0.02, 0.028, 0.004, C.ink, -0.018, 0.048, 0.006));
+{ const face = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.13), lit); face.position.z = -0.0052; face.rotation.y = Math.PI; phone.add(face); }
+const DESK_Y = POUF_TOP + 0.245, pc = new THREE.Group();
+pc.add(box(0.74, 0.028, 0.44, C.wood, 0, DESK_Y, 0.24));
+for (const x of [-0.33, 0.33]) for (const z of [0.06, 0.42]) pc.add(box(0.032, DESK_Y, 0.032, C.inkSoft, x, DESK_Y / 2, z));
+pc.add(box(0.27, 0.014, 0.095, C.cream, 0.0, DESK_Y + 0.02, 0.1), box(0.25, 0.006, 0.075, C.lavender, 0.0, DESK_Y + 0.028, 0.1), box(0.04, 0.02, 0.06, C.blossom, -0.19, DESK_Y + 0.024, 0.1));
+{
+  const mon = new THREE.Group(); mon.position.set(0.05, DESK_Y + 0.014, 0.33); mon.rotation.y = 0.8; // turned a little to the camera, so the game can be seen
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.39, 0.235), lit); face.position.set(0, 0.2, -0.0135); face.rotation.y = Math.PI;
+  mon.add(box(0.13, 0.01, 0.1, C.ink, 0, 0.005, 0), box(0.03, 0.12, 0.02, C.ink, 0, 0.06, 0.012), box(0.42, 0.265, 0.026, C.ink, 0, 0.2, 0), face);
+  pc.add(mon);
+}
+laptop.position.set(0, POUF_TOP + 0.185, 0.03); phone.position.set(0, POUF_TOP + 0.455, -0.045); phone.rotation.x = 0.5;
+/** What she looks at on each of them, in her own space. */
+export const SCREENS = { laptop: new THREE.Vector3(0, POUF_TOP + 0.28, 0.13), phone: phone.position, pc: new THREE.Vector3(0.05, DESK_Y + 0.2, 0.3) };
+
 // ---------- showing and hiding ----------
-const all = { tv, pouf, bed };
-const want = { tv: 0, pouf: 0, bed: 0 }, k = { tv: 0, pouf: 0, bed: 0 };
-for (const [n, g] of Object.entries(all)) { g.visible = false; (n === 'pouf' ? root : scene).add(g); }
+const all = { tv, pouf, bed, laptop, phone, pc }, HERS = new Set(['pouf', 'laptop', 'phone', 'pc']);
+const want = Object.fromEntries(Object.keys(all).map((n) => [n, 0])), k = { ...want };
+for (const [n, g] of Object.entries(all)) { g.visible = false; (HERS.has(n) ? root : scene).add(g); }
 bed.add(blanket);
 bed.rotation.y = BED_FACING * 1.1;
-/** Shows (pops in) or hides a prop: 'tv', 'pouf' or 'bed'. */
+/** Shows (pops in) or hides a prop: 'tv', 'pouf', 'bed', 'laptop', 'phone' or 'pc'. */
 export function showProp(name, on = true) { if (all[name]) want[name] = on ? 1 : 0; }
 /** True while a prop is popping in or out (the render loop keeps the full frame rate for it). */
 export const propsMoving = () => Object.keys(all).some((n) => Math.abs(k[n] - want[n]) > 0.01) || cover.busy(coverTo);
@@ -196,10 +245,10 @@ const faded = new Map();
 function fade(g, o) {
   if (faded.get(g) === o) return;
   faded.set(g, o);
-  g.traverse((m) => { if (m.isMesh) { const see = o < 1; if (m.material.transparent !== see) { m.material.transparent = see; m.material.needsUpdate = true; } m.material.opacity = o; } });
+  g.traverse((m) => { if (m.isMesh && m.material !== lit) { const see = o < 1; if (m.material.transparent !== see) { m.material.transparent = see; m.material.needsUpdate = true; } m.material.opacity = o; } });
 }
 
-let screenAcc = 0;
+let screenAcc = 0, workAcc = 0;
 /** Called every frame before drawing, after the rig has posed her. */
 export function updateProps(dt, rig) {
   for (const [n, g] of Object.entries(all)) {
@@ -216,6 +265,7 @@ export function updateProps(dt, rig) {
     bed.updateMatrixWorld(true);
     drape(rig);
   } else cover.set(coverTo = 0);
+  if ((laptop.visible || phone.visible || pc.visible) && (workAcc += dt) > 0.1) { drawWork(workAcc); workAcc = 0; }
   if (tv.visible && (screenAcc += dt) > 0.12) { drawShow(screenAcc); screenAcc = 0; }
 }
 drawShow(0);

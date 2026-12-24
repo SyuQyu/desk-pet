@@ -168,7 +168,7 @@ const TOOLS = {
     },
   },
   set_timer: {
-    description: 'Set a reminder that the pet will say out loud after some minutes.',
+    description: 'A reminder said out loud after some MINUTES ("20 menit lagi", "sejam lagi"). For a clock time or another day ("besok jam 9", "nanti jam 5 sore") use todo with a due time.',
     params: { minutes: { type: 'number', description: '0.1 to 600' }, message: { type: 'string', description: 'What to remind about' } },
     async run({ minutes, message }, ctx) {
       const m = Number(minutes);
@@ -201,9 +201,9 @@ const TOOLS = {
     },
   },
   pet_activity: {
-    description: 'Do something with your own body on the desktop. watch_tv: sit down on your pouf and watch TV with the user ("duduk di pouf" = this) (the video they have open on screen, or your own tiny TV). bed: lie down on your little bed (sleep=true to doze off right away). peek: peek out from a corner of the screen or from behind a window (where: left, right, top or window; leave it out to pick). sit_window: sit on top of the window the user is using; you ride along when they move it. glitch: flicker like a digital glitch. dance: dance for them. cheer: both arms up, for good news. bow: a polite bow. invite: hold out your hand to them. beckon: lean in close and wave them over. call_out: shout "hey!" with your hands round your mouth. shy: fidget shyly. stretch, wave, yawn, look_around: a quick move. stop: stop what you are doing and stand up. Call it whenever the user asks for one of these ("tiduran dong", "nonton tv yuk", "ngintip dong", "duduk di atas jendela", "glitch dong", "joget dong", "bangun!", "go to bed"); never just say you did it.',
+    description: 'Do something with your own body on the desktop. watch_tv: sit down on your pouf and watch TV with the user ("duduk di pouf" = this) (the video they have open on screen, or your own tiny TV). laptop: sit down and work on your laptop ("main laptop"). phone: sit and scroll on your phone ("main hp"). pc: play a game at your own little desk PC ("main pc", "main game"). These are your own little things, not the PC of the user. bed: lie down on your little bed (sleep=true to doze off right away). peek: peek out from a corner of the screen or from behind a window (where: left, right, top or window; leave it out to pick). sit_window: sit on top of the window the user is using; you ride along when they move it. glitch: flicker like a digital glitch. dance: dance for them. cheer: both arms up, for good news. bow: a polite bow. invite: hold out your hand to them. beckon: lean in close and wave them over. call_out: shout "hey!" with your hands round your mouth. shy: fidget shyly. stretch, wave, yawn, look_around: a quick move. stop: stop what you are doing and stand up. Call it whenever the user asks for one of these ("tiduran dong", "nonton tv yuk", "ngintip dong", "duduk di atas jendela", "glitch dong", "joget dong", "bangun!", "go to bed"); never just say you did it.',
     params: {
-      activity: { type: 'string', enum: ['watch_tv', 'bed', 'peek', 'sit_window', 'glitch', 'dance', 'cheer', 'bow', 'invite', 'beckon', 'call_out', 'shy', 'stretch', 'wave', 'yawn', 'look_around', 'stop'] },
+      activity: { type: 'string', enum: ['watch_tv', 'laptop', 'phone', 'pc', 'bed', 'peek', 'sit_window', 'glitch', 'dance', 'cheer', 'bow', 'invite', 'beckon', 'call_out', 'shy', 'stretch', 'wave', 'yawn', 'look_around', 'stop'] },
       where: { type: 'string', enum: ['left', 'right', 'top', 'window'], description: 'peek only: where to peek from' },
       sleep: { type: 'boolean', description: 'bed only: fall asleep' },
     },
@@ -537,6 +537,7 @@ Object.assign(TOOLS, require('./tiktok').tools); // TikTok via Monid
 const spotify = require('./spotify');
 Object.assign(TOOLS, spotify.tools); // Spotify (falls back to media keys when not connected / no Premium)
 Object.assign(TOOLS, require('./pcctl').tools({ findApp, shell })); // exact volume, brightness, windows, files
+Object.assign(TOOLS, require('./pcfiles').tools(require('./pcctl').findFiles), require('./people').tools, require('./wardrobe').tools); // a file from the PC to the phone, notes on people
 Object.assign(TOOLS, require('./agent').tools); // to-do list, speaking up on her own, the user's profile
 Object.assign(TOOLS, require('./gwrite').tools); // calendar changes, mail drafts and sending
 Object.assign(TOOLS, require('./money').tools, require('./reports').tools, require('./work').tools); // spending, reports, GitHub + Slack
@@ -652,6 +653,10 @@ const PET_CMDS = [
   [/^(?:(?:ayo|yuk|coba|sana|go|let s) )?(?:tiduran|rebahan|bobo|bobok|bobo2|lie down|go to bed|take a nap|nap)(?: (?:di|ke|on|in) (?:kasur|ranjang|tempat tidur|bed|your bed)(?:mu|nya)?)?PLEASE$/, { activity: 'bed' }],
   [/^(?:(?:ayo|yuk|coba|sana) )?(?:tidur|bobo|bobok)(?:(?: (?:di|ke) (?:kasur|ranjang|tempat tidur)(?:mu|nya)?)| (?:dong|sana|gih|yuk|ayo|deh))+PLEASE$/, { activity: 'bed', sleep: true }],
   [/^(?:(?:ayo|yuk|mau|let s|lets|wanna) )?(?:nonton|nobar|watch tv|nonton tv|nonton televisi|nonton bareng|nonton youtube bareng|watch something|watch tv with me|nonton tv bareng)(?: (?:bareng|bareng aku|sama aku|with me|together))?PLEASE$/, { activity: 'watch_tv' }],
+  [/^(?:(?:ayo|yuk|coba|sana) )?(?:kamu )?(?:main|mainan|buka|pake|pakai|play on|use)(?: di)?(?: your)? (?:laptop|leptop)(?:mu| kamu)PLEASE$/, { activity: 'laptop' }],
+  [/^(?:(?:ayo|yuk|coba|sana) )?(?:kamu )?(?:main|mainan) (?:laptop|leptop)PLEASE$/, { activity: 'laptop' }],
+  [/^(?:(?:ayo|yuk|coba|sana) )?(?:kamu )?(?:main|mainan|scroll|play on|use)(?: di)?(?: your)? (?:hp|hape|handphone|ponsel|phone)(?:mu| kamu)?PLEASE$/, { activity: 'phone' }],
+  [/^(?:(?:ayo|yuk|coba|sana) )?(?:kamu )?(?:main|mainan|play|play on)(?: di)?(?: your)? (?:pc|komputer|computer|game|games|gim)(?:mu| kamu)?PLEASE$/, { activity: 'pc' }],
   [/^(?:(?:ayo|yuk|coba) )?(?:ngintip|intip|intipin|peek|peekaboo|cilukba)(?: (?:dari|from|di) (?:pojok|sudut|corner|the corner|samping|side|the side)(?: (?:layar|screen|monitor))?)?PLEASE$/, { activity: 'peek' }],
   [/^(?:(?:ayo|yuk|coba) )?(?:ngintip|intip|peek)(?: (?:dari|from))? (?:atas|the top|top)(?: (?:layar|screen|monitor))?PLEASE$/, { activity: 'peek', where: 'top' }],
   [/^(?:(?:ayo|yuk|coba) )?(?:ngintip|intip|peek)(?: (?:dari|from))? (?:balik|belakang|behind|behind the|samping|ujung|pinggir) ?(?:jendela|window|the window)(?:nya)?PLEASE$/, { activity: 'peek', where: 'window' }],
@@ -666,6 +671,8 @@ const PET_CMDS = [
 ].map(([re, args]) => [new RegExp(re.source.replace('PLEASE', PLEASE)), args]);
 function petCommand(text) {
   const t = norm(text).replace(/^(?:hana|hanna|hannah|ren)\s+/, '').replace(/\s+(?:hana|hanna|hannah|ren)$/, '');
+  const outfit = require('./wardrobe').command(t);
+  if (outfit) return { name: 'change_outfit', args: { outfit } };
   for (const [re, args] of PET_CMDS) if (re.test(t)) return { name: 'pet_activity', args: { ...args } };
   return null;
 }
