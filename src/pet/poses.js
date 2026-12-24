@@ -30,6 +30,15 @@ const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
  * `free` is measured from the seat instead of from the thing. busy: moving now, so draw it at the full frame rate.
  */
 export const HOLD = {
+  // Her phone: closer for a moment when something is good, and never quite still.
+  phone(t) {
+    const p = (t + 5) % 7.5, k = ease(1, 1.7, p) * (1 - ease(3.4, 4.3, p));
+    return { at: [PHONE.at[0] + Math.sin(t * 0.8) * 0.01, PHONE.at[1] + k * 0.035 + Math.sin(t * 0.61 + 1) * 0.008, PHONE.at[2] - k * 0.02], tilt: PHONE.tilt - k * 0.12 + Math.sin(t * 0.7) * 0.03, turn: Math.sin(t * 0.53) * 0.03,
+      left: [0.093, -0.062, 0.002], right: [-0.093, -0.062, 0.002] };
+  },
+  read(t) {
+    return { at: [Math.sin(t * 0.5) * 0.008, 0.33 + Math.sin(t * 0.43 + 1) * 0.012, -0.01], tilt: 0.85 + Math.sin(t * 0.37) * 0.05, turn: Math.sin(t * 0.41) * 0.03, left: [0.142, -0.055, -0.004], right: [-0.142, -0.055, -0.004] };
+  },
   // A sip every quarter of a minute: up to her lips, a moment there, and down again.
   coffee(t, mouth) {
     const p = (t + 9) % 15, k = ease(10, 11.3, p) * (1 - ease(12.9, 14.2, p)), sip = ease(11.1, 11.6, p) * (1 - ease(12.5, 13, p));
@@ -64,11 +73,11 @@ export const POSES = {
   sit: { hips: [0, 'seat', SEAT_Z], rot: [-0.08, 0, 0], feet: true, half: 0.17,
     bones: { spine: [0.1, 0, 0], chest: [0.05, 0, 0], neck: [-0.02, 0, 0], head: [-0.04, 0, 0], ...armsOnLap } },
   // With her laptop on her lap, on her phone, at her desk.
-  laptop: { hips: [0, 'seat', SEAT_Z], rot: [-0.06, 0, 0], feet: true, half: 0.2, hands: { left: [0.075, 0.235, 0.0], right: [-0.075, 0.235, 0.0], palm: 'type', tap: 0.007 },
+  laptop: { hips: [0, 'seat', SEAT_Z], rot: [-0.06, 0, 0], feet: true, half: 0.2, hands: { left: [0.075, 0.235, 0.0], right: [-0.075, 0.235, 0.0], palm: 'type', tap: 0.012 },
     bones: { spine: [0.14, 0, 0], chest: [0.1, 0, 0], neck: [0.12, 0, 0], head: [0.16, 0, 0], ...armsOnLap } },
-  phone: { hips: [0, 'seat', SEAT_Z], rot: [-0.1, 0, 0], feet: true, half: 0.2, hands: { ...PHONE, left: [0.093, -0.062, 0.002], right: [-0.093, -0.062, 0.002], palm: 'hold', tap: 0 },
+  phone: { hips: [0, 'seat', SEAT_Z], rot: [-0.1, 0, 0], feet: true, half: 0.2, hands: { path: HOLD.phone, palm: 'hold', tap: 0 },
     bones: { spine: [0.14, 0, 0], chest: [0.1, 0, 0], neck: [0.16, 0, 0], head: [0.2, 0, 0], ...armsOnLap } },
-  read: { hips: [0, 'seat', SEAT_Z], rot: [-0.1, 0, 0], feet: true, half: 0.2, hands: { at: [0, 0.33, -0.01], tilt: 0.85, left: [0.142, -0.055, -0.004], right: [-0.142, -0.055, -0.004], palm: 'hold', tap: 0 },
+  read: { hips: [0, 'seat', SEAT_Z], rot: [-0.1, 0, 0], feet: true, half: 0.2, hands: { path: HOLD.read, palm: 'hold', tap: 0 },
     bones: { spine: [0.12, 0, 0], chest: [0.1, 0, 0], neck: [0.16, 0, 0], head: [0.2, 0, 0], ...armsOnLap } },
   coffee: { hips: [0, 'seat', SEAT_Z], rot: [-0.06, 0, 0], feet: true, half: 0.2, hands: { path: HOLD.coffee, palm: 'cup', tap: 0 },
     bones: { spine: [0.1, 0, 0], chest: [0.06, 0, 0], neck: [0.02, 0, 0], head: [0.02, 0, 0], ...armsOnLap } },
@@ -76,14 +85,14 @@ export const POSES = {
     bones: { spine: [0.08, 0, 0], chest: [0.05, 0, 0], neck: [0.02, 0, 0], head: [0.02, 0, 0], ...armsOnLap } },
   guitar: { hips: [0, 'seat', SEAT_Z], rot: [-0.04, 0, 0], feet: true, half: 0.2, hands: { path: HOLD.guitar, palm: 'strum', tap: 0 },
     bones: { spine: [0.1, 0, 0.02], chest: [0.06, 0, 0.02], neck: [0.06, 0.1, 0], head: [0.06, 0.12, -0.05], ...armsOnLap } },
-  desk: { hips: [0, 'seat', SEAT_Z], rot: [-0.02, 0, 0], feet: true, half: 0.2, hands: { left: [0.1, 0.295, 0.04], right: [-0.15, 0.295, 0.04], palm: 'type', tap: 0.008 },
+  desk: { hips: [0, 'seat', SEAT_Z], rot: [-0.02, 0, 0], feet: true, half: 0.2, hands: { left: [0.1, 0.295, 0.04], right: [-0.15, 0.295, 0.04], palm: 'type', tap: 0.012 },
     bones: { spine: [0.1, 0, 0], chest: [0.08, 0, 0], neck: [0.02, 0, 0], head: [-0.02, 0, 0], ...armsOnLap } },
   // Just woken up: slumped on the edge of the bed, rubbing an eye.
-  drowsy: { hips: [0, 'seat', SEAT_Z], rot: [-0.02, 0, 0], feet: true, half: 0.24,
+  drowsy: { alive: false, hips: [0, 'seat', SEAT_Z], rot: [-0.02, 0, 0], feet: true, half: 0.24,
     bones: { ...armsOnLap, spine: [0.22, 0, 0.03], chest: [0.14, 0, 0.03], neck: [0.12, 0, 0.05], head: [0.16, 0.05, 0.1],
       rightUpperArm: [-1.0, -0.25, 1.1], rightLowerArm: [0, 2.15, 0.5], rightHand: [0, 0, 0] } },
   // Between sitting and lying: legs still over the edge, leaning over onto her right arm.
-  prop: { hips: [0.05, 'seat', SEAT_Z - 0.05], rot: [-0.02, -0.15, 0.5], feet: true, half: 0.2,
+  prop: { alive: false, hips: [0.05, 'seat', SEAT_Z - 0.05], rot: [-0.02, -0.15, 0.5], feet: true, half: 0.2,
     bones: { spine: [0.12, 0, 0.16], chest: [0.08, 0, 0.1], neck: [0, 0, -0.18], head: [0.02, 0, -0.22],
       leftUpperLeg: [-1.45, 0, -0.25], rightUpperLeg: [-1.3, 0, -0.5], leftLowerLeg: [1.35, 0, 0], rightLowerLeg: [1.15, 0, 0],
       leftUpperArm: [-0.55, 0.1, -1.3], leftLowerArm: [0, -0.9, -0.5],
