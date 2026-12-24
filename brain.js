@@ -1,4 +1,4 @@
-// Brain — talks to OpenRouter. Hermes 4 for personality; falls back to the tool model if it fails.
+// Brain — talks to OpenRouter. A fast chat model for talk (its tone: tone.js); falls back to the tool model if it fails.
 // Replies start with an emotion tag, e.g. "[annoyed] Hmph, fine." → { emotion, text }.
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +10,7 @@ const ack = require('./ack');
 const intent = require('./intent');
 const files = require('./files');
 const rules = require('./rules');
+const tone = require('./tone');
 const persona = require('./wapersona');
 const screenLook = require('./screen');
 const usage = require('./usage');
@@ -97,6 +98,9 @@ function systemPrompt(userText, ctx) {
   ].join('\n');
 }
 
+// The same for the chat model, with how she sounds at the very end, where a small model listens best.
+const chatPrompt = (userText, ctx) => [systemPrompt(userText, ctx), ...tone.block(cfg, userText)].join('\n');
+
 function init(config, rootDir) {
   cfg = config;
   loadEnv(rootDir);
@@ -133,7 +137,7 @@ function save() { store.write(historyFile, history.slice(-MAX_HISTORY)); }
 function reset() { history = []; save(); }
 
 function parse(raw) {
-  const m = raw.trim().match(/^\[(\w+)\]\s*/);
+  const m = raw.trim().match(/^\[([\w~!. -]{1,20})\]\s*/); // now and then a tag of its own making, like [hmm~]
   const emotion = m && EMOTIONS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : 'neutral';
   const text = (m ? raw.trim().slice(m[0].length) : raw.trim()).replace(/\[(\w+)\]/g, '').trim();
   return { emotion, text };
@@ -292,7 +296,7 @@ async function narrate(userText, results, key, ctx) {
   if (key) {
     try {
       const msg = await callModel(usage.chatModel(cfg.ai.chatModel) || cfg.ai.toolModel, [
-        { role: 'system', content: systemPrompt(userText, ctx) },
+        { role: 'system', content: chatPrompt(userText, ctx) },
         ...history.slice(-6),
         { role: 'user', content: userText },
         ...noticeMsg(),
@@ -469,7 +473,7 @@ async function chatTurn(userText, ctx, stream) {
   }
 
   const messages = [
-    { role: 'system', content: systemPrompt(userText, ctx) },
+    { role: 'system', content: chatPrompt(userText, ctx) },
     ...history.slice(-MAX_HISTORY),
     ...noticeMsg(),
     { role: 'user', content: userText },

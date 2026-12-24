@@ -53,12 +53,12 @@ export class Utterance {
     this.raw += piece;
     if (this.emotion === null) {
       const r = this.raw.trimStart();
-      const m = r.match(/^\[(\w+)\]\s*/);
+      const m = r.match(/^\[([\w~!. -]{1,20})\]\s*/); // [hmm~] too: a tag of the model's own making is never spoken
       if (m) {
         this.emotion = EMOTION_TAGS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : 'neutral';
         this.rest = r.slice(m[0].length);
         this.onEmotion?.(this.emotion);
-      } else if (r && (r[0] !== '[' || r.length > 16)) { this.emotion = 'neutral'; this.rest = r; }
+      } else if (r && (r[0] !== '[' || r.length > 22)) { this.emotion = 'neutral'; this.rest = r; }
       else return; // tag not complete yet
     } else this.rest += piece;
     this.cut(false);

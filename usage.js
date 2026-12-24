@@ -122,14 +122,28 @@ async function record(feature, model, u = {}, extra = {}) {
 
 const headers = (key) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Desk Pet' });
 
+// The chat model answers without thinking first: that is where her speed comes from, and the short answer limit would be
+// used up by the thinking. A model that can't switch it off says so once; it gets a little thinking and room for it.
+const mustThink = new Set();
+function quick(body) {
+  if (body.reasoning || body.tools || body.model !== getConfig()?.ai?.chatModel) return body;
+  if (!mustThink.has(body.model)) return { ...body, reasoning: { enabled: false } };
+  return { ...body, reasoning: { effort: 'minimal' }, max_tokens: (body.max_tokens || 220) + 1000 };
+}
+async function post(body, key, signal) {
+  const send = () => fetch(`${API}/chat/completions`, { method: 'POST', headers: headers(key), body: JSON.stringify({ ...quick(body), usage: { include: true } }), signal });
+  const res = await send();
+  if (res.status !== 400 || quick(body).reasoning?.enabled !== false || body.reasoning) return res;
+  const why = await res.text();
+  if (!/reasoning/i.test(why)) return new Response(why, { status: 400 });
+  mustThink.add(body.model);
+  return send();
+}
+
 // Plain (non-streamed) chat completion. Returns OpenRouter's JSON; throws on HTTP errors.
 async function complete(feature, body, { key, timeout = 45000, signal } = {}) {
   const t = AbortSignal.timeout(timeout);
-  const res = await fetch(`${API}/chat/completions`, {
-    method: 'POST', headers: headers(key),
-    body: JSON.stringify({ ...body, usage: { include: true } }),
-    signal: signal ? AbortSignal.any([signal, t]) : t,
-  });
+  const res = await post(body, key, signal ? AbortSignal.any([signal, t]) : t);
   if (!res.ok) throw new Error(`${body.model}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
   const json = await res.json();
   await record(feature, json.model || body.model, json.usage || {}, { id: json.id });
@@ -141,11 +155,7 @@ async function complete(feature, body, { key, timeout = 45000, signal } = {}) {
 // the final chunk carries usage; without it the cost is guessed from the text length.
 async function stream(feature, body, { key, signal, timeout = 45000 } = {}) {
   const t = AbortSignal.timeout(timeout);
-  const res = await fetch(`${API}/chat/completions`, {
-    method: 'POST', headers: headers(key),
-    body: JSON.stringify({ ...body, stream: true, usage: { include: true } }),
-    signal: signal ? AbortSignal.any([signal, t]) : t,
-  });
+  const res = await post({ ...body, stream: true }, key, signal ? AbortSignal.any([signal, t]) : t);
   let usage = null, id = null, model = body.model, finished = false;
   const promptChars = JSON.stringify(body.messages || '').length;
   const tracker = {
