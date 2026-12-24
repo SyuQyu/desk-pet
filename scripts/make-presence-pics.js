@@ -9,12 +9,18 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'docs', 'presence');
+// Some come in more than one light (main/presence.js LIGHTS picks by the clock).
 // scene: [what to pin or ask for, ms before the first frame, light and shot of her room (src/pet/room.js)]
 const SCENES = {
   idle: ['clip:idle', 5000, 'dusk,near'], wave: ['wave', 4300, 'day,near'], walk: ['walk', 5600, 'day,full'], dance: ['clip:dance', 4300, 'party,full'],
   happy: ['emotion:happy', 4600, 'day,near'], annoyed: ['emotion:annoyed', 4600, 'dusk,near'], shy: ['emotion:shy', 4600, 'dusk,near'],
   think: ['busy', 5000, 'night,near'], talk: ['talk', 5000, 'day,near'], carried: ['drag', 5000, 'dusk,full'],
   tv: ['act:tv', 9000, 'dusk,full'], sleep: ['act:bed:sleep', 11000, 'night,full'],
+  code: ['idle', 5500, 'day,sit,code'], 'code-night': ['idle', 5500, 'late,sit,code'], meet: ['idle', 5500, 'day,sit,meet'], game: ['idle', 5500, 'night,sit,game'],
+  paint: ['idle', 5500, 'day,sit,paint'], read: ['idle', 5500, 'dusk,sit,read'], tea: ['idle', 5500, 'morning,sit,tea'],
+  late: ['clip:yawn', 4600, 'night,near'], morning: ['clip:stretch', 4600, 'morning,full'],
+  'idle-day': ['clip:idle', 5000, 'day,near'], 'idle-night': ['clip:idle', 5000, 'night,near'], 'walk-night': ['walk', 5600, 'night,full'], 'happy-night': ['emotion:happy', 4600, 'night,near'],
+  'wave-night': ['wave', 4300, 'night,near'], 'talk-night': ['talk', 5000, 'night,near'], 'think-day': ['busy', 5000, 'day,near'],
 };
 const who = process.argv[2] === 'male' ? 'male' : 'female';
 const only = (process.argv[3] || '').split(',').filter(Boolean);

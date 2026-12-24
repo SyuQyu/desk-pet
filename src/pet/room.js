@@ -1,15 +1,19 @@
 /**
  * Her room, only for taking pictures (scripts/make-presence-pics.js; PET_SELFTEST_ROOM="day,near"): two walls and a
  * corner, a window with a sky, shelf, plant, lamp, rug, fairy lights, all in the kamui palette. The pet itself never loads this.
- * Light: day | dusk | night | party. Shot: near (head and shoulders) | full.
+ * Light: morning | day | dusk | night | late | party. Shot: near (head and shoulders) | full | sit. A third word puts her to
+ * something on her pouf ("night,sit,code": room-sets.js).
  */
 import * as THREE from 'three';
 import { cfg } from './config.js';
 import { scene, camera, renderer, root } from './stage.js';
 import { S } from './state.js';
+import { build } from './room-sets.js';
 
-const [light, shot] = cfg.selftestRoom.split(',');
+const [light, shot, set] = cfg.selftestRoom.split(',');
 const MOOD = {
+  morning: { wall: '#f0d3d3', wallB: '#f7e0cf', floor: '#c9a08a', sky: ['#8fb7d6', '#ffd6bf', '#ffe9b8'], amb: 1.35, key: 2.3, tint: '#ffdcae', lamp: 0, fairy: 0.5 },
+  late: { wall: '#3f3660', wallB: '#4a3f6c', floor: '#43324c', sky: ['#121029', '#231f47', '#3d3566'], amb: 0.62, key: 0.62, tint: '#a9b4f0', lamp: 0, fairy: 0.75 },
   day: { wall: '#ead8ea', wallB: '#f3e4e2', floor: '#c39a86', sky: ['#7fb4cf', '#cfe6ea', '#fbeedd'], amb: 1.5, key: 2.0, tint: '#fff3e4', lamp: 0, fairy: 0.55 },
   dusk: { wall: '#c7a6d0', wallB: '#dcb4c8', floor: '#a67a77', sky: ['#5b4a86', '#d886a8', '#ffc9a0'], amb: 1.15, key: 1.7, tint: '#ffd9c4', lamp: 2.2, fairy: 1 },
   night: { wall: '#6d5a86', wallB: '#7b628e', floor: '#6b4f62', sky: ['#1f1b3f', '#3a3268', '#6d568f'], amb: 0.85, key: 0.9, tint: '#cbbdf0', lamp: 3.2, fairy: 1 },
@@ -50,14 +54,14 @@ box(LONG, 0.12, 0.03, C.paper, LONG / 2, 0.06, 0.015); box(0.03, 0.12, LONG, C.p
 // The window: a sky, a frame, curtains, a sill with a little cactus.
 const sky = tex(256, 256, (g, w, h) => {
   const s = g.createLinearGradient(0, 0, 0, h); MOOD.sky.forEach((c, i) => s.addColorStop(i / 2, c)); g.fillStyle = s; g.fillRect(0, 0, w, h);
-  if (light === 'day') { g.fillStyle = 'rgba(251,245,236,.9)'; for (const [x, y, r] of [[60, 90, 20], [85, 80, 27], [112, 92, 19], [180, 140, 16], [200, 132, 21], [222, 142, 14]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } }
+  if (light === 'day' || light === 'morning') { g.fillStyle = 'rgba(251,245,236,.9)'; for (const [x, y, r] of [[60, 90, 20], [85, 80, 27], [112, 92, 19], [180, 140, 16], [200, 132, 21], [222, 142, 14]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } }
   else {
     g.fillStyle = C.paper; for (let i = 0; i < 46; i++) g.fillRect((i * 97) % w, (i * 53) % 150, i % 5 ? 1.6 : 3, i % 5 ? 1.6 : 3);
     g.fillStyle = light === 'dusk' ? '#ffe3b8' : '#f6ecdf'; g.beginPath(); g.arc(172, light === 'dusk' ? 168 : 72, 26, 0, 7); g.fill();
   }
-  g.fillStyle = light === 'day' ? '#8fb39c' : 'rgba(43,30,66,.85)'; // roofs far away
+  g.fillStyle = light === 'day' || light === 'morning' ? '#8fb39c' : 'rgba(43,30,66,.85)'; // roofs far away
   for (let i = 0; i < 9; i++) { const x = i * 30, t = 22 + ((i * 37) % 34); g.fillRect(x, h - t, 28, t); }
-  if (light !== 'day') { g.fillStyle = '#ffd9a0'; for (let i = 0; i < 16; i++) g.fillRect(6 + (i * 43) % 246, h - 8 - (i * 11) % 22, 4, 4); }
+  if (light !== 'day' && light !== 'morning') { g.fillStyle = '#ffd9a0'; for (let i = 0; i < 16; i++) g.fillRect(6 + (i * 43) % 246, h - 8 - (i * 11) % 22, 4, 4); }
 });
 const win = new THREE.Group(); win.position.set(1.2, 1.42, 0.01); room.add(win);
 add(new THREE.PlaneGeometry(0.86, 0.86), new THREE.MeshBasicMaterial({ map: sky }), 0, 0, 0.005, win).castShadow = false;
@@ -120,16 +124,18 @@ root.traverse((m) => { if (m.isMesh) m.castShadow = true; });
 document.head.append(Object.assign(document.createElement('style'), { textContent: 'body > :not(canvas) { display: none !important }' }));
 renderer.setSize(innerWidth, innerWidth); renderer.setClearColor(MOOD.wall, 1);
 camera.fov = 30; camera.aspect = 1;
-if (shot === 'near') { camera.position.set(0.1, 1.5, 1.62); camera.lookAt(0.05, 1.36, 0); } else { camera.position.set(0.2, 1.6, 3.95); camera.lookAt(0.06, 0.86, 0); }
+if (shot === 'sit') { if (set === 'paint') { camera.position.set(0.42, 1.2, 2.35); camera.lookAt(0.2, 0.88, 0); } else { camera.position.set(0.36, 1.2, 2.0); camera.lookAt(0.02, 0.86, 0); } } else if (shot === 'near') { camera.position.set(0.1, 1.5, 1.62); camera.lookAt(0.05, 1.36, 0); } else { camera.position.set(0.2, 1.6, 3.95); camera.lookAt(0.06, 0.86, 0); }
 if (cfg.selftestMode === 'drag') { camera.position.set(0.2, 1.75, 4.5); camera.lookAt(0.06, 1.08, 0); } // arms up: a step back
 camera.updateProjectionMatrix();
 
 // Carried: off the floor. Walking: through the room, from one side to the other.
 const holder = new THREE.Group(); scene.add(holder); holder.add(root);
+const act = set && build(set, scene);
 const PARTY = ['#ff9fc0', '#ffd98f', '#9fd6e8', '#c9a8ff'].map((c) => new THREE.Color(c)), t0 = performance.now();
 (function step() {
   const t = (performance.now() - t0) / 1000;
   if (!S.activity) S.lookAt = { x: innerWidth / 2 + 14, y: innerHeight * 0.36 - 20 }; // into the camera, not at the mouse
+  act?.(t);
   if (S.dragging) holder.position.y = 0.1 + Math.sin(t * 2.2) * 0.03;
   if (S.mode === 'walk') holder.position.x = ((t * 0.66) % 2.2) - 1.1;
   if (light === 'party') {

@@ -28,6 +28,8 @@ async function loadModel(url) {
     const vrm = gltf.userData.vrm;
     VRMUtils.removeUnnecessaryVertices(gltf.scene);
     VRMUtils.combineSkeletons?.(gltf.scene);
+    // three.js decides what is in view by where a part was when she stood still: sitting, lying or peeking, her hair could be left out.
+    gltf.scene.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
     VRMUtils.rotateVRM0(vrm);
     // Retarget clips while the model is still at its original scale (hip motion is scaled to it).
     vrm.scene.updateMatrixWorld(true);

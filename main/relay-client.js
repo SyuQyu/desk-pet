@@ -83,6 +83,7 @@ async function handle(sock, data) {
   }
   // The server has no Google login (its own ran out): it gets the one made here, if there is one.
   if (m.type === 'google-need') { googlePending = true; pushGoogle(); return; }
+  if (m.type === 'moment') { require('./presence').moment(String(m.what || '')); return; } // something for her Discord status, e.g. a long job is done
   if (m.type === 'meeting-done') { require('./meeting').remove(m.id); return; } // the minutes are written: nothing of it stays here
   // The server's nightly database backup: kept in data/backups, the newest 7.
   if (m.type === 'backup' && /^hana-\d{4}-\d{2}-\d{2}\.db$/.test(String(m.name || '')) && m.data) {

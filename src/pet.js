@@ -14,7 +14,7 @@
 //   listen.js   mic button + wake word    notices.js   lines main.js asks her to say
 //   meeting.js  recording a meeting for the minutes
 //   presence.js what she's doing, for her Discord status
-//   selftest.js PET_SELFTEST_CHAT       room.js     her room, only for taking pictures
+//   selftest.js PET_SELFTEST_CHAT       room.js     her room, only for taking pictures (room-sets.js: what she does there)
 import { cfg } from './pet/config.js';
 import { watchResize } from './pet/stage.js';
 import { startLoop } from './pet/loop.js';

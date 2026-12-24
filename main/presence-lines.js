@@ -2,7 +2,8 @@
 // read it. They can all read it, so it never holds a name, a title, a message or anything else from the PC:
 // only her own jokes and counts.
 // scene -> [verb, details, state]. verb: play | listen | watch | compete ("Playing ...", "Watching ...").
-// {pokes} {dances} {naps} {shows} {carries} {hours} are today's counts; a line with one waits until it is 2 or more.
+// {pokes} {dances} {naps} {shows} {carries} {hours} are today's counts; {days} {level} {best} {allpokes} {alldances} {allhours}
+// since the first day. A line with one waits until it is 2 or more.
 // A 4th entry 'f' or 'm' keeps a line for Hana or Ren.
 const LINES = {
   idle: [
@@ -131,6 +132,13 @@ const LINES = {
     ['play', 'professional 3D model', 'I am literally a 3D model'],
     ['play', 'art critic', 'make the logo bigger'],
   ],
+  meet: [
+    ['watch', 'a meeting that could be an email', 'taking zero notes'],
+    ['listen', '"you\'re on mute"', 'the anthem of our time'],
+    ['play', 'quiet, my human is in a meeting', 'waving from off camera'],
+    ['compete', 'a nodding contest', 'nod. nod. nod.'],
+    ['play', 'emotional support for a meeting', 'I bite if it runs over'],
+  ],
   late: [
     ['watch', 'someone who should be asleep', 'go to bed'],
     ['listen', 'crickets and bad decisions', 'it is very late'],
@@ -149,8 +157,55 @@ const LINES = {
     ['play', 'awake for {hours} hours', 'send virtual coffee'],
     ['play', 'today: {pokes} pokes, {dances} dances', 'very productive'],
     ['play', 'kidnapped {carries} times today', 'HR will hear about this'],
+    ['play', 'day {days} with my human', 'still not paid'],
+    ['play', 'level {level} desktop creature', 'no idea what it unlocks'],
+    ['play', 'poked {allpokes} times in my life', 'I remember every single one'],
+    ['compete', 'beating my poke record', '{best} in one day. please don\'t.'],
+    ['play', '{alldances} dances and counting', 'still no record deal'],
+    ['play', '{allhours} hours on this taskbar', 'I should get a chair'],
   ],
+};
+// Something just happened: said once, right then (main/presence.js moment()).
+const MOMENTS = {
+  focus: [
+    ['compete', 'a focus session, and we WON', 'I\'m so proud. s-shut up.'],
+    ['play', 'victory lap, focus session done', 'my human did a thing!'],
+    ['watch', 'a finished focus session', 'fine, that was impressive'],
+  ],
+  meet: [
+    ['play', 'we survived a meeting', 'barely. send snacks.'],
+    ['play', 'meeting over, freedom', 'it was not an email after all'],
+    ['compete', 'a meeting, final score', 'us 1, agenda 0'],
+  ],
+  job: [
+    ['play', 'I just finished a big job', 'praise me. n-no, don\'t.'],
+    ['play', 'employee of the month', 'there is one employee'],
+    ['compete', 'me vs a very long to-do', 'I won. obviously.'],
+  ],
+  woke: [
+    ['play', 'I\'m up, I\'m up', 'who turned the sun on'],
+    ['play', 'rebooting after a nap', 'I was only resting my eyes'],
+    ['play', 'good morning, whatever time it is', 'five more minutes was a lie'],
+  ],
+  back: [
+    ['watch', 'my human come back', 'n-not that I was waiting!'],
+    ['play', 'act normal, they\'re back', 'I did NOT touch anything'],
+    ['play', 'welcome home committee', 'members: me'],
+  ],
+  level: [
+    ['play', 'LEVEL UP! level {level} now', 'new skill: standing here'],
+    ['play', 'level {level} unlocked', 'nothing changed. I love it.'],
+  ],
+  record: [
+    ['compete', 'a new poke record: {pokes} today', 'this is not an achievement'],
+    ['play', 'poked {pokes} times, a new record', 'I want to speak to a manager'],
+  ],
+};
+// What the little face in the corner of her picture says when somebody points at it.
+const MOODS = {
+  happy: 'Mood: good (don\'t tell anyone)', annoyed: 'Mood: do NOT poke me', shy: 'Mood: d-don\'t look', sleepy: 'Mood: 2% battery',
+  busy: 'Mood: thinking, please hold', dancing: 'Mood: this is my song', calm: 'Mood: fine, I guess',
 };
 // Under a status the user set themself ("pasang status discord: lagi mager"): her comment on it.
 const REMARKS = ['their words, not mine', 'I just work here', 'be nice about it', 'source: trust me', 'no further questions', 'I am a witness', 'no comment', 'hmph, if they say so'];
-module.exports = { LINES, REMARKS };
+module.exports = { LINES, REMARKS, MOMENTS, MOODS };

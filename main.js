@@ -10,7 +10,7 @@
 //   connectors.js   WhatsApp, Google, Spotify, Discord
 //   tray.js         tray icon and menu
 //   meeting.js      recording a meeting for the minutes
-//   presence.js     her on the user's Discord profile (lines in presence-lines.js)
+//   presence.js     her on the user's Discord profile (lines in presence-lines.js, new ones in presence-daily.js)
 //   settings-ipc.js what the Settings window asks for
 //   selftest.js     PET_SELFTEST* and PET_METRICS
 const { app, ipcMain, globalShortcut, shell, session } = require('electron');

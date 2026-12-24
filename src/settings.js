@@ -125,6 +125,8 @@ async function load() {
   showDiscord(await window.settings.discordState());
   $('pOn').checked = !!cfg.presence?.enabled;
   $('pAbout').checked = cfg.presence?.about !== false;
+  $('pDaily').checked = cfg.presence?.daily !== false;
+  $('pButton').checked = !!cfg.presence?.button;
   showPresence(await window.settings.presenceState());
   $('mischief').value = cfg.mischief || 'sometimes';
   $('perf').value = cfg.performance || 'balanced';
@@ -187,7 +189,7 @@ $('save').addEventListener('click', async () => {
     google: { mailPrivacy: $('gPrivacy').checked, mailHide: $('gHide').value.split(',').map((x) => x.trim()).filter(Boolean),
       reminders: $('gRemind').checked, remindMinutes: Math.min(60, Math.max(1, Number($('gRemindMin').value) || 10)) },
     spotify: { focusMusic: $('spFocus').checked, focusPlaylist: $('spFocusList').value.trim() },
-    presence: { enabled: $('pOn').checked, about: $('pAbout').checked },
+    presence: { enabled: $('pOn').checked, about: $('pAbout').checked, daily: $('pDaily').checked, button: $('pButton').checked },
     discord: { allowPc: $('dPc').checked, allowLook: $('dLook').checked, awayDm: $('dAway').checked, awayMinutes: num('dAwayMin', 1, 240, 10) },
     mischief: $('mischief').value,
     performance: $('perf').value,

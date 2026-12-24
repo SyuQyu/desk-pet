@@ -205,14 +205,21 @@ How it behaves:
 Turn on **Show her on my Discord profile** (tray, or Settings → Connections) and she becomes your Discord activity while the
 Discord app is open on the PC: "Watching TV on a very tiny TV", "Competing in a staring contest with the Recycle Bin". It
 follows what she is really doing (dancing, napping, being carried, guarding your focus session), counts how often she was
-poked today, and changes by itself every minute or so, with a moving picture of her. Her lines there are always
+poked today and since the first day (she even has a level), and changes by itself every minute or so, with a moving picture of her. Her lines there are always
 in English, whatever she speaks with you. It uses Discord's normal Rich Presence
 on this PC (like games do), with your bot's application; your account is not logged in anywhere.
 
 - "Pasang status discord: lagi mager" shows your own words for 6 hours (or as long as you say) with her comment under them;
   "hapus status discord-ku" takes them away, "ganti status discord-nya" brings another line, "matiin status discord" hides her.
-- Everyone who can see your profile can read it, so it only ever holds lines from `main/presence-lines.js`, today's counts and
-  words you asked for. About you it knows at most a kind (coding, gaming, designing), and that can be turned off too.
+- Something just happened? She says so: a focus session you finished, a meeting that is over, a long job she is done with, you
+  coming back, a new poke record, a level up. The picture fits: her room is light by day and dark at night, and she codes, games,
+  paints, reads or sits in a call there. A little face in the corner shows her mood.
+- **New jokes every day** (on by default): once a day the AI writes about 25 new lines (`main/presence-daily.js`, about $0.004). It
+  is told nothing about you, every line has to pass a word filter, and a second AI call throws out whatever is off.
+- **Button to her page on GitHub** (off by default): "Meet Hana" under your status. Others see it, you don't: Discord hides it from you.
+- Everyone who can see your profile can read it, so it only ever holds lines from `main/presence-lines.js`, those daily ones,
+  counts and words you asked for. About you it knows at most a kind (coding, gaming, designing, in a meeting: from your calendar or
+  while she records one, never which), and that can be turned off too.
 - Nothing shows? In Discord: User Settings → Activity Privacy → share your activity.
 
 ### Memory (`memory.js`)

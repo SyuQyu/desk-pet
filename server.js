@@ -255,6 +255,7 @@ jobs.start({
   ask: (j, q, options, other) => discord.askText(`❓ Soal tugas **${j.title}**: ${q}\n-# Kalau gak kamu jawab dalam 30 menit: ${other}`, { options }),
   progress: (j) => discord.dm(`🛠️ "${j.title}" masih aku kerjain (langkah ${j.steps}: ${j.last || '...'}).`),
   deliver: async (j, files) => {
+    if (j.status === 'done') relay.send({ type: 'moment', what: 'job' }); // her Discord status on the PC brags about it, without saying what it was
     await discord.dm(`${j.status === 'done' ? '✅' : '⚠️'} **${j.title}**\n${String(j.summary || '').slice(0, 5000)}`);
     for (const f of files) {
       if (f.size > 8 * 1024 * 1024) await discord.dm(`${f.name} kegedean buat Discord (${(f.size / 1048576).toFixed(1)} MB), aku simpen di /work/${j.folder}.`);
