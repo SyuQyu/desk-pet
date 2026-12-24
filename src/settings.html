@@ -483,6 +483,16 @@
       Timers you set from Discord always come as a DM.</span></span></label>
   <label><span class="lab">Away after (minutes without mouse or keyboard)</span><input type="number" id="dAwayMin" min="1" max="240" step="1" /></label>
 
+  <h3>Discord profile</h3>
+  <span class="hint" style="margin:-4px 0 14px">She shows up on your own Discord profile while the Discord app is open on this PC:
+    what she's doing, jokes and today's counts, changing by themselves, with a small moving picture. Uses the bot token above
+    only to know which application she is. <span class="state" id="pStatus"></span></span>
+  <label class="check"><input type="checkbox" id="pOn" /><span><span class="lab">Show her on my Discord profile</span>
+    <span class="hint">Everyone who can see your profile can see this. You can also tell her what to put there:
+      "pasang status discord: lagi mager".</span></span></label>
+  <label class="check"><input type="checkbox" id="pAbout" /><span><span class="lab">Let her joke about what I'm doing</span>
+    <span class="hint">Only the kind: coding, gaming or designing. Never app names, window titles, contacts or messages.</span></span></label>
+
   <h3>TikTok</h3>
   <label><span class="lab">Monid key <span class="state" data-key="MONID_API_KEY"></span></span>
     <input type="password" data-env="MONID_API_KEY" autocomplete="off" placeholder="Leave empty to keep the saved key" />

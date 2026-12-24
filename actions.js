@@ -212,6 +212,19 @@ const TOOLS = {
       return ctx.petActivity(String(activity || ''), { ...(where ? { where } : {}), ...(sleep ? { sleep: true } : {}) });
     },
   },
+  discord_status: {
+    description: 'You on the user\'s OWN Discord profile (their status / presence / activity, seen by their friends): what you are doing and jokes, changing by themselves. on / off: show or hide you there ("tampil di discord aku", "matiin status discord"). set: show the user\'s own words for a while ("pasang status discord: lagi mager", "bilang di discord aku lagi sibuk"); text = short, their words, only what they asked to show; hours = how long (default 6). clear: take their words away again. next: another line now, whenever they ask to change it without giving the words ("ganti status discord-nya", "ganti dong, bosen"). show: what is on it now. Only when they ask for it; everybody can read it, so never put anything private there. Not for sending messages.',
+    params: {
+      action: { type: 'string', enum: ['on', 'off', 'set', 'clear', 'next', 'show'] },
+      text: { type: 'string', description: 'set only: what to show, up to 120 characters' },
+      hours: { type: 'number', description: 'set only' },
+    },
+    required: ['action'],
+    async run({ action, text, hours }, ctx) {
+      if (!ctx?.discordStatus) return 'Failed: that goes through the Discord app on the PC, and the PC isn\'t reachable right now.';
+      return ctx.discordStatus(String(action || 'show'), { text, hours });
+    },
+  },
   run_code: {
     description: 'Run a script on your own sandbox computer: a throwaway Linux box (bash; python3 with requests, pandas, bs4, matplotlib; node; curl, git, jq) with internet, but no access to the user\'s files, accounts or keys, nor to your memory. Files saved in /work stay for next time. Use it to calculate, process data, call a public API, scrape a page, or make a file (then box_file sends it). You write the script yourself, whatever words the user used ("coba jalanin di server", "itungin pake python", "bikinin script buat ..."); if it fails, fix it and run it again. Print what you need. The user says Yes once per request. For a job with many steps or a finished product use long_task.',
     params: {

@@ -10,6 +10,7 @@
 //   connectors.js   WhatsApp, Google, Spotify, Discord
 //   tray.js         tray icon and menu
 //   meeting.js      recording a meeting for the minutes
+//   presence.js     her on the user's Discord profile (lines in presence-lines.js)
 //   settings-ipc.js what the Settings window asks for
 //   selftest.js     PET_SELFTEST* and PET_METRICS
 const { app, ipcMain, globalShortcut, shell, session } = require('electron');
@@ -40,6 +41,7 @@ require('./main/voice-ipc');
 const { waCfg, waStart, waIncoming, googleReminders, focusMusicOffer, discordCfg, discordStart } = require('./main/connectors');
 const { createTray, buildTrayMenu } = require('./main/tray');
 const meeting = require('./main/meeting');
+const presence = require('./main/presence');
 require('./main/settings-ipc');
 const { runSelftests } = require('./main/selftest');
 
@@ -90,6 +92,7 @@ app.whenReady().then(() => {
   if (!process.env.PET_SELFTEST) meeting.resume(); // a recording that was cut off by closing the app
   try { seedFromInstall(); } catch (e) { console.error('[models] copy from install folder failed', e.message); }
   createWindow(); createTray();
+  presence.start();
   const { win } = ui;
   win.webContents.once('did-finish-load', () => setTimeout(startBriefing, 6000));
   if (!process.env.PET_SELFTEST || process.env.PET_SELFTEST_FETCH) fetchMissingModels();
@@ -109,5 +112,5 @@ app.whenReady().then(() => {
 
   runSelftests();
 });
-app.on('will-quit', () => { discord.stop(); google.stopReminders(); spotify.cancelLogin(); globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
+app.on('will-quit', () => { presence.stop(); discord.stop(); google.stopReminders(); spotify.cancelLogin(); globalShortcut.unregisterAll(); win32.stop(); wa.stop(); });
 app.on('window-all-closed', () => { stopTimers(); app.quit(); });

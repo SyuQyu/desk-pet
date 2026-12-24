@@ -50,6 +50,8 @@ function buildTrayMenu() {
     { label: `Talk by voice (${VOICE_HOTKEY})`, click: () => { win.show(); win.webContents.send('voice-toggle'); } },
     { label: 'Speak replies out loud', type: 'checkbox', checked: config.speak !== false,
       click: (i) => { config.speak = i.checked; win.webContents.send('set-speak', i.checked); } },
+    { label: 'Show on my Discord profile', type: 'checkbox', checked: require('./presence').cfg().enabled,
+      click: (i) => require('./presence').setEnabled(i.checked) },
     { label: 'Walk around', type: 'checkbox', checked: config.walk !== false,
       click: (i) => win.webContents.send('set-walk', i.checked) },
     { label: 'Start with Windows', type: 'checkbox', checked: !!config.autoStart,

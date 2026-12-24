@@ -38,6 +38,7 @@ ipcMain.handle('settings-save', (_e, patch, keys) => {
   voice.init(active());
   googleReminders();
   if (discordCfg().enabled && process.env.DISCORD_BOT_TOKEN !== oldToken) discordStart(true); // new token
+  require('./presence').start();
   applyAutoStart();
   buildTrayMenu();
   if (ui.win && !ui.win.isDestroyed()) ui.win.webContents.reload();

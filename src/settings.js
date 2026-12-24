@@ -123,6 +123,9 @@ async function load() {
   $('dAway').checked = d.awayDm !== false;
   $('dAwayMin').value = d.awayMinutes ?? 10;
   showDiscord(await window.settings.discordState());
+  $('pOn').checked = !!cfg.presence?.enabled;
+  $('pAbout').checked = cfg.presence?.about !== false;
+  showPresence(await window.settings.presenceState());
   $('mischief').value = cfg.mischief || 'sometimes';
   $('perf').value = cfg.performance || 'balanced';
   $('learnOn').checked = !!cfg.learning?.enabled;
@@ -184,6 +187,7 @@ $('save').addEventListener('click', async () => {
     google: { mailPrivacy: $('gPrivacy').checked, mailHide: $('gHide').value.split(',').map((x) => x.trim()).filter(Boolean),
       reminders: $('gRemind').checked, remindMinutes: Math.min(60, Math.max(1, Number($('gRemindMin').value) || 10)) },
     spotify: { focusMusic: $('spFocus').checked, focusPlaylist: $('spFocusList').value.trim() },
+    presence: { enabled: $('pOn').checked, about: $('pAbout').checked },
     discord: { allowPc: $('dPc').checked, allowLook: $('dLook').checked, awayDm: $('dAway').checked, awayMinutes: num('dAwayMin', 1, 240, 10) },
     mischief: $('mischief').value,
     performance: $('perf').value,
@@ -369,6 +373,13 @@ function showDiscord(s) {
     : s.status === 'ready' && !s.owner && s.pairCode ? 'Discord: DM the bot the pairing code' : null);
 }
 window.settings.onDiscordState(showDiscord);
+// Her on the user's own profile (main/presence.js).
+function showPresence(s) {
+  $('pStatus').textContent = s.status === 'on' ? (s.line ? `Showing now: ${s.line}` : 'On.')
+    : { waiting: 'Waiting for the Discord app to open.', 'no-app': 'Needs the bot token above.', error: `Discord refused it: ${s.error}` }[s.status] || '';
+  $('pStatus').classList.toggle('on', s.status === 'on');
+}
+window.settings.onPresenceState(showPresence);
 $('dConnect').addEventListener('click', async () => {
   const el = document.querySelector('[data-env="DISCORD_BOT_TOKEN"]');
   const k = el.value.trim() ? { DISCORD_BOT_TOKEN: el.value.trim() } : null;

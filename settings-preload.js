@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('settings', {
   discordConnect: (keys) => ipcRenderer.invoke('discord-connect', keys),
   discordDisconnect: () => ipcRenderer.invoke('discord-disconnect'),
   discordUnpair: () => ipcRenderer.invoke('discord-unpair'),
+  presenceState: () => ipcRenderer.invoke('presence-state'),
+  onPresenceState: (fn) => ipcRenderer.on('presence-state', (_e, s) => fn(s)),
   onDiscordState: (fn) => ipcRenderer.on('discord-state', (_e, s) => fn(s)),
   openLink: (url) => ipcRenderer.invoke('settings-open-link', url),
   memoryList: () => ipcRenderer.invoke('memory-list'),

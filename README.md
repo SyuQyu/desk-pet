@@ -201,6 +201,19 @@ How it behaves:
 - The bot reconnects by itself after a drop (and retries with back-off when there's no internet at start).
   Only the `DirectMessages` intent is used. The owner's Discord user ID is saved in `config.json` → `discord`.
 
+### Her on your Discord profile (`main/presence.js`, optional)
+Turn on **Show her on my Discord profile** (tray, or Settings → Connections) and she becomes your Discord activity while the
+Discord app is open on the PC: "Watching TV on a very tiny TV", "Competing in a staring contest with the Recycle Bin". It
+follows what she is really doing (dancing, napping, being carried, guarding your focus session), counts how often she was
+poked today, and changes by itself every minute or so, with a moving picture of her. It uses Discord's normal Rich Presence
+on this PC (like games do), with your bot's application; your account is not logged in anywhere.
+
+- "Pasang status discord: lagi mager" shows your own words for 6 hours (or as long as you say) with her comment under them;
+  "hapus status discord-ku" takes them away, "ganti status discord-nya" brings another line, "matiin status discord" hides her.
+- Everyone who can see your profile can read it, so it only ever holds lines from `main/presence-lines.js`, today's counts and
+  words you asked for. About you it knows at most a kind (coding, gaming, designing), and that can be turned off too.
+- Nothing shows? In Discord: User Settings → Activity Privacy → share your activity.
+
 ### Memory (`memory.js`)
 She remembers short facts about you across restarts: your name, likes and dislikes, allergies, people in your
 life, projects, deadlines and routines. When something you say sounds personal (or every few turns) the cheap
@@ -560,6 +573,8 @@ that the way the `pet_activity` tool does and logs her answer; several with comm
 
 ## Credits
 - Hana: `VRM1_Constraint_Twist_Sample` © 2022 pixiv Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/)
+- Pictures in `docs/presence/` (her Discord status): rendered from the two characters by `scripts/make-presence-pics.js`; the `*-dance.gif` ones use motion from the
+  [Bandai Namco Research Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) and are CC BY-NC 4.0 like it
 - Ren: `AvatarSample_C`, a VRoid sample model by pixiv Inc., from [madjin/vrm-samples](https://github.com/madjin/vrm-samples); its own terms allow everyone to use it, also commercially
 - Font: Zen Maru Gothic (SIL Open Font License)
 - Wake word model: [sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) by the k2-fsa project, Apache 2.0

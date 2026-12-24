@@ -138,6 +138,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 });
 
 function poke() {
+  window.pet.petState({ poke: true });
   if (activity() && pokeActivity()) return;
   if (S.mode === 'sleep') { setMode('idle'); setEmotion('surprised', 2); say('H-huh?! I wasn\'t sleeping!'); hopInPlace(); return; }
   const langs = cfg.languages || ['en'];

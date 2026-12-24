@@ -80,6 +80,9 @@ function undoFor(name, a, out) {
     case 'window_control':
       if (a.action === 'minimize' || a.action === 'maximize') return { name: 'window_control', args: { action: 'restore', app: a.app } };
       return null;
+    case 'discord_status':
+      if (a.action === 'on' || a.action === 'off') return { name: 'discord_status', args: { action: a.action === 'on' ? 'off' : 'on' } };
+      return a.action === 'set' ? { name: 'discord_status', args: { action: 'clear' } } : null;
     case 'trust_action': return { name: 'trust_action', args: { tool: a.tool, on: a.on === false } };
     case 'routine':
       if (a.action === 'save' && a.name) return { name: 'routine', args: { action: 'delete', name: a.name } };

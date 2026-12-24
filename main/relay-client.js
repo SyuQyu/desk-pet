@@ -128,6 +128,7 @@ async function handle(sock, data) {
     voiceControl: actionCtx.voiceControl,
     petActivity: actionCtx.petActivity,
     meeting: actionCtx.meeting,
+    discordStatus: actionCtx.discordStatus,
     sendImage: async (buf) => { image = buf.toString('base64'); },
   };
   if (m.via !== 'pc') note(`Dari Discord: ${m.name.replace(/_/g, ' ')}`);
