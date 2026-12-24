@@ -83,7 +83,7 @@ async function fetchMissingModels() {
 }
 
 // Everything the pet page needs to start: the active character, test switches, which keys exist, model and clips.
-ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, perfLog: !!process.env.PET_PERF_LOG, selftestWake: !!process.env.PET_SELFTEST_WAKE, selftestHang: process.env.PET_SELFTEST_HANG, selftestAct: process.env.PET_SELFTEST_ACT, selftestRoom: process.env.PET_SELFTEST_ROOM,
+ipcMain.handle('get-config', () => ({ ...active(), selftestMode: process.env.PET_SELFTEST_MODE, perfLog: !!process.env.PET_PERF_LOG, selftestWake: !!process.env.PET_SELFTEST_WAKE, selftestHang: process.env.PET_SELFTEST_HANG, selftestAct: process.env.PET_SELFTEST_ACT, selftestZoom: process.env.PET_SELFTEST_ZOOM, selftestRoom: process.env.PET_SELFTEST_ROOM,
   hasKeys: { openrouter: !!process.env.OPENROUTER_API_KEY, groq: !!process.env.GROQ_API_KEY, fish: !!process.env.FISH_API_KEY }, ...(process.env.PET_WAVEFIX ? { waveFix: Number(process.env.PET_WAVEFIX) } : {}), modelUrl: findModel(), animations: findAnimations(), props: findProps(), hotkey: HOTKEY }));
 
 module.exports = { findAnimations, seedFromInstall, fetchMissingModels };

@@ -598,7 +598,7 @@ or `PET_SELFTEST_CLIP_MENU=2500` (or press Ctrl+Alt+C) with `PET_SELFTEST_CLIP_P
 `PET_PERF_LOG=1` logs the frames drawn per second every 5 s; `PET_METRICS=cpu.csv` writes every process's CPU %
 (`app.getAppMetrics()`, a share of all cores) each second, and `PET_METRICS_HIDE=4000` hides her after 4 s.
 `PET_SELFTEST_MODE=talk` pins her talking.
-`PET_SELFTEST_ACT=tv|bed|bed:sleep|peek:left|peek:right|peek:top|peek:window|sit_window|laptop|phone|pc|outfit:<name>|glitch|stop` asks her to do
+`PET_SELFTEST_ZOOM=<height>,<times>,<turn>,<up>` takes a close-up. `PET_SELFTEST_ACT=tv|bed|bed:sleep|peek:left|peek:right|peek:top|peek:window|sit_window|laptop|phone|pc|outfit:<name>|glitch|stop` asks her to do
 that the way the `pet_activity` tool does and logs her answer; several with commas, `PET_SELFTEST_ACT_EVERY` ms apart
 (default 4000). Random activities are off for that run.
 `PET_SELFTEST_BRIEFING=1` lets the daily briefing fire during a self-test as if you were at the PC: write

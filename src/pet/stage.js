@@ -66,6 +66,10 @@ export function frameModel(obj, targetHeight = 1.6, anchor = null) {
   const cy = visible * (0.5 - m);
   camera.position.set(0, cy + h * 0.05, dist);
   camera.lookAt(0, cy, 0);
+  if (cfg.selftestZoom) { // PET_SELFTEST_ZOOM=height,times,turn: a close-up at that height (world units), seen from `turn` radians to the side and `up` above
+    const [y, k, turn = 0, up = 0.05] = cfg.selftestZoom.split(',').map(Number), a = dist / k;
+    camera.position.set(Math.sin(turn) * a, y + a * up, Math.cos(turn) * a); camera.lookAt(0, y, 0);
+  }
 }
 
 /** Keeps the camera and canvas matched to the window size. */

@@ -18,6 +18,7 @@ import { cfg } from './config.js';
 import { lerp } from './util.js';
 import { body, lookTarget, PX, LEDGE_PX } from './stage.js';
 import { rotateWorld } from './bones.js';
+import { VRMSpringBoneCollider, VRMSpringBoneColliderShapeSphere } from '@pixiv/three-vrm';
 import { Inertia, Spring, plantLeg, reach } from './motion.js';
 import { POSES } from './poses.js';
 
@@ -225,6 +226,18 @@ export function makeVrmRig(vrm, clips = []) {
   const lift = new Spring(), standK = new Spring(1), weight = new Spring(), feetK = new Spring(), sleepK = new Spring(), lead = new Spring();
   const watch = new Spring(1);
   let breath = 0;
+  // What keeps hair out of her head. In some exports the head's ball sits beside the head (its offset points along x
+  // instead of up), so a lock could swing in front of her neck and through her chin: put back, plus a ball for the jaw.
+  {
+    const headNode = h.getRawBoneNode('head'), groups = new Set((vrm.springBoneManager ? [...vrm.springBoneManager.joints] : []).flatMap((j) => j.colliderGroups || []));
+    for (const g of groups) for (const c of [...g.colliders]) {
+      const o = c.shape.offset;
+      if (c.parent !== headNode || !o || Math.abs(o.x) < 0.05 || Math.abs(o.x) < Math.abs(o.y)) continue;
+      const up = Math.abs(o.x); o.set(0, up, 0);
+      const jaw = new VRMSpringBoneCollider(new VRMSpringBoneColliderShapeSphere({ offset: new THREE.Vector3(0, up * 0.28, up * 0.42 * flip), radius: up * 0.76 }));
+      headNode.add(jaw); g.colliders.push(jaw);
+    }
+  }
   // Lying down her hair falls onto the bed: its springs are tuned for standing and would hold it out in the air.
   const flat = new Spring(), hair = [...(vrm.springBoneManager?.joints || [])].map((j) => ({ j, g: j.settings.gravityPower, stiff: j.settings.stiffness, dir: j.settings.gravityDir.clone() }));
   const DOWN_BED = new THREE.Vector3(0.75, -0.22, -0.62).normalize(); // back over the pillow and along her, not through the mattress
@@ -365,10 +378,41 @@ export function makeVrmRig(vrm, clips = []) {
   const handsK = new Spring(), PALMS = {}; let hands = null, tapT = 0, burst = 1;
   {
     const X = (a, b, c) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...a), new THREE.Vector3(...b), new THREE.Vector3(...c)));
-    // From the T-pose (arms out, palms down): fingers forward and a little down; or fingers up, palm to her face.
-    const down = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.22), tiltBack = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.5);
+    // Fingers pointing along `f`, the back of the hand toward `back` (T-pose: fingers out to the side, palm down).
+    const palm = (side, f, back) => {
+      const x = new THREE.Vector3(...f).normalize().multiplyScalar(side === 'left' ? 1 : -1), y = new THREE.Vector3(...back).addScaledVector(x, -new THREE.Vector3(...back).dot(x)).normalize();
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)));
+    };
+    // Typing: fingers forward and a little down. Holding: across the back of the phone, thumbs up (in the phone's own space).
+    const down = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.22);
     PALMS.type = { left: down.clone().multiply(X([0, 0, 1], [0, 1, 0], [-1, 0, 0])), right: down.clone().multiply(X([0, 0, -1], [0, 1, 0], [1, 0, 0])) };
-    PALMS.hold = { left: tiltBack.clone().multiply(X([-0.35, 0.94, 0], [0, 0, 1], [0.94, 0.35, 0])), right: tiltBack.clone().multiply(X([-0.35, -0.94, 0], [0, 0, 1], [-0.94, 0.35, 0])) };
+    PALMS.hold = { left: palm('left', [-0.8, 0.4, 0.36], [0.35, 0, 1]), right: palm('right', [0.8, 0.4, 0.36], [-0.35, 0, 1]) };
+  }
+  // Fingers for each: how far they curl (near, middle, end joint), and the thumb: [toward the palm, toward the fingers].
+  const GRIPS = { type: { curl: [0.22, 0.32, 0.2], thumb: [0.15, 0.1], end: 0.1 }, hold: { curl: [0.12, 0.42, 0.3], thumb: [0.42, 0.55], end: 0.3 } };
+  const FINGERS = [];
+  for (const side of ['left', 'right']) {
+    for (const f of ['Index', 'Middle', 'Ring', 'Little']) ['Proximal', 'Intermediate', 'Distal'].forEach((j, i) => { const b = B(side + f + j); if (b) FINGERS.push({ b, side, joint: i, clip: new THREE.Quaternion() }); });
+    ['ThumbMetacarpal', 'ThumbProximal', 'ThumbDistal'].forEach((j, i) => { const b = B(side + j); if (b) FINGERS.push({ b, side, joint: i, thumb: true, clip: new THREE.Quaternion() }); });
+  }
+  let gripping = false; const thumbAxis = new THREE.Vector3(), gripQ = new THREE.Quaternion(), tiltQ = new THREE.Quaternion(), SIDEWAYS = new THREE.Vector3(1, 0, 0);
+  /** The clip gets her fingers back before it moves them again. */
+  function letGo() { if (gripping) for (const f of FINGERS) f.b.quaternion.copy(f.clip); gripping = false; }
+  function grip(kind, k) {
+    const G = GRIPS[kind]; gripping = true;
+    for (const f of FINGERS) {
+      f.clip.copy(f.b.quaternion);
+      const d = f.side === 'left' ? 1 : -1;
+      if (!f.thumb) gripQ.copy(euler(0, 0, -d * G.curl[f.joint]));
+      else {
+        // A swipe with the right thumb now and then; both rest over the screen.
+        const swipe = kind === 'hold' && f.side === 'right' && f.joint === 0 ? Math.max(0, Math.sin(tapT * 4.2)) * 0.28 * burst : 0;
+        thumbAxis.set(0.7 * flip, 0, -0.7 * d * flip); // turns the thumb toward the palm
+        gripQ.setFromAxisAngle(thumbAxis.normalize(), f.joint === 0 ? G.thumb[0] : G.end);
+        if (f.joint === 0) gripQ.premultiply(euler(0, d * (G.thumb[1] + swipe), 0));
+      }
+      f.b.quaternion.slerp(gripQ, k);
+    }
   }
   const handAt = new THREE.Vector3(), bendTo = new THREE.Vector3(), palmQ = new THREE.Quaternion(), bodyQ = new THREE.Quaternion();
   function useHands(s, dt) {
@@ -382,11 +426,15 @@ export function makeVrmRig(vrm, clips = []) {
     body.getWorldQuaternion(bodyQ);
     ARMS.forEach((a, i) => {
       const side = i ? 'right' : 'left', [x, y, z] = hands[side], tap = Math.max(0, Math.sin(tapT * (i ? 15.3 : 13.1) + i * 2)) * hands.tap * burst;
-      body.localToWorld(handAt.set(x + Math.sin(tapT * (1.1 + i * 0.3) + i) * 0.006 * burst, (s.seatLift || 0) + y + tap, z));
+      handAt.set(x, y, z);
+      if (hands.at) { handAt.applyQuaternion(tiltQ.setFromAxisAngle(SIDEWAYS, hands.tilt)); handAt.x += hands.at[0]; handAt.y += hands.at[1]; handAt.z += hands.at[2]; } // she holds it: still
+      else { handAt.x += Math.sin(tapT * (1.1 + i * 0.3) + i) * 0.006 * burst; handAt.y += tap; }
+      handAt.y += s.seatLift || 0; body.localToWorld(handAt);
       bendTo.set(i ? -0.55 : 0.55, -1, -0.35).normalize().applyQuaternion(bodyQ);
-      palmQ.copy(bodyQ).multiply(PALMS[hands.palm][side]); if (flip < 0) palmQ.multiply(turned);
+      palmQ.copy(bodyQ); if (hands.at) palmQ.multiply(tiltQ); palmQ.multiply(PALMS[hands.palm][side]); if (flip < 0) palmQ.multiply(turned);
       reach(a, handAt, bendTo, palmQ, Math.min(1, k));
     });
+    grip(hands.palm, Math.min(1, k));
   }
   const CALM = new Set(['idle', 'sleep', 'perch', 'sit', 'lie', 'laptop', 'phone', 'desk']);
   return {
@@ -430,6 +478,7 @@ export function makeVrmRig(vrm, clips = []) {
         playing(dt, s);
         list.forEach((b, i) => b.quaternion.copy(raw[i])); if (hips) hips.position.copy(rawHips);
         if (s.forceTime != null && actions[current]) actions[current].time = s.forceTime;
+        letGo();
         mixer.update(s.forceTime != null ? 0 : dt);
         list.forEach((b, i) => raw[i].copy(b.quaternion)); if (hips) rawHips.copy(hips.position);
 

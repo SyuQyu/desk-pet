@@ -9,7 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cfg } from './config.js';
 import { scene, root } from './stage.js';
 import { Spring } from './motion.js';
-import { SEAT_Z, BED_Z } from './poses.js';
+import { SEAT_Z, BED_Z, PHONE } from './poses.js';
 
 const C = {
   ink: '#3b2a46', inkSoft: '#6a5677', lavender: '#c9a8d6', lavDeep: '#9d7fae', blossom: '#e8a0b8',
@@ -214,8 +214,8 @@ laptop.add(box(0.3, 0.014, 0.2, C.lavender, 0, 0, 0), box(0.25, 0.003, 0.09, C.i
   lid.add(box(0.3, 0.194, 0.011, C.lavender, 0, 0.097, 0), face, logo); laptop.add(lid);
 }
 const phone = new THREE.Group();
-phone.add(box(0.072, 0.142, 0.009, C.blossom, 0, 0, 0), box(0.02, 0.028, 0.004, C.ink, -0.018, 0.048, 0.006));
-{ const face = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.13), lit); face.position.z = -0.0052; face.rotation.y = Math.PI; phone.add(face); }
+phone.add(box(0.082, 0.166, 0.009, C.blossom, 0, 0, 0), box(0.022, 0.032, 0.004, C.ink, -0.021, 0.058, 0.006));
+{ const face = new THREE.Mesh(new THREE.PlaneGeometry(0.073, 0.153), lit); face.position.z = -0.0052; face.rotation.y = Math.PI; phone.add(face); }
 const DESK_Y = POUF_TOP + 0.245, pc = new THREE.Group();
 pc.add(box(0.74, 0.028, 0.44, C.wood, 0, DESK_Y, 0.24));
 for (const x of [-0.33, 0.33]) for (const z of [0.06, 0.42]) pc.add(box(0.032, DESK_Y, 0.032, C.inkSoft, x, DESK_Y / 2, z));
@@ -226,7 +226,7 @@ pc.add(box(0.27, 0.014, 0.095, C.cream, 0.0, DESK_Y + 0.02, 0.1), box(0.25, 0.00
   mon.add(box(0.13, 0.01, 0.1, C.ink, 0, 0.005, 0), box(0.03, 0.12, 0.02, C.ink, 0, 0.06, 0.012), box(0.42, 0.265, 0.026, C.ink, 0, 0.2, 0), face);
   pc.add(mon);
 }
-laptop.position.set(0, POUF_TOP + 0.185, 0.03); phone.position.set(0, POUF_TOP + 0.455, -0.045); phone.rotation.x = 0.5;
+laptop.position.set(0, POUF_TOP + 0.185, 0.03); phone.position.set(PHONE.at[0], POUF_TOP + PHONE.at[1], PHONE.at[2]); phone.rotation.x = PHONE.tilt;
 /** What she looks at on each of them, in her own space. */
 export const SCREENS = { laptop: new THREE.Vector3(0, POUF_TOP + 0.28, 0.13), phone: phone.position, pc: new THREE.Vector3(0.05, DESK_Y + 0.2, 0.3) };
 
