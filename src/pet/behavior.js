@@ -61,6 +61,7 @@ export function think(t) {
   // Focus mode: stay put and quiet. Reading counts as working, so no dozing off either.
   if (cfg.friend) { friendThink(t); return; }
   tickDuo(t);
+  if (songAt) joinSong(t);
   if (S.hanging) return; // holding on to a window's edge (pointer.js decides when she lets go)
   // Watching TV, on the bed, peeking (activities.js): that runs things until it ends.
   if (tickActivity(t)) {
@@ -78,7 +79,7 @@ export function think(t) {
   }
   // Sleep when the user has been away; wake when they come back.
   // A video playing means you're watching, not away: she stays up (unless you've been gone 20 minutes).
-  if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep' && !(video && cursor.idle < VIDEO_AWAKE)) {
+  if (!S.chatOpen && cursor.idle >= SLEEP_AFTER && S.mode !== 'sleep' && !((video || S.around.music) && cursor.idle < VIDEO_AWAKE)) {
     if (perch) { if (!roamBusy) roamDown(); return; } // doze on the taskbar, not on a window's edge
     if (roamBusy || sleepInBed()) return; // always in her bed; the clip below lies flat on the floor, for models without poses
     setMode('sleep'); if (!QUIET) say('Zzz...', { ms: 0, typewriter: false });
@@ -134,7 +135,7 @@ const CHOICES = [
   ['coffee', 6, 300, () => cursor.idle < 90],
   ['snack', 5, 340, () => cursor.idle < 90],
   ['guitar', 4, 420, () => cursor.idle < 90],
-  ['music', 0, 260, () => cursor.idle < 90], // only while a song is on (fits)
+  ['music', 0, 120, () => cursor.idle < VIDEO_AWAKE], // only while a song is on (fits)
   ['peek', 7, 100, () => cfg.roam !== false && cursor.idle < 90],
   ['glitch', 4, 70],
 ];
@@ -150,13 +151,22 @@ async function checkVideo(t) {
   video = v;
   if (isNew && !S.activity) nextDecision = Math.min(nextDecision, now() + 3 + Math.random() * 12); // she notices it
 }
-// What the user is up to (main/around.js), every 40 s: she joins in, or keeps quiet while they're in a call.
+// What the user is up to (main/around.js), every 15 s: she joins in, or keeps quiet while they're in a call.
 let aroundAt = now() + 8;
+// A song has just been put on: she drops what she picked herself (not what you asked for, not her sleep) and dances along.
+let songAt = 0;
+function joinSong(t) {
+  if (!S.around.music || S.activity === 'music' || t > songAt + 90) { songAt = 0; return; }
+  if (t < songAt || S.dragging || S.hanging || roamBusy || S.duo || S.mode === 'sleep' || S.quiet) return;
+  if (S.activity && (S.asked || S.activity === 'bed' || S.activity === 'peek')) return;
+  if (autoActivity('music')) { lastDone.music = t; songAt = 0; }
+}
 async function checkAround(t) {
-  aroundAt = t + 40;
+  aroundAt = t + 15;
   if (cfg.followUser === false) return;
   const was = S.around, a = await window.pet.around().catch(() => ({})) || {};
   S.around = a; S.quiet = a.work === 'meet';
+  if (a.music && !was.music) songAt = now() + 1 + Math.random() * 3;
   if (S.quiet && ['music', 'guitar', 'pc'].includes(S.activity)) endActivity('stop');
   if (S.activity === 'music' && !S.asked && !a.music) endActivity('done'); // the song stopped
   if (!S.activity && ((a.music && !was.music) || (a.work && a.work !== was.work))) nextDecision = Math.min(nextDecision, now() + 4 + Math.random() * 14); // noticed

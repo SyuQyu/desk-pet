@@ -10,7 +10,7 @@ export function fits(name, wt, cd, a = {}, h = new Date().getHours(), company = 
     if (name === 'walk') return [wt * 0.3, 30];
   }
   if (a.work === 'meet') return CALM_ONES.has(name) ? [wt, cd] : null;
-  if (name === 'music') return a.music ? [34, cd] : null;
+  if (name === 'music') return a.music ? [60, cd] : null;
   if (a.work === 'code' || a.work === 'design') { if (name === 'laptop') return [34, 240]; if (name === 'coffee' || name === 'read') return [wt * 1.6, cd]; }
   if (a.work === 'game' && (name === 'pc' || name === 'snack')) return [wt * 3, 240];
   if (h >= 23 || h < 4) { if (name === 'bed') return [22, 200]; if (['dance', 'pc', 'guitar', 'gesture'].includes(name)) return [wt * 0.4, cd]; }

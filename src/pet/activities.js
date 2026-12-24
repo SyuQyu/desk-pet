@@ -176,6 +176,7 @@ async function takeSeat(tok) {
   await sitDown(tok, POUF_TOP);
 }
 async function startTv({ auto } = {}) {
+  S.asked = !auto;
   await clearStage();
   const v = await window.pet.videoWindow().catch(() => null);
   if (v) {
@@ -288,7 +289,7 @@ async function startDevice(kind, { auto } = {}) {
   if (!rig.hasPoses) return 'Failed: this character model can\'t sit down.';
   await clearStage();
   const d = DEVICES[kind], same = auto && WITH_YOU[S.around.work]?.[kind], opening = same || d.start; S.asked = !auto;
-  const tok = begin(kind, auto ? 70 + Math.random() * 90 : 180 + Math.random() * 180);
+  const tok = begin(kind, auto && kind !== 'music' ? 70 + Math.random() * 90 : 180 + Math.random() * 180);
   S.rootX = d.x; S.actFacing = d.facing;
   if (kind === 'pc' || kind === 'music') { if (kind === 'pc') showProp('pc'); wearHeadphones(true); }
   setEmotion('happy', 4);
@@ -309,7 +310,8 @@ async function startDevice(kind, { auto } = {}) {
 }
 async function tickDevice(t) {
   const d = DEVICES[act.kind];
-  if (!cfg.selftestAct && !cfg.friend && cursor.idle >= (cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; }
+  // Listening to music you may sit still for a while: she stays up with you, as with a video.
+  if (!cfg.selftestAct && !cfg.friend && cursor.idle >= (act.kind === 'music' && S.around.music ? 20 * 60 : cfg.sleepAfterSec ?? 120) && !S.chatOpen) { await startBed({ auto: true, sleep: true }); return; }
   if (t > act.until) { await endActivity('done'); if (free()) say(line(d.done), { ms: 3000 }); return; }
   if (t < act.next) return;
   act.next = t + 22 + Math.random() * 30;

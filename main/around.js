@@ -5,13 +5,15 @@ const { config } = require('./context');
 const win32 = require('../win32');
 
 const CALL_TITLE = /^(?:meet\s*[-–—:]\s*\S|google meet\b|zoom meeting\b)|\|\s*microsoft teams\b.*\bmeeting\b|\bhuddle\b.*\bslack\b/i;
+// "Artist - Song" while it plays; "Spotify Premium" and the like when it doesn't.
+const songIn = (title) => (/ - /.test(title || '') && !SPOTIFY_IDLE.test(title) ? title : null);
 const SPOTIFY_IDLE = /^spotify( free| premium)?$/i;
 /** Out of the visible windows: is there a call, and which song is Spotify playing (its title while it plays is "Artist - Song")? */
 function fromWindows(windows) {
   const out = { call: false, song: null };
   for (const w of windows) {
     if (CALL_TITLE.test(w.title || '')) out.call = true;
-    if (/^spotify(\.exe)?$/i.test(w.proc || '') && w.title && !SPOTIFY_IDLE.test(w.title) && / - /.test(w.title)) out.song = w.title;
+    if (/^spotify(\.exe)?$/i.test(w.proc || '')) out.song = songIn(w.title) || out.song;
   }
   return out;
 }
@@ -31,8 +33,8 @@ async function around() {
   const fg = await require('./windows').foregroundShared().catch(() => null);
   const seen = fromWindows((await win32.visibleWindows().catch(() => null))?.windows || []);
   const work = kindOf(fg?.proc), meet = seen.call || work === 'meet' || (await inMeeting());
-  return { bond: require('../bond').view().stage, work: meet ? 'meet' : work, music: !!(seen.song || (await songFromApi())) };
+  return { bond: require('../bond').view().stage, work: meet ? 'meet' : work, music: !!(seen.song || songIn(await win32.spotifyTitle().catch(() => '')) || (await songFromApi())) }; // minimized, it isn't among the visible windows
 }
 ipcMain.handle('around', () => around().catch((e) => { console.error('[around]', e.message); return {}; }));
 
-module.exports = { around, fromWindows };
+module.exports = { around, fromWindows, songIn };

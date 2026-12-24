@@ -62,7 +62,9 @@ test('asking about it reaches the tool', () => {
 });
 
 test('what is read out of the windows: a call, a song, nothing else', () => {
-  const { fromWindows } = require('../main/around');
+  const { fromWindows, songIn } = require('../main/around');
+  assert.strictEqual(songIn('Coldplay - Fix You'), 'Coldplay - Fix You');
+  for (const t of ['', 'Spotify', 'Spotify Free', 'Spotify Premium']) assert.strictEqual(songIn(t), null, t);
   const w = (proc, title) => ({ proc, title });
   assert.deepStrictEqual(fromWindows([w('chrome', 'Meet - abc-defg-hij - Google Chrome')]), { call: true, song: null });
   assert.strictEqual(fromWindows([w('Zoom', 'Zoom Meeting')]).call, true);

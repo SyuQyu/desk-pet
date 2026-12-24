@@ -109,6 +109,10 @@ while ($true) {
         }
         $o = @{ ok = $true; windows = $items }
       }
+      'spotify' { # its window's title, minimized or not: "Artist - Song" while it plays
+        $p = Get-Process Spotify -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle } | Select-Object -First 1
+        $o = @{ ok = $true; title = [string]$p.MainWindowTitle }
+      }
       'move' { [void][W]::SetWindowPos([IntPtr][int64]$a[1], [IntPtr]::Zero, [int]$a[2], [int]$a[3], 0, 0, 0x15); $o = @{ ok = $true } }
       'cursor' { [void][W]::SetCursorPos([int]$a[1], [int]$a[2]); $o = @{ ok = $true } }
       'ctrltab' {
@@ -165,6 +169,7 @@ module.exports = {
   foreground: () => cmd('fg'),
   windowInfo: (hwnd) => cmd(`win ${Math.trunc(hwnd)}`),
   visibleWindows: () => cmd('list'),
+  spotifyTitle: async () => (await cmd('spotify')).title || '',
   // Image bytes (JPEG/PNG Buffer) -> { ok, lines: [{ w: [[text, x, y, w, h], ...] }] } in the image's pixels.
   ocrWarmup: () => cmd('ocrinit', 15000), // loads the OCR engine ahead of the first look (~1.5 s once)
   ocr: (buf) => cmd(`ocr ${Buffer.from(buf).toString('base64')}`, 15000),
