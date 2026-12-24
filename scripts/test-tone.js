@@ -41,6 +41,7 @@ test('chat goes out without thinking; a model that must think is asked once more
     await usage.complete('tools', { model: 'a/chat', messages: [], tools: [{}] }, { key: 'k' });
     await usage.complete('tools', { model: 'b/tool', messages: [] }, { key: 'k' });
     assert.deepEqual(sent.map((b) => b.reasoning), [{ enabled: false }, undefined, undefined]);
+    assert.ok(sent.every((b) => b.provider?.data_collection === 'deny')); // nobody who trains on her chats
     strict = true; sent.length = 0;
     await usage.complete('chat', { model: 'a/chat', messages: [], max_tokens: 220 }, { key: 'k' });
     await usage.complete('chat', { model: 'a/chat', messages: [], max_tokens: 220 }, { key: 'k' });

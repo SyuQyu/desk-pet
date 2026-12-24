@@ -121,6 +121,8 @@ async function record(feature, model, u = {}, extra = {}) {
   console.log('[usage]', f, model, `${prompt}+${completion} tok`, `$${cost.toFixed(6)}${est ? ' (est)' : ''}`, `today $${d.cost.toFixed(4)}`);
 }
 
+// Chats, mail and WhatsApp messages go through here: only companies that don't keep them to train on may answer.
+const PRIVATE = { data_collection: 'deny' };
 const headers = (key) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Desk Pet' });
 
 // The chat model answers without thinking first: that is where her speed comes from, and the short answer limit would be
@@ -156,7 +158,7 @@ async function balance(key) {
   } catch { return null; }
 }
 async function post1(body, key, signal) {
-  const send = () => fetch(`${API}/chat/completions`, { method: 'POST', headers: headers(key), body: JSON.stringify({ ...quick(body), usage: { include: true } }), signal });
+  const send = () => fetch(`${API}/chat/completions`, { method: 'POST', headers: headers(key), body: JSON.stringify({ ...quick(body), provider: { ...PRIVATE, ...body.provider }, usage: { include: true } }), signal });
   const res = await send();
   if (res.status !== 400 || quick(body).reasoning?.enabled !== false || body.reasoning) return res;
   const why = await res.text();

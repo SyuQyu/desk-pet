@@ -14,6 +14,7 @@ If you connect Google, with an OAuth client you made yourself, the app uses thes
 - **Gmail, compose** (`gmail.compose`): to save drafts, and to send a draft after you saw it and said Yes.
 
 What you ask is answered by an AI model, reached through [OpenRouter](https://openrouter.ai/privacy) with your own key.
+Every request tells OpenRouter to use only companies that do not collect the text to train on (`data_collection: deny`).
 The calendar entries and the mail previews needed for that answer are part of the request. Google data is used for
 nothing else: it is not sold, not used for advertising, and not used to train models by the authors of this app.
 
