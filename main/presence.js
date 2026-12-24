@@ -35,6 +35,7 @@ function today() {
 }
 let writeTimer = null;
 function count(k, n = 1) {
+  if (SELFTEST) return; // taking pictures isn't her day
   const c = today(); c[k] = (c[k] || 0) + n;
   writeTimer ||= setTimeout(() => { writeTimer = null; try { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(counts)); } catch {} }, 5000);
 }
@@ -204,7 +205,9 @@ function onMessage(s, { op, data }) {
   if (op === 3) { s.write(frame(4, data)); return; } // ping
   if (op === 2) { setState({ status: 'error', error: data.message || 'Discord refused the application' }); s.destroy(); return; }
   if (data.evt === 'READY') { ready = true; setState({ status: 'on', error: null }); plan(0); return; }
-  if (data.evt === 'ERROR') { console.error('[presence]', data.data?.message); setState({ error: data.data?.message || 'error' }); }
+  if (data.evt === 'ERROR') { console.error('[presence]', data.data?.message); setState({ error: data.data?.message || 'error' }); return; }
+  // What Discord took, once per line (it is public anyway).
+  if (data.cmd === 'SET_ACTIVITY' && data.data) console.log('[presence]', `${data.data.name}: ${data.data.details} | ${data.data.state} | ${data.data.assets?.large_image || 'no picture'}`);
 }
 function set(a) {
   if (!ready) return;
