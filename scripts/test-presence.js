@@ -96,7 +96,7 @@ test('in a meeting only while one of theirs is going on; levels go up slowly', (
 test('lines written by the AI: only harmless ones, only checked ones, used about half of the time', async () => {
   for (const l of [['watch', 'the wallpaper grass', 'not growing'], ['compete', 'a staring contest with a folder', 'the folder blinked']]) assert.ok(daily.allowed(l), l[1]);
   for (const l of [['sing', 'a song', 'la la'], ['play', 'visit evil.com now', 'free stuff'], ['play', 'hello @everyone', 'hi'], ['watch', 'my human drink beer', 'again'], ['watch', 'x'.repeat(70), 'long'],
-    ['play', 'lagi ngoding yang susah', 'aku capek'], ['play', 'pokes: {pokes}', 'ok'], ['play', 'caf\u00e9 time', 'nice'], ['watch', 'their boss', 'angry'], ['play', 'ok then', null], null, 'text']) assert.ok(!daily.allowed(l), JSON.stringify(l));
+    ['play', 'lagi ngoding yang susah', 'aku capek'], ['play', 'pokes: {pokes}', 'ok'], ['play', 'caf\u00e9 time', 'nice'], ['watch', 'their boss', 'angry'], ['compete', 'against the boot sequence', 'i loaded first'], ['play', 'ok then', null], null, 'text']) assert.ok(!daily.allowed(l), JSON.stringify(l));
   const reply = JSON.stringify({ lines: [
     { scene: 'idle', verb: 'watch', details: 'Watching the wallpaper grass', state: 'not growing' }, { scene: 'code', verb: 'watch', details: 'ten lines get deleted', state: 'they were load-bearing' },
     { scene: 'idle', verb: 'play', details: 'desktop security guard', state: 'again' }, { scene: 'nowhere', verb: 'play', details: 'some other place', state: 'huh' }, { scene: 'idle', verb: 'play', details: 'a drunk cursor', state: 'hic' }] });

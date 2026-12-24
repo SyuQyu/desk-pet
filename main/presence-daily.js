@@ -22,7 +22,7 @@ function allowed(l) {
   if (!Array.isArray(l) || !VERBS.includes(l[0])) return false;
   const [, a, b] = l;
   if (typeof a !== 'string' || typeof b !== 'string' || a.length < 4 || a.length > 60 || b.length < 2 || b.length > 50) return false;
-  if (!/^[\x20-\x7e]+$/.test(a + b)) return false;
+  if (!/^[\x20-\x7e]+$/.test(a + b) || /^(against|with|in|on|at|to|for|of|by|from)\b/i.test(a)) return false; // has to read well without its verb too
   return !BANNED.test(`${a} ${b}`) && !FOREIGN.test(`${a} ${b}`);
 }
 const key = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -36,7 +36,7 @@ async function write({ think, model = WRITER, name, male, old = [], date = new D
   const ask = (use) => think([
     { role: 'system', content: [
       `${name} is a tiny anime ${male ? 'boy' : 'girl'} who lives on a computer's taskbar and shows up as a Discord status. ${male ? 'He is' : 'She is'} cheerful, a bit tsundere, deadpan and a little dramatic about very small things.`,
-      'Write new status lines in English. Each has a verb, "details" and "state" (the punchline under it). Discord writes the verb in front: play = "Playing ...", watch = "Watching ...", listen = "Listening to ...", compete = "Competing in ...", so details must read well after it.',
+      'Write new status lines in English. Each has a verb, "details" and "state" (the punchline under it). Discord writes the verb in front: play = "Playing ...", watch = "Watching ...", listen = "Listening to ...", compete = "Competing in ...", so details must read well after it, and on its own: "a staring contest with a folder", never "against a folder".',
       'What makes them funny: one concrete small picture from life on a desktop (cursor, tabs, icons, Recycle Bin, updates, cables, low battery, windows, wallpaper, folders), then a short state that undercuts it: a flat fact, a tiny complaint, a denial, a score. Specific beats cute. Not poetic, not cosy, not wholesome. No explaining, no puns on her name, no hashtags, no emoji, no quotes from songs or films, no brand or person names.',
       'Anybody can read them, friends and colleagues of the human too: nothing about sex, bodies, drinking, violence, religion, politics, illness, money trouble or real people, and nothing that makes the human look bad at work. The human is only ever "my human" or "someone".',
       'details: 4 to 45 characters. state: 2 to 35 characters. Lower case unless there is a reason.',
